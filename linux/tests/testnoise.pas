@@ -29,6 +29,9 @@ type
     procedure DepthKeepsSurfacesApart;
     procedure DepthOfTheRender;
     procedure DepthDoesNotDependOnThreads;
+    procedure BalanceFollowsTheDensity;
+    procedure BalanceInTheRender;
+    procedure SpotsOfAnotherColour;
   end;
 implementation
 
@@ -73,12 +76,12 @@ var n: TNoiseSettings; m: TNoiseMethod; p: TNoiseParam;
 begin
   AssertFalse(DefaultNoise.Active); AssertEquals(0, DefaultNoise.Margin(4));
   for m := nmAdaptive to nmMedian do for p := npPoints to npThreshold do begin
-    n := Settings(m, 100); if not n.Has(p) then Continue; n.Params[p] := 9999; n.Speckles := 9; n.Limit;
-    AssertEquals(NoiseMethodNames[m], NoiseRanges[m, p].High, n.Params[p]); AssertTrue(n.Margin(1) <= MAX_NOISE_MARGIN);
+    n := Settings(m, 100); if not n.Has(p) then Continue; n.Params[p] := 999999; n.Speckles := 9; n.Limit;
+    AssertEquals(NoiseMethodNames[m], NoiseMost[p], n.Params[p]); n.Fit(MAX_NOISE_MARGIN); AssertTrue(n.Margin(1) <= MAX_NOISE_MARGIN); n.Params[p] := NoiseRanges[m, p].High; n.Spots := 9; AssertTrue('valori dei cursori', n.Margin(1) <= MAX_NOISE_MARGIN);
   end;
   n := Settings(nmAdaptive, 50); AssertEquals(16 * 3, n.Margin(3)); AssertFalse(n.OnPixels);
   n.Speckles := 10; AssertEquals(18 * 3, n.Margin(3)); AssertTrue(n.OnPixels);
-  n.Values[nmAdaptive, npSpread] := 99; n.Tolerance := -4; n.Limit; AssertEquals(20, n.Params[npSpread]); AssertEquals(1, n.Tolerance);
+  n.Values[nmAdaptive, npSpread] := 99; n.Tolerance := -4; n.Limit; AssertEquals(50, n.Params[npSpread]); AssertEquals(1, n.Tolerance);
 end;
 
 procedure TTestNoise.NamesAreRecognized;
@@ -400,6 +403,64 @@ begin
     AssertTrue('punti creati', after <= before * 1.0001); AssertTrue('punti persi', after > before * 0.9);
     q := nil;
   end;
+end;
+
+// a sinistra pochi punti, a destra molti: sopra 0 si corregge solo a sinistra, sotto 0 solo a destra
+procedure TTestNoise.BalanceFollowsTheDensity;
+var q, o: TBucketArray; n: TNoiseSettings; g: TDepthGuide; b, x, y, t: Integer; change: array[Boolean] of Double; before, after: Double;
+begin
+  AssertEquals(1, BalancedStrength(5, 0), 0); AssertEquals(1, BalancedStrength(0, 60), 1e-9); AssertEquals(0, BalancedStrength(0, -60), 1e-9);
+  AssertTrue(BalancedStrength(4, 100) < 0.01); AssertTrue(BalancedStrength(4, -100) > 0.8); AssertTrue(BalancedStrength(0.2, 100) > 0.9);
+  for t := 0 to 2 do begin
+    b := (t - 1) * 100; RandSeed := 5; q := nil; o := nil; SetLength(q, 60, 80); SetLength(o, 60, 80); before := 0; after := 0;
+    for y := 0 to 59 do for x := 0 to 79 do begin q[y][x].Count := IfThen(x < 40, Random(3), 40 + Random(20)); o[y][x] := q[y][x]; before := before + q[y][x].Count; end;
+    n := Settings(nmAdaptive, 0); n.Params[npPoints] := 200; n.Balance := b; g := NoDepths; g.Density := BuildDensity(q, 1, 8); ReduceBuckets(q, g, 80, 60, n, 1, 2);
+    change[False] := 0; change[True] := 0;
+    for y := 15 to 44 do for x := 0 to 79 do if (x in [10..25]) or (x in [55..70]) then change[x > 40] := change[x > 40] + Abs(q[y][x].Count - o[y][x].Count) / IfThen(x > 40, 10, 1);
+    for y := 0 to 59 do for x := 0 to 79 do after := after + q[y][x].Count; AssertEquals('punti conservati', 1, after / before, 0.05);
+    if b >= 0 then AssertTrue(Format('%d: radi corretti %g', [b, change[False]]), change[False] > 100) else AssertTrue('radi fermi', change[False] < 1);
+    if b <= 0 then AssertTrue(Format('%d: densi corretti %g', [b, change[True]]), change[True] > 100) else AssertTrue('densi fermi', change[True] < 1);
+  end;
+end;
+
+// macchie scure e colorate di pochi pixel spariscono, linea sottile e forma grande restano
+procedure TTestNoise.SpotsOfAnotherColour;
+var a, o: TNoisePixels; n: TNoiseSettings; b, i, size, x, y: Integer; line, shape, big: Double;
+  procedure Put(x, y, w, h: Integer; const c: TNoiseColor);
+  var i, k, j: Integer;
+  begin for i := 0 to h - 1 do for k := 0 to w - 1 do for j := 0 to 2 do a[b + y + i][b + x + k][j] := c[j]; end;
+const Dark: TNoiseColor = (0.2, 0.2, 0.25); Blue: TNoiseColor = (0.3, 0.6, 0.9);
+begin
+  for size := 2 to 4 do begin
+    n := Settings(nmNone, 0); n.Spots := 60; n.SpotSize := size; b := n.PixelBorder; AssertEquals(size + 1, b); AssertTrue(n.Active);
+    a := Picture(W, H, b, 0); for y := 0 to High(a) do for x := 0 to High(a[0]) do a[y][x] := a[b][b + W - 1];
+    for i := 0 to 5 do begin Put(6 + i * 12, 8, 1, 1, Dark); Put(6 + i * 12, 20, 2, 2, Blue); end;
+    Put(0, 40, W, 1, Dark); Put(20, 48, 12, 12, Blue); Put(70, 48, 5, 5, Dark);
+    o := nil; SetLength(o, Length(a)); for y := 0 to High(a) do o[y] := Copy(a[y]);
+    ReducePixels(a, NoDepths, W, H, b, n, 1, 1, Black, 3);
+    for y := 0 to 35 do for x := 0 to W - 1 do for i := 0 to 2 do AssertEquals(Format('macchia rimasta %d,%d', [x, y]), 0.7, a[b + y][b + x][i], 0.01);
+    line := 0; for x := 10 to W - 11 do line := line + Abs(a[b + 40][b + x][0] - o[b + 40][b + x][0]); AssertEquals('linea', 0, line, 0.01);
+    shape := 0; for y := 48 to 59 do for x := 20 to 31 do shape := shape + Ord(Abs(a[b + y][b + x][0] - o[b + y][b + x][0]) > 0.01); AssertTrue(Format('forma: %g', [shape]), shape <= 4);
+    big := Abs(a[b + 50][b + 72][0] - 0.2); if size = 2 then AssertEquals('macchia più grande della misura', 0, big, 0.01);
+  end;
+end;
+
+// stesso riferimento per anteprima, rendering a strisce e sovracampionamento
+procedure TTestNoise.BalanceInTheRender;
+var cp: TControlPoint; p, q, z: TScanBuffer; k: Integer; e: array[0..3] of Double; d: Double; n: TNoiseSettings;
+begin
+  // la grana che resta e' la differenza fra due calcoli dello stesso frattale
+  cp := Flame;
+  try
+    cp.AdjustScale(120, 90); cp.spatial_oversample := 2; cp.sample_density := 30;
+    for k := 0 to 3 do begin
+      n := Settings(nmAdaptive, 50); case k of 0: n := DefaultNoise; 2: n.Balance := 100; 3: n.Balance := -100; end;
+      p := Render(cp, n); q := Render(cp, n); e[k] := Difference(p, q);
+      if k = 2 then begin z := Render(cp, n, 1); d := Difference(p, z); z.Free; AssertTrue(Format('strisce %.2f, intero %.2f', [d, e[k]]), d < e[k] * 1.35); end;
+      p.Free; q.Free;
+    end;
+    AssertTrue(Format('senza %.2f, 0 %.2f, 100 %.2f, -100 %.2f', [e[0], e[1], e[2], e[3]]), (e[1] < e[2]) and (e[1] < e[3]) and (e[2] < e[0]) and (e[3] < e[0]));
+  finally cp.Free; end;
 end;
 
 initialization

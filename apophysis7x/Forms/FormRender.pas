@@ -158,6 +158,7 @@ type
     procedure OnProgress(prog: double);
     procedure ShowMemoryStatus;
     procedure ResetControls;
+    function ScrollingPart: TWinControl; override;
   end;
 
 var
@@ -170,6 +171,11 @@ uses
   Main, Global, SavePreset, formPostProcess, PngImage, ImageMaker,Tracer, Icons, ImageFormats;
 
 {$R *.lfm}
+
+function TRenderForm.ScrollingPart: TWinControl;
+begin
+  Result := TabSettings;
+end;
 
 function TRenderForm.IsLimitingMemory():boolean;
 begin

@@ -5,7 +5,7 @@ If you are interested in Fractals, please visit https://www.michelesummo.it
 
 Fork of: https://github.com/xyrus02/apophysis-7x and https://github.com/xyrus02/apophysis-plugins
 
-Version 1.6. Adds pre-linked transforms, more plugins, noise reduction, color reactions, WebP images, a new look that follows the scale of the screen, seven languages, a command line and builds for Windows and Linux.
+Version 1.7. Adds pre-linked transforms, xaos between groups, more plugins, noise reduction, color reactions, WebP images, a new look that follows the scale of the screen, seven languages, a command line and builds for Windows and Linux.
 
 ## Command line
 
@@ -42,6 +42,10 @@ The windows follow the scale of the screen (100 %, 125 %, 150 %...) and, on Wind
 settings: characters, controls and icons grow together and are drawn at that size, not enlarged afterwards. `apophysis7x/Core/FormLayout.pas` does it for
 every form; the sizes in the `.lfm` files are those at 100 %. With two screens of different scale, Windows adapts the picture of the
 windows on the second one. The test groups `Misure100` ... `Misure200` check every window at each size: nothing cut, covered or outside.
+Where a tall window does not fit in the screen, its settings get a scroll bar. The test groups `Comandi...` use every menu item, button, box and
+slider of the windows, and list those that do nothing.
+
+The pictures of the splash screen and of *About* are drawn once for each scale: `apophysis7x/Resources/splash/genera.py` makes `splash.res`.
 
 ## Icons
 
@@ -87,7 +91,7 @@ a group reacts where its own transforms cross too, even if it is the only one; i
 
 The more points cross, the more they react. All the reactions have `strength` (0-100 %) and `speed` (5-10000 %, default 100): when it is
 low the effect is full only where many points cross, with soft edges; at the highest it is full at once, as soon as the groups
-touch. The order of the groups matters for `top-...`,
+touch. These are the ranges of the sliders: a number that is typed can be higher, up to 1000 % of strength and 1000000 % of speed. The order of the groups matters for `top-...`,
 `cover` and `subtract`.
 
 Groups and reactions are saved in the flame. The command line can replace them, from the lowest group to the highest:
@@ -96,6 +100,12 @@ Groups and reactions are saved in the flame. The command line can replace them, 
 
 Each group after the first takes 32 bytes more for each point of the picture multiplied by the square of the oversample; with
 the gradient reactions 8 more for each group.
+
+## Xaos between groups
+
+In the *Xaos* tab of the editor, *Between groups* sets how often a transform of one group is followed by one of another. It multiplies the xaos
+between the single transforms. The flame saves only what is not 1, as `group_chaos="A-B:0/B-A:2.5"` (from A to B never, from B to A two and a half
+times as often); other programs ignore it.
 
 ## Noise reduction
 
@@ -125,8 +135,11 @@ Each algorithm has its own parameters, kept when another one is chosen; *Default
 | `--noise-falloff` | bilateral | 10-200 % of the radius (50) | weight of the far pixels |
 | `--noise-threshold` | median | 0-100 (0) | smaller differences are left as they are |
 
-`adaptive+nlm` has the parameters of both. For all of them: `--noise-detail` (percentage of the original left, default 0) and
-`--speckles` (0-100, removes isolated points, also without an algorithm).
+These are the ranges of the sliders. A number typed in the box next to a slider, or in the command line, can be higher: up to 100000 points,
+discs and radii of 50 pixels, strength 1000. `adaptive+nlm` has the parameters of both. For all of them: `--noise-detail` (percentage of the original left, default 0),
+`--noise-balance` (-100 to 100, default 0: above 0 the correction fades where the points are many, below 0 where they are few) and
+`--speckles` (0-100, removes isolated points, also without an algorithm). `--spots` (0-100) removes the small spots of another
+colour, bright or dark, up to `--spot-size` pixels wide (1-6, default 3), and leaves lines and shapes.
 
 `--noise-space 3d` is for flames with depth. In `2d`, the default, near points of the picture are treated alike; in `3d`
 those at another distance from the camera count less, so what is in front does not mix with what is behind.
@@ -158,6 +171,12 @@ Free Pascal 3.2.2 and Lazarus 4 are enough, on both systems. In Lazarus, open `a
 | Plugins | `plugin_build/build.sh linux`, `win64` or `win32` (gcc, mingw-w64) |
 
 The Delphi project has been removed, and with it the scripts, which needed the commercial TMS Scripter.
+
+## Threads
+
+The threads that calculate never touch windows or bitmaps, which belong to the main thread: they write the pixels in their own memory
+(`Rendering/ImageMaker.pas`) and the main thread makes the bitmap from them. A render is paused and stopped with flags that its threads
+read between a batch of points and the next, never by suspending a thread from outside.
 
 ## Tests
 

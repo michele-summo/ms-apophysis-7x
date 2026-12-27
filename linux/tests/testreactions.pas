@@ -3,7 +3,7 @@ unit testreactions;
 {$mode delphi}{$H+}
 interface
 uses Classes, SysUtils, Math, Graphics, fpcunit, testregistry, ScanBuf, ControlPoint, cmap, RenderingCommon, RenderingInterface,
-  RenderingImplementation, NoiseReduction, ColorReactions, Main, testengine;
+  RenderingImplementation, NoiseReduction, ColorReactions, GroupXaos, XForm, Main, testengine;
 type
   TTestReactions = class(TTestCase)
   published
@@ -27,6 +27,8 @@ type
     procedure NoiseReductionKeepsTheParts;
     procedure BackgroundIsSeenThroughTheHole;
     procedure GroupReactsWithItself;
+    procedure XaosBetweenGroups;
+    procedure XaosBetweenGroupsIsSaved;
     procedure InsideIsLikeSeparateGroups;
   end;
 implementation
@@ -89,6 +91,44 @@ begin
   try s := Render(cp); Result := Spot(s, x, y); finally s.Free; cp.Free; end;
 end;
 
+// con quali trasformazioni prosegue ognuna: quante volte su mille
+function Follows(cp: TControlPoint; from, dest: Integer): Integer;
+var i: Integer;
+begin
+  cp.Prepare; Result := 0;
+  for i := 0 to 999 do if cp.xform[from].PropTable[i * PROP_TABLE_SIZE div 1000] = cp.xform[dest] then Inc(Result);
+end;
+
+procedure TTestReactions.XaosBetweenGroups;
+var a, b: TControlPoint; i, k: Integer;
+begin
+  a := Squares('', 'ABA'); b := Squares('', 'ABA');
+  try
+    for i := 0 to 2 do for k := 0 to 2 do AssertEquals(333, Follows(a, i, k), 8);
+    AssertTrue(a.groupXaos.FromText('A-B:0/B-A:3'));
+    AssertEquals('mai da A a B', 0, Follows(a, 0, 1)); AssertEquals(0, Follows(a, 2, 1)); AssertEquals(500, Follows(a, 0, 2), 8); AssertEquals(143, Follows(a, 1, 1), 8);
+    // lo stesso di pesi messi a mano fra le trasformazioni
+    b.xform[0].modWeights[1] := 0; b.xform[2].modWeights[1] := 0; b.xform[1].modWeights[0] := 3; b.xform[1].modWeights[2] := 3;
+    for i := 0 to 2 do for k := 0 to 2 do AssertEquals(Follows(b, i, k), Follows(a, i, k), 0);
+    // i due si moltiplicano
+    a.xform[1].modWeights[0] := 0; AssertEquals(0, Follows(a, 1, 0)); AssertEquals(750, Follows(a, 1, 2), 8);
+  finally a.Free; b.Free; end;
+end;
+
+procedure TTestReactions.XaosBetweenGroupsIsSaved;
+var a, b: TControlPoint; g: TGroupXaos; t: string;
+const bad: array[0..5] of string = ('A-B', 'A-Z:1', 'A-B:x', 'A-B:-1', 'boh', 'A-B:1;B-A:2');
+begin
+  a := Squares('', 'AB'); b := nil;
+  try
+    AssertEquals('senza pesi nel file non c''è niente', 0, Pos('group_chaos', MainForm.RetrieveXML(a)));
+    AssertTrue(a.groupXaos.FromText('A-B:0/B-A:2.5')); AssertEquals('A-B:0/B-A:2.5', a.groupXaos.AsText);
+    b := ParseFlame(MainForm.RetrieveXML(a)); AssertEquals('file', a.groupXaos.AsText, b.groupXaos.AsText); FreeAndNil(b);
+    b := a.Clone; AssertEquals('clone', a.groupXaos.AsText, b.groupXaos.AsText); b.Clear; AssertEquals('vuoto', '', b.groupXaos.AsText); b.Copy(a); AssertEquals('copia', a.groupXaos.AsText, b.groupXaos.AsText);
+    g := a.groupXaos; for t in bad do begin AssertFalse(t, g.FromText(t)); AssertEquals(t, 'A-B:0/B-A:2.5', g.AsText); end;
+  finally a.Free; b.Free; end;
+end;
+
 procedure TTestReactions.GradientGoesForward;
 var i, k: Integer; a, p, v, last: Double;
 begin
@@ -137,7 +177,7 @@ begin
 end;
 
 procedure TTestReactions.InvalidTextIsRefused;
-const Wrong: array[0..9] of string = ('A/B:boh', 'Z', 'A/A', 'A/B:add:speed', 'A/B:add:speed=x', 'A/B:add:speed=10001', 'A/B:add:angle=20', 'A/B:gradient-color:color=ZZ', '//', 'AB');
+const Wrong: array[0..9] of string = ('A/B:boh', 'Z', 'A/A', 'A/B:add:speed', 'A/B:add:speed=x', 'A/B:add:speed=1000001', 'A/B:add:angle=20', 'A/B:gradient-color:color=ZZ', '//', 'AB');
 var a: TReactions; s: string;
 begin
   a := DefaultReactions; AssertTrue(a.FromText('A/B:add'));

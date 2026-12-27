@@ -25,7 +25,7 @@ unit RenderThread;
 interface
 
 uses
-  Classes, LCLIntf, LCLType, WinCompat, LMessages, Graphics,
+  Classes, SyncObjs, LCLIntf, LCLType, WinCompat, LMessages, Graphics,
   ControlPoint, RenderingInterface, NoiseReduction,
   Global, RenderingCommon, PngImage,
   RenderingImplementation;
@@ -56,6 +56,11 @@ type
     FKeepBuckets, FKeepDepths, FKeepLayers: boolean;
     FOutput: TStrings;
     FExportBuffer: boolean;
+
+    FPaused: boolean;
+    FWaiting: boolean;            // the picture is ready, and there may be more to calculate
+    FMore: TEvent;
+    function GetSuspended: boolean;
 
     procedure CreateRenderer;
     function GetNrSlices: integer;
@@ -93,8 +98,11 @@ type
     function  GetRenderer: TBaseRenderer;
 
     procedure Terminate;
+    // On Linux a thread cannot suspend another one, and on Windows it could stop it while it holds the memory or the
+    // queue of the messages, blocking everything: the renderer stops by itself, between a batch of points and the next
     procedure Suspend;
     procedure Resume;
+    property Suspended: boolean read GetSuspended;   // in pause, waiting for more, or not started
     procedure BreakRender;
     procedure HibernateRender(filePath: string);
     procedure ResumeFromHibernation(filePath: string);
@@ -165,6 +173,7 @@ begin
 
   inherited;
   FOutput.Free;
+  FMore.Free;
 end;
 
 procedure TRenderThread.SetOutput(value: TStrings);
@@ -235,6 +244,7 @@ begin
   FreeOnTerminate := false;
   WaitForMore := false;
 
+  FMore := TEvent.Create(nil, false, false, '');
   inherited Create(True);               // Create Suspended;
 end;
 
@@ -275,6 +285,7 @@ begin
   FRenderer.KeepLayers := FKeepLayers;
   FRenderer.OnProgress := ThreadProgress;
   FRenderer.Output := FOutput;
+  if FPaused then FRenderer.Pause;
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -298,8 +309,14 @@ end;
 
 procedure TRenderThread.ExecuteRender;
 label RenderMore;
+var
+  waits: boolean;     // Resume changes FWaiting
 begin
   CreateRenderer;
+  if Terminated then begin          // see Terminate
+    PostMessage(TargetHandle, WM_THREAD_TERMINATE, 0, ThreadID);
+    exit;
+  end;
 
 RenderMore:
   assert(assigned(FRenderer));
@@ -312,22 +329,23 @@ RenderMore:
     if not Terminated then FProblem := TextByKey('render-status-rendererror-message');
     PostMessage(TargetHandle, WM_THREAD_TERMINATE, 0, ThreadID);
     Trace('Terminated');
-
-    FRenderer.DoDestroy;
     exit;
   end
   else begin
     Trace('Sending WM_THREAD_COMPLETE');
+    // from now on Resume and Terminate can come at any moment, even before the wait
+    FMore.ResetEvent;
+    waits := WaitForMore;
+    if waits then FRenderer.RenderMore := true;
+    FWaiting := waits;
     PostMessage(TargetHandle, WM_THREAD_COMPLETE, 0, ThreadID);
   end;
 
-  if WaitForMore and (FRenderer <> nil) then begin
-    FRenderer.RenderMore := true;
-
+  if waits then begin
     Trace('Waiting for more');
-    inherited Suspend;
-
-    if WaitForMore then goto RenderMore;
+    if WaitForMore and not Terminated then FMore.WaitFor(INFINITE);
+    FWaiting := false;
+    if WaitForMore and not Terminated and (FRenderer <> nil) then goto RenderMore;
   end;
 
   Trace('Finished');
@@ -336,30 +354,33 @@ end;
 ///////////////////////////////////////////////////////////////////////////////
 procedure TRenderThread.Terminate;
 begin
-  try
-    if assigned(FRenderer) then
-      FRenderer.Stop;
-  except on EAccessViolation do
-    // nothing
-  end;
-
   WaitForMore := false;
-
+  // first this: the thread looks at it as soon as its renderer exists
   inherited Terminate;
+  if assigned(FRenderer) then FRenderer.Stop;
+  FMore.SetEvent;
+end;
+
+function TRenderThread.GetSuspended: boolean;
+begin
+  Result := FPaused or FWaiting or inherited Suspended;
 end;
 
 procedure TRenderThread.Suspend;
 begin
+  FPaused := true;
   if assigned(FRenderer) then FRenderer.Pause;
-
-  inherited;
 end;
 
 procedure TRenderThread.Resume;
 begin
+  FPaused := false;
   if assigned(FRenderer) then FRenderer.UnPause;
-
-  inherited;
+  if inherited Suspended then inherited Start
+  else if FWaiting then begin
+    FWaiting := false;
+    FMore.SetEvent;
+  end;
 end;
 
 procedure TRenderThread.BreakRender;

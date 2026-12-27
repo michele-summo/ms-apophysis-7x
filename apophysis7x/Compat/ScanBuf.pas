@@ -14,6 +14,7 @@ type
   public
     constructor Create(w, h: Integer; bpp: Integer = 24);
     constructor CreateFrom(bmp: TCustomBitmap);         // copia i pixel in BGR a 24 bit
+    procedure CopyFrom(other: TScanBuffer);             // della stessa misura
     procedure Commit(bmp: TCustomBitmap; alpha: TScanBuffer = nil);
     function ToIntf(alpha: TScanBuffer = nil): TLazIntfImage;
     property Row[y: Integer]: Pointer read GetRow; default;
@@ -62,6 +63,11 @@ begin
       end;
     end;
   finally img.Free; end;
+end;
+
+procedure TScanBuffer.CopyFrom(other: TScanBuffer);
+begin
+  if Length(other.FData) = Length(FData) then Move(other.FData[0], FData[0], Length(FData));
 end;
 
 function TScanBuffer.GetRow(y: Integer): Pointer;

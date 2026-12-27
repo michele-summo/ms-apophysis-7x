@@ -40,7 +40,7 @@ type
   public
     Batches: integer;
     Started, Done: PLongint;       // shared by the threads
-    Paused: boolean;               // on Linux a thread cannot suspend another one
+    Paused: PBoolean;              // of the renderer: a thread is never suspended by another one
     AddBatch: procedure(const points: TPointsArray; var work: TPointWork; var chance: TRandomState) of object;
 
     constructor Create(cp: TControlPoint);
@@ -73,7 +73,7 @@ end;
 procedure TBucketFillerThread.Execute;
 begin
   while not Terminated and (InterlockedIncrement(Started^) <= Batches) do begin
-    while Paused and not Terminated do Sleep(50);
+    while Paused^ and not Terminated do Sleep(50);
     if Terminated then Break;
     fcp.IterateXYC(SUB_BATCH_SIZE, points);
     AddBatch(points, work, fcp.Chance);

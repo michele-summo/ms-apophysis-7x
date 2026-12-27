@@ -130,6 +130,11 @@ const
     (Low: 0; High: 100), (Low: 5; High: 10000), (Low: -360; High: 360), (Low: 0; High: 1000), (Low: 0; High: $FFFFFF),
     (Low: 0; High: 100), (Low: 0; High: 100), (Low: 1; High: 300));
 
+  // the ranges are those of the sliders; who types a number, or writes it in a file, can go on up to these
+  ReactionLimits: array[TReactionParam] of TReactionRange = (
+    (Low: 0; High: 1000), (Low: 1; High: 1000000), (Low: -36000; High: 36000), (Low: 0; High: 1000), (Low: 0; High: $FFFFFF),
+    (Low: -1000; High: 1000), (Low: -1000; High: 1000), (Low: 1; High: 10000));
+
 function DefaultReactions: TReactions;
 function ReactionDefault(m: TReactionMode; p: TReactionParam): integer;
 function ReactionModeFromName(const s: string; out mode: TReactionMode): boolean;
@@ -248,7 +253,7 @@ end;
 
 procedure TReaction.SetParam(p: TReactionParam; value: integer);
 begin
-  Values[Mode, p] := EnsureRange(value, ReactionRanges[p].Low, ReactionRanges[p].High);
+  Values[Mode, p] := EnsureRange(value, ReactionLimits[p].Low, ReactionLimits[p].High);
 end;
 
 { TReactions }
@@ -330,7 +335,7 @@ begin
         end;
       if i < 0 then exit;
       if found = rpColor then word := '$' + word;
-      if not TryStrToInt(word, value) or (value < ReactionRanges[found].Low) or (value > ReactionRanges[found].High) then exit;
+      if not TryStrToInt(word, value) or (value < ReactionLimits[found].Low) or (value > ReactionLimits[found].High) then exit;
       new.Groups[group].Params[found] := value;
     end;
   end;
@@ -601,6 +606,11 @@ begin
           else
             color := Mix(color, Blend(FGroups[i], new, ColorOf(parts[i].Light), color), reached * strength);
         end;
+    end;
+    // beyond 100 % the colour goes past the one of the reaction, but it remains a colour
+    if strength > 1 then begin
+      visible := EnsureRange(visible, 0, 1);
+      for c := 0 to 2 do color[c] := EnsureRange(color[c], 0, 1);
     end;
   end;
   if not touched then exit;          // exactly the pixel it was

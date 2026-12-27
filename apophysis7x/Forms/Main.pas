@@ -65,7 +65,7 @@ type
     private
       _terminated: boolean;
       _inTermination: boolean;
-      ThumbnailSize : integer;
+      ThumbnailSize, ThumbnailHeight : integer;
       Flames : TStringList;
       FileName : string;
       Initialized : boolean;
@@ -77,7 +77,7 @@ type
       procedure StoreItem;
       procedure ShowThumb(g : TGraphic);
     public
-      constructor Create(SourceFile : string; FlameNames : TstringList);
+      constructor Create(SourceFile : string; FlameNames : TstringList; Height : integer);
       procedure Terminate;
       destructor Destroy; override;
       procedure Execute; override;
@@ -196,7 +196,7 @@ type
     btnReset: TToolButton;
     btnFullScreen: TToolButton;
     ToolButton3: TToolButton;
-    tbQualityBox: TComboBoxEx;
+    tbQualityBox: TComboBox;
     New1: TMenuItem;
     ColorDialog: TColorDialog;
     mnuResetUI: TMenuItem;
@@ -320,6 +320,8 @@ type
     procedure mnuSaveAllAsClick(Sender: TObject);
     procedure tbQualityBoxKeyPress(Sender: TObject; var Key: Char);
     procedure tbQualityBoxSet(Sender: TObject);
+    procedure tbQualityBoxSelect(Sender: TObject);
+    procedure ApplyQuality(const text: string; always: boolean);
     procedure ImageDblClick(Sender: TObject);
     procedure tbShowAlphaClick(Sender: TObject);
     procedure tbShowTraceClick(Sender: TObject);
@@ -331,6 +333,8 @@ type
       var InfoTip: String);
     procedure btnViewIconsClick(Sender: TObject);
     procedure btnViewListClick(Sender: TObject);
+    procedure ListBackPanelResize(Sender: TObject);
+    procedure ArrangeThumbnails;
     procedure ListView1Click(Sender: TObject);
     procedure XmlScannerEndTag(Sender: TObject; TagName: String);
     procedure ToolButton7Click(Sender: TObject);
@@ -479,6 +483,7 @@ implementation
 uses
   Editor, Options, Settings, Template,
   Fullscreen, FormRender, Mutate, Adjust, Browser, Save, About, cmapdata,
+  {$ifdef LCLqt5}qt5, qtwidgets,{$endif}
   FormExport, RndFlame, Tracer, Types, SplashForm, varGenericPlugin, ConsoleArgs, ColorReactions, ReactionForm, Icons, ImageFormats;
 
 {$R *.lfm}
@@ -740,6 +745,7 @@ end;
 
 procedure TMainForm.InvokeLoadXML(xmltext:string);
 begin
+  if Trim(xmltext) = '' then exit;
   ParseXML(MainCP, PCHAR(xmltext), false);
 end;
 
@@ -1565,6 +1571,8 @@ begin
       parameters := parameters + 'invert_luminance="1" ';
     if cp1.reactions.AsText <> '' then
       parameters := parameters + 'reactions="' + cp1.reactions.AsText + '" ';
+    if cp1.groupXaos.AsText <> '' then
+      parameters := parameters + 'group_chaos="' + cp1.groupXaos.AsText + '" ';
 
     if cp1.gamma_threshold <> 0 then
       parameters := parameters + format('gamma_threshold="%g" ', [cp1.gamma_threshold]);
@@ -1753,6 +1761,8 @@ begin
       parameters := parameters + 'invert_luminance="1" ';
     if cp1.reactions.AsText <> '' then
       parameters := parameters + 'reactions="' + cp1.reactions.AsText + '" ';
+    if cp1.groupXaos.AsText <> '' then
+      parameters := parameters + 'group_chaos="' + cp1.groupXaos.AsText + '" ';
 
     if cp1.gamma_threshold <> 0 then
       parameters := parameters + format('gamma_threshold="%g" ', [cp1.gamma_threshold]);
@@ -2405,7 +2415,7 @@ begin
     for i := 0 to BatchSize - 1 do
     begin
       inc(RandomIndex);
-      Statusbar.SimpleText := Format(TextByKey('main-status-batchgenerate'), [(i+1), b]);
+      StatusBar.Panels[0].Text := Format(TextByKey('main-status-batchgenerate'), [(i+1), b]);
       if assigned(SplashWindow) then SplashWindow.SetProgress(45 + 50 * (i+1) div BatchSize);
       RandSeed := MainSeed;
       if randGradient = 0 then cmap_index := random(NRCMAPS);
@@ -2489,8 +2499,11 @@ begin
         end;
       end;
     end;
+    // the list may still show the names of a file that has been written again
+    if ParamStrings.Count = 0 then exit;
     repeat
       inc(i);
+      if i >= FileStrings.Count then exit;
       ParamStrings.Add(FileStrings[i]);
     until pos('</flame>', Lowercase(FileStrings[i])) <> 0;
 
@@ -2641,7 +2654,7 @@ end;
 
 procedure TMainForm.mnuListRenameClick(Sender: TObject);
 begin
-  if ListView1.SelCount <> 0 then
+  if (ListView1.SelCount <> 0) and ListView1.CanFocus then
     ListView1.Items[ListView1.Selected.Index].EditCaption;
 end;
 
@@ -2974,7 +2987,7 @@ begin
   ListBackPanel.Width := ThumbnailSize + ScaledSize(90);
   UsedThumbnails.Width := ThumbnailSize;
   UsedThumbnails.Height := ThumbnailSize;
-  LoadThumbnailPlaceholder(ThumbnailSize);
+  LoadThumbnailPlaceholder(ThumbnailSize, ThumbnailSize);
 
   ListView1.LargeImages := UsedThumbnails;
   Splitter.Left := ListBackPanel.Width;
@@ -3312,8 +3325,11 @@ begin
         end;
       end;
     end;
+    // the list may still show the names of a file that has been written again
+    if ParamStrings.Count = 0 then exit;
     repeat
       inc(i);
+      if i >= FileStrings.Count then exit;
       ParamStrings.Add(FileStrings[i]);
     until pos('</flame>', Lowercase(FileStrings[i])) <> 0;
 
@@ -4558,6 +4574,8 @@ begin
     if v <> '' then Parsecp.invert_luminance := StrToInt(String(v)) <> 0;
     v := Attributes.Value('reactions');
     if v <> '' then Parsecp.reactions.FromText(String(v));
+    v := Attributes.Value('group_chaos');
+    if v <> '' then Parsecp.groupXaos.FromText(String(v));
 
     if (LimitVibrancy) and (Parsecp.vibrancy > 1) then Parsecp.vibrancy := 1;
     v := Attributes.Value('gamma_threshold');
@@ -5603,30 +5621,42 @@ end;
 
 //--Z--////////////////////////////////////////////////////////////////////////
 
+// the preview is drawn again with this quality, that stays for the next flames too
+procedure TMainForm.ApplyQuality(const text: string; always: boolean);
+var
+  q: double;
+begin
+  if not TryStrToFloat(StringReplace(Trim(text), ',', '.', []), q) or not (q > 0) then begin
+    tbQualityBox.Text := FloatToStr(defSampleDensity);
+    exit;
+  end;
+  if q > MAX_PREVIEW_QUALITY then q := MAX_PREVIEW_QUALITY;
+  if (q = defSampleDensity) and not always then exit;
+  defSampleDensity := q;
+
+  StopThread;
+  RedrawTimer.Enabled := True;
+end;
+
 procedure TMainForm.tbQualityBoxKeyPress(Sender: TObject; var Key: Char);
 begin
   if key = #13 then
   begin
-    tbQualityBoxSet(Sender);
+    ApplyQuality(tbQualityBox.Text, true);
     key := #0;
   end
   else if key = #27 then tbQualityBox.Text := FloatToStr(defSampleDensity);
 end;
 
-procedure TMainForm.tbQualityBoxSet(Sender: TObject);
-var
-  q: double;
+procedure TMainForm.tbQualityBoxSelect(Sender: TObject);
 begin
-  try
-    q := StrToFloat(tbQualityBox.Text);
-  except
-    exit;
-  end;
-  defSampleDensity := q;
+  // while the event runs the text can still be the previous one
+  if tbQualityBox.ItemIndex >= 0 then ApplyQuality(tbQualityBox.Items[tbQualityBox.ItemIndex], true);
+end;
 
-  StopThread;
-  RedrawTimer.Enabled := True;
-  UpdateWindows;
+procedure TMainForm.tbQualityBoxSet(Sender: TObject);
+begin
+  ApplyQuality(tbQualityBox.Text, false);
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -5803,6 +5833,51 @@ begin
 
   if (OpenFile <> '') then
     ListXML(OpenFile, 1);
+end;
+
+// The room for each thumbnail: its picture, its name and a small gap. Windows alone would keep its own distances, that
+// are much larger, and grow with the characters.
+procedure TMainForm.ArrangeThumbnails;
+{$ifdef MSWINDOWS}
+const
+  LVM_ARRANGE = $1016;
+  LVM_SETICONSPACING = $1035;
+{$endif}
+var
+  i, room, columns, cx, cy, lines: integer;
+  {$ifdef LCLqt5}
+  grid: Types.TSize;
+  view: QListViewH;
+  {$endif}
+begin
+  if (ListView1.ViewStyle <> vsIcon) or not ListView1.HandleAllocated then exit;
+  room := ListView1.Width - GetSystemMetrics(SM_CXVSCROLL) - ScaledSize(4);
+  columns := Max(1, room div (UsedThumbnails.Width + ScaledSize(20)));
+  cx := Max(UsedThumbnails.Width + ScaledSize(8), room div columns);
+  Canvas.Font.Assign(ListView1.Font);
+  lines := 1;
+  for i := 0 to ListView1.Items.Count - 1 do
+    if Canvas.TextWidth(ListView1.Items[i].Caption) > cx - ScaledSize(8) then lines := 2;
+  cy := UsedThumbnails.Height + lines * Canvas.TextHeight('Xg') + ScaledSize(18);
+  {$ifdef MSWINDOWS}
+  SendMessage(ListView1.Handle, LVM_SETICONSPACING, 0, (cy shl 16) or cx);
+  SendMessage(ListView1.Handle, LVM_ARRANGE, 0, 0);
+  {$endif}
+  {$ifdef LCLqt5}
+  if not (TObject(ListView1.Handle) is TQtListWidget) then exit;
+  view := QListViewH(TQtListWidget(ListView1.Handle).Widget);
+  grid.cx := cx;
+  grid.cy := cy;
+  QListView_setMovement(view, QListViewStatic);
+  QListView_setWrapping(view, true);
+  QListView_setResizeMode(view, QListViewAdjust);
+  QListView_setGridSize(view, @grid);
+  {$endif}
+end;
+
+procedure TMainForm.ListBackPanelResize(Sender: TObject);
+begin
+  ArrangeThumbnails;
 end;
 
 procedure TMainForm.btnViewListClick(Sender: TObject);
@@ -6100,7 +6175,7 @@ begin
   {$endif}
 end;
 
-constructor TThumbnailThread.Create(SourceFile : string; FlameNames : TstringList);
+constructor TThumbnailThread.Create(SourceFile : string; FlameNames : TstringList; Height : integer);
 var
   i : integer;
   ListItem : TListItem;
@@ -6111,7 +6186,11 @@ begin
   Flames := FlameNames;
   FileName := SourceFile;
 
+  // no taller than the flames are: with wide ones a square would leave an empty strip above and below
+  ThumbnailHeight := Height;
   MainForm.UsedThumbnails.Clear;
+  MainForm.UsedThumbnails.Height := ThumbnailHeight;
+  LoadThumbnailPlaceholder(ThumbnailSize, ThumbnailHeight);
   MainForm.UsedThumbnails.Add(ThumbnailPlaceholder, nil);
 
   MainForm.ListView1.Items.BeginUpdate;
@@ -6124,6 +6203,7 @@ begin
   end;
 
   MainForm.ListView1.Items.EndUpdate;
+  MainForm.ArrangeThumbnails;
   initialized := true;
   
   inherited create(True);
@@ -6152,10 +6232,20 @@ var
   size : integer;
   ms : TMemoryStream;
   jpg : TJPegImage;
+  text : string;
 begin
+  FStored := true;          // nothing to calculate, unless there is a flame
+  if _inTermination then exit;
+  text := LoadXMLFlameText(FileName, Flames[FItem]);
+  if text = '' then exit;
   FCp.Clear;
-  MainForm.ParseXML(FCp, PCHAR(LoadXMLFlameText(FileName, Flames[FItem])), true);
+  MainForm.ParseXML(FCp, PCHAR(text), true);
   FStored := FCp.xdata <> '';
+  // the file has changed in the meantime: there is nothing to draw
+  if not FStored and ((FCp.NumXForms < 1) or (FCp.Width < 1) or (FCp.Height < 1)) then begin
+    FStored := true;
+    exit;
+  end;
   if FStored then begin
     jpg := TJPegImage.Create;
     ms := TMemoryStream.Create;
@@ -6173,6 +6263,10 @@ begin
   r := FCp.Width / FCp.Height;
   w := ThumbnailSize; h := ThumbnailSize;
   if r < 1 then w := r * h else h := w / r;
+  if h > ThumbnailHeight then begin
+    h := ThumbnailHeight;
+    w := r * h;
+  end;
   FCp.AdjustScale(round(w), round(h));
   FCp.spatial_oversample := defOversample;
   FCp.spatial_filter_radius := defFilterRadius;
@@ -6181,7 +6275,7 @@ end;
 
 procedure TThumbnailThread.StoreItem;
 begin
-  ShowThumb(FRender.GetImage);
+  if FRender.GetImage <> nil then ShowThumb(FRender.GetImage);
 end;
 
 procedure TThumbnailThread.ShowThumb(g : TGraphic);
@@ -6192,10 +6286,10 @@ begin
   b := TBitmap.Create;
   try
     b.PixelFormat := pf24bit;
-    b.SetSize(ThumbnailSize, ThumbnailSize);
+    b.SetSize(ThumbnailSize, ThumbnailHeight);
     b.Canvas.Brush.Color := clWindow;
-    b.Canvas.FillRect(Rect(0, 0, ThumbnailSize, ThumbnailSize));
-    b.Canvas.Draw((ThumbnailSize - g.Width) div 2, (ThumbnailSize - g.Height) div 2, g);
+    b.Canvas.FillRect(Rect(0, 0, ThumbnailSize, ThumbnailHeight));
+    b.Canvas.Draw((ThumbnailSize - g.Width) div 2, (ThumbnailHeight - g.Height) div 2, g);
     MainForm.UsedThumbnails.Add(b, nil);
     MainForm.ListView1.Items[FItem].ImageIndex := MainForm.UsedThumbnails.Count - 1;
   finally
@@ -6290,11 +6384,29 @@ begin
 
 end;
 
+// how tall the thumbnail of a flame is, from its line in the file: size="960 540"
+function ThumbnailRows(const line: string): integer;
+var
+  p, w, h: integer;
+  size: string;
+begin
+  Result := ThumbnailSize;
+  p := Pos(' size="', LowerCase(line));
+  if p = 0 then exit;
+  size := Copy(line, p + 7, 40);
+  size := Trim(Copy(size, 1, Pos('"', size) - 1));
+  p := Pos(' ', size);
+  w := StrToIntDef(Copy(size, 1, p - 1), 0);
+  h := StrToIntDef(Trim(Copy(size, p + 1, 20)), 0);
+  if (w > h) and (h > 0) then Result := round(ThumbnailSize / w * h);
+end;
+
 procedure ListXMLThumbnails(FileName: string; sel: integer);
 var
   FStrings : TStringList;
   FFlames  : TStringList;
   i, p, n  : integer;
+  tallest  : integer;
   title    : string;
   thread   : TThumbnailThread;
   brk      : boolean;
@@ -6308,6 +6420,7 @@ begin
 
   FStrings := TStringList.Create;
   FFlames  := TStringList.Create;
+  tallest  := 0;
 
   FStrings.LoadFromFile(FileName);
 
@@ -6335,6 +6448,7 @@ begin
           begin
             if ((i mod 5) = 0) then MainForm.LoadSaveProgress.Position := round(100*i/FStrings.Count);
             FFlames.Add(Title);
+            tallest := Max(tallest, ThumbnailRows(FStrings[i]));
             (*Inc(n); if (n > BatchSize) and not brk then begin
               if (ID_NO = Application.MessageBox(PAnsiChar('WARNING! The currently loading batch contains more than ' +
                 inttostr(BatchSize) + ' flames. Do you want to continue loading it?'), PAnsiChar('Apophysis'),
@@ -6350,7 +6464,7 @@ begin
   //MainForm.pnlLSPFrame.Visible := false;
   MainForm.LoadSaveProgress.Position := 0;
 
-  thread := TThumbnailThread.Create(FileName, FFlames);
+  thread := TThumbnailThread.Create(FileName, FFlames, EnsureRange(tallest, ThumbnailSize div 4, ThumbnailSize));
   case sel of
     0: MainForm.ListView1.Selected := MainForm.ListView1.Items[MainForm.ListView1.Items.Count - 1];
     1: MainForm.ListView1.Selected := MainForm.ListView1.Items[0];

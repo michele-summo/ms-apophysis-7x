@@ -18,7 +18,7 @@ interface
 
 uses
   LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Types, Graphics, Controls, Forms, FormLayout, StdCtrls,
-  ExtCtrls, ComCtrls, Spin, ControlPoint, RenderingInterface, RenderThread, NoiseReduction;
+  ExtCtrls, ComCtrls, Spin, ControlPoint, RenderingInterface, RenderThread, NoiseReduction, NumberBox;
 
 type
   TNoiseWindow = class(TForm)
@@ -30,6 +30,12 @@ type
     tbSpeckles: TTrackBar;
     lblDetail: TLabel;
     tbDetail: TTrackBar;
+    lblBalance: TLabel;
+    tbBalance: TTrackBar;
+    lblSpots: TLabel;
+    tbSpots: TTrackBar;
+    lblSpotSize: TLabel;
+    tbSpotSize: TTrackBar;
     lblSpace: TLabel;
     cbSpace: TComboBox;
     lblTolerance: TLabel;
@@ -74,10 +80,19 @@ type
     FNoise: TNoiseSettings;
     FSplit: double;               // position of the line, 0 to 1
     FLoading: boolean;
+    FReserve: integer;            // pixels around the picture that the points of the preview have
     FInfo: string;
     // one line for each parameter: only those of the method in use are visible
     FLabels: array[TNoiseParam] of TLabel;
     FSliders: array[TNoiseParam] of TTrackBar;
+    FBoxes: array of TNumberBox;          // the value of each slider: the tag is the slider
+    procedure AddBox(slider: TTrackBar; name: TLabel);
+    function BoxOf(slider: TControl): TNumberBox;
+    procedure BoxChange(Sender: TObject);
+    function ValueOf(slider: TControl; out most: integer): integer;
+    procedure SetValue(slider: TControl; value: integer);
+    procedure Later;
+    procedure Restart;
     function GetSlider(p: TNoiseParam): TTrackBar;
     procedure PlaceLines;
     procedure ShowSettings;
@@ -99,6 +114,7 @@ type
     property Original: TBitmap read FOriginal;
     property Reduced: TBitmap read FResult;
     property Sliders[p: TNoiseParam]: TTrackBar read GetSlider;
+    function ScrollingPart: TWinControl; override;
   end;
 
 const
@@ -172,6 +188,11 @@ end;
 
 { TNoiseWindow }
 
+function TNoiseWindow.ScrollingPart: TWinControl;
+begin
+  Result := pnlSide;
+end;
+
 procedure TNoiseWindow.FormCreate(Sender: TObject);
 var
   m: TNoiseMethod;
@@ -198,6 +219,13 @@ begin
     FSliders[p].TabOrder := cbMethod.TabOrder + 1 + Ord(p);
     FSliders[p].OnChange := SettingsChange;
   end;
+  for p := Low(TNoiseParam) to High(TNoiseParam) do AddBox(FSliders[p], FLabels[p]);
+  AddBox(tbDetail, lblDetail);
+  AddBox(tbBalance, lblBalance);
+  AddBox(tbTolerance, lblTolerance);
+  AddBox(tbSpeckles, lblSpeckles);
+  AddBox(tbSpots, lblSpots);
+  AddBox(tbSpotSize, lblSpotSize);
   lblSpace.Caption := TextByKey('noise-space');
   cbSpace.Items.Add(TextByKey('noise-space-flat'));
   cbSpace.Items.Add(TextByKey('noise-space-depth'));
@@ -205,6 +233,12 @@ begin
   cbSpace.Hint := lblSpace.Hint;
   lblTolerance.Hint := TextByKey('noise-tolerance-tip');
   tbTolerance.Hint := lblTolerance.Hint;
+  lblBalance.Hint := TextByKey('noise-balance-tip');
+  tbBalance.Hint := lblBalance.Hint;
+  lblSpots.Hint := TextByKey('noise-spots-tip');
+  tbSpots.Hint := lblSpots.Hint;
+  lblSpotSize.Hint := TextByKey('noise-spotsize-tip');
+  tbSpotSize.Hint := lblSpotSize.Hint;
   btnReset.Hint := TextByKey('noise-reset-tip');
   lblDensity.Caption := TextByKey('common-density');
   lblFilter.Caption := TextByKey('common-filterradius');
@@ -217,6 +251,85 @@ begin
   btnOK.Caption := TextByKey('common-ok');
   btnCancel.Caption := TextByKey('common-cancel');
   Scroll.DoubleBuffered := true;
+end;
+
+// name, box with the value, slider
+procedure TNoiseWindow.AddBox(slider: TTrackBar; name: TLabel);
+var
+  box: TNumberBox;
+begin
+  box := TNumberBox.Create(self);
+  box.Tag := PtrInt(slider);
+  box.Parent := slider.Parent;
+  box.Width := Scale96ToForm(46);
+  box.Left := slider.Left;
+  box.TabOrder := slider.TabOrder;
+  box.OnNumber := BoxChange;
+  slider.Width := slider.Width - box.Width - Scale96ToForm(2);
+  slider.Left := box.Left + box.Width + Scale96ToForm(2);
+  name.FocusControl := box;
+  SetLength(FBoxes, Length(FBoxes) + 1);
+  FBoxes[High(FBoxes)] := box;
+end;
+
+function TNoiseWindow.BoxOf(slider: TControl): TNumberBox;
+var
+  i: integer;
+begin
+  Result := nil;
+  for i := 0 to High(FBoxes) do
+    if FBoxes[i].Tag = PtrInt(slider) then Result := FBoxes[i];
+end;
+
+// The value that belongs to a slider: it can be higher than the end of the slider, if it was typed
+function TNoiseWindow.ValueOf(slider: TControl; out most: integer): integer;
+var
+  p: TNoiseParam;
+begin
+  Result := 0;
+  most := 100;
+  for p := Low(TNoiseParam) to High(TNoiseParam) do
+    if slider = FSliders[p] then begin
+      Result := FNoise.Params[p];
+      most := NoiseMost[p];
+    end;
+  if slider = tbSpeckles then Result := FNoise.Speckles
+  else if slider = tbDetail then Result := FNoise.Detail
+  else if slider = tbSpots then Result := FNoise.Spots
+  else if slider = tbBalance then begin
+    Result := FNoise.Balance;
+    most := MAX_BALANCE;
+  end
+  else if slider = tbTolerance then begin
+    Result := FNoise.Tolerance;
+    most := MAX_TOLERANCE;
+  end
+  else if slider = tbSpotSize then begin
+    Result := FNoise.SpotSize;
+    most := MAX_SPOT_SIZE;
+  end;
+end;
+
+procedure TNoiseWindow.SetValue(slider: TControl; value: integer);
+var
+  p: TNoiseParam;
+begin
+  for p := Low(TNoiseParam) to High(TNoiseParam) do
+    if (slider = FSliders[p]) and FNoise.Has(p) then FNoise.Params[p] := value;
+  if slider = tbSpeckles then FNoise.Speckles := value
+  else if slider = tbDetail then FNoise.Detail := value
+  else if slider = tbSpots then FNoise.Spots := value
+  else if slider = tbBalance then FNoise.Balance := value
+  else if slider = tbTolerance then FNoise.Tolerance := value
+  else if slider = tbSpotSize then FNoise.SpotSize := value;
+end;
+
+procedure TNoiseWindow.BoxChange(Sender: TObject);
+begin
+  if FLoading then exit;
+  SetValue(TControl((Sender as TNumberBox).Tag), TNumberBox(Sender).Number);
+  ShowSettings;
+  Later;
 end;
 
 // the bottom of the window, with its buttons, must not be under the taskbar
@@ -280,7 +393,8 @@ begin
   FThread.OnFinished := ThreadFinished;
   FThread.OnProgress := ShowProgress;
   FThread.NrThreads := NrTreads;
-  FThread.ReserveMargin := MAX_NOISE_MARGIN;
+  FReserve := Max(MAX_NOISE_MARGIN, FNoise.Margin(1));
+  FThread.ReserveMargin := FReserve;
   FThread.KeepBuckets := true;
   FThread.KeepDepths := true;
   FThread.SetCP(FCP);
@@ -336,7 +450,11 @@ end;
 procedure TNoiseWindow.RenderTimerTimer(Sender: TObject);
 begin
   RenderTimer.Enabled := false;
-  if not ReadQuality then exit;
+  if ReadQuality then Restart;
+end;
+
+procedure TNoiseWindow.Restart;
+begin
   StopThread;
   if FOwned then FRenderer.Free;
   FRenderer := nil;
@@ -395,11 +513,21 @@ procedure TNoiseWindow.Apply;
 begin
   Timer.Enabled := false;
   if FRenderer = nil then exit;       // the points are still being calculated
+  if FOwned and (FNoise.Margin(1) > FReserve) then begin
+    // wider than usual: it needs points farther from the picture than those there are
+    Restart;
+    exit;
+  end;
   Screen.Cursor := crHourGlass;
   try
     FRenderer.Noise := FNoise;
     FRenderer.UpdateImage(FCP);
     FResult.Assign(FRenderer.GetImage);
+    if not FOwned and (FRenderer.Noise.Margin(1) < FNoise.Margin(1)) then begin
+      // a finished render has the points it has: the widest that they allow
+      FNoise := FRenderer.Noise;
+      ShowSettings;
+    end;
   finally
     Screen.Cursor := crDefault;
   end;
@@ -423,11 +551,16 @@ var
   y, step: integer;
 
   procedure Place(l: TLabel; c: TControl; shown: boolean);
+  var
+    box: TNumberBox;
   begin
     l.Visible := shown;
     c.Visible := shown;
+    box := BoxOf(c);
+    if box <> nil then box.Visible := shown;
     if not shown then exit;
     c.Top := y;
+    if box <> nil then box.Top := y + (c.Height - box.Height) div 2;
     l.Top := y + (c.Height - l.Height) div 2;
     inc(y, step);
   end;
@@ -437,9 +570,12 @@ begin
   y := lblHint.Top + lblHint.Height + step div 6;
   for p := Low(TNoiseParam) to High(TNoiseParam) do Place(FLabels[p], FSliders[p], FNoise.Has(p));
   Place(lblDetail, tbDetail, FNoise.Method <> nmNone);
+  Place(lblBalance, tbBalance, FNoise.Method <> nmNone);
   Place(lblSpace, cbSpace, FNoise.Method <> nmNone);
   Place(lblTolerance, tbTolerance, FNoise.InDepth);
   Place(lblSpeckles, tbSpeckles, true);
+  Place(lblSpots, tbSpots, true);
+  Place(lblSpotSize, tbSpotSize, FNoise.Spots > 0);
   cbSpace.Parent.Invalidate;     // the combo box leaves its picture where it was
 end;
 
@@ -460,6 +596,9 @@ begin
     end;
   tbSpeckles.Position := FNoise.Speckles;
   tbDetail.Position := FNoise.Detail;
+  tbBalance.Position := FNoise.Balance;
+  tbSpots.Position := FNoise.Spots;
+  tbSpotSize.Position := FNoise.SpotSize;
   cbSpace.ItemIndex := Ord(FNoise.Space);
   tbTolerance.Position := FNoise.Tolerance;
   FLoading := false;
@@ -469,40 +608,45 @@ end;
 
 procedure TNoiseWindow.ShowLabels;
 var
+  i, value, most: integer;
+  slider: TTrackBar;
   p: TNoiseParam;
 begin
   lblHint.Caption := TextByKey('noise-hint-' + MethodKeys[FNoise.Method]);
   for p := Low(TNoiseParam) to High(TNoiseParam) do
-    FLabels[p].Caption := TextByKey('noise-param-' + NoiseParamNames[p]) + ': ' + IntToStr(FNoise.Params[p]);
-  lblSpeckles.Caption := TextByKey('noise-speckles') + ': ' + IntToStr(FNoise.Speckles);
-  lblDetail.Caption := TextByKey('noise-detail') + ': ' + IntToStr(FNoise.Detail);
-  lblTolerance.Caption := TextByKey('noise-tolerance') + ': ' + IntToStr(FNoise.Tolerance);
+    FLabels[p].Caption := TextByKey('noise-param-' + NoiseParamNames[p]);
+  lblSpeckles.Caption := TextByKey('noise-speckles');
+  lblDetail.Caption := TextByKey('noise-detail');
+  lblBalance.Caption := TextByKey('noise-balance');
+  lblSpots.Caption := TextByKey('noise-spots');
+  lblSpotSize.Caption := TextByKey('noise-spotsize');
+  lblTolerance.Caption := TextByKey('noise-tolerance');
+  for i := 0 to High(FBoxes) do begin
+    slider := TTrackBar(FBoxes[i].Tag);
+    value := ValueOf(slider, most);
+    if slider = tbBalance then FBoxes[i].SetRange(-most, most)
+    else FBoxes[i].SetRange(slider.Min, most);
+    FBoxes[i].Number := value;
+    FBoxes[i].Hint := slider.Hint;
+  end;
   btnReset.Enabled := FNoise.Changed;
 end;
 
 procedure TNoiseWindow.SettingsChange(Sender: TObject);
-var
-  p: TNoiseParam;
 begin
   if FLoading then exit;
-  if Ord(FNoise.Method) <> cbMethod.ItemIndex then begin
-    // each method comes back with the values it had
-    FNoise.Method := TNoiseMethod(Max(0, cbMethod.ItemIndex));
-    ShowSettings;
-  end
-  else begin
-    for p := Low(TNoiseParam) to High(TNoiseParam) do
-      if FNoise.Has(p) then FNoise.Params[p] := FSliders[p].Position;
-    FNoise.Speckles := tbSpeckles.Position;
-    FNoise.Detail := tbDetail.Position;
-    FNoise.Tolerance := tbTolerance.Position;
-    if Ord(FNoise.Space) <> cbSpace.ItemIndex then begin
-      FNoise.Space := TNoiseSpace(Max(0, cbSpace.ItemIndex));
-      PlaceLines;
-    end;
-    ShowLabels;
-  end;
-  // wait until the slider stops
+  // each method comes back with the values it had
+  if Sender = cbMethod then FNoise.Method := TNoiseMethod(Max(0, cbMethod.ItemIndex))
+  else if Sender = cbSpace then FNoise.Space := TNoiseSpace(Max(0, cbSpace.ItemIndex))
+  // only the one that moved: the others may stand for a value beyond their end
+  else if Sender is TTrackBar then SetValue(TTrackBar(Sender), TTrackBar(Sender).Position);
+  ShowSettings;
+  Later;
+end;
+
+// wait until the slider stops
+procedure TNoiseWindow.Later;
+begin
   Timer.Enabled := false;
   Timer.Enabled := true;
 end;

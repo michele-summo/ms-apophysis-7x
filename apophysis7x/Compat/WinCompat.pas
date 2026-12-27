@@ -54,6 +54,7 @@ procedure Sleep(ms: Cardinal);
 procedure OutputDebugString(s: PChar);
 function GetLastError: Integer;
 function ShellExecute(wnd: THandle; op, fileName, params, dir: PChar; show: Integer): PtrInt;
+var OpenInstead: procedure(const what: string) = nil;   // the tests do not open the browser
 function CopyFile(src, dst: PChar; failIfExists: Boolean): Boolean;
 function CreateDirectory(name: PChar; attrs: Pointer): Boolean;
 procedure GetLocaleFormatSettings(lcid: Integer; var fs: TFormatSettings);
@@ -165,6 +166,7 @@ function ShellExecute(wnd: THandle; op, fileName, params, dir: PChar; show: Inte
 var s: string; ok: Boolean;
 begin
   s := fileName;
+  if Assigned(OpenInstead) then begin OpenInstead(s); Exit(33); end;
   if (Pos('://', s) > 0) or (Pos('mailto:', s) = 1) then ok := OpenURL(s) else ok := OpenDocument(s);
   if ok then Result := 33 else Result := 2;
 end;

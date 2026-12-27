@@ -683,6 +683,7 @@ object RenderForm: TRenderForm
       item
         Width = 50
       end>
+    SimplePanel = False
   end
   object btnSaveLog: TButton
     Left = 8

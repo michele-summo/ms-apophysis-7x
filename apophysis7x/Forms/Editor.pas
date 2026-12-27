@@ -148,6 +148,7 @@ type
     vleChaos: TValueListEditor;
     optFrom: TRadioButton;
     optTo: TRadioButton;
+    cbXaosOf: TComboBox;
     txtP: TEdit;
     pnlWeight: TLabel;
     Panel1: TLabel;
@@ -407,6 +408,8 @@ type
     procedure btnPasteTriangleClick(Sender: TObject);
     procedure chkAutoZscaleClick(Sender: TObject);
     procedure ValidateChaos;
+    procedure cbXaosOfChange(Sender: TObject);
+    procedure tbAutoWeightsClick(Sender: TObject);
     procedure vleChaosExit(Sender: TObject);
     procedure vleChaosKeyPress(Sender: TObject; var Key: Char);
     procedure vleChaosValidate(Sender: TObject; ACol, ARow: Integer;
@@ -442,6 +445,10 @@ type
   private
     FPreviewFitted: boolean;
     procedure FitPreview;
+    function XaosOfGroups: boolean;
+    procedure ShowXaos;
+    function XaosWeight(row: integer): PDouble;
+    procedure SetAllXaos(value: double);
     procedure StackFromBottom(const list: array of TControl);
   public
     // the last one that is shown: the final transform counts only when it is on
@@ -469,6 +476,7 @@ type
 
     varDragMode: boolean;
     varDragIndex: integer;
+    FXaosRows: array of integer;    // the transform, or the group, of each row of the xaos
     varDragValue: double;
     varDragPos, varDragOld: integer;
     varMM: boolean; //hack?
@@ -738,8 +746,7 @@ end;
 
 procedure TEditForm.UpdateXformsList;
 var
-  i, n: integer;
-  prefix: string;
+  i: integer;
 begin
   cbTransforms.Clear;
   for i := 1 to Transforms do begin
@@ -749,13 +756,7 @@ begin
   if EnableFinalXform then cbTransforms.Items.Add(TextByKey('editor-common-finalxformlistitem'));
   cbTransforms.ItemIndex := SelectedTriangle;
 
-  if mnuChaosViewTo.Checked then prefix := TextByKey('editor-common-toprefix')
-  else prefix := TextByKey('editor-common-fromprefix');
-  n := Transforms + 1;
-  while vleChaos.RowCount > n do
-    vleChaos.DeleteRow(vleChaos.RowCount-1);
-  while vleChaos.RowCount < n do
-    vleChaos.InsertRow(Format(prefix, [vleChaos.RowCount]), '1', true);
+  ShowXaos;
 
   chkCollapseVariablesClick(nil);
   chkCollapseVariationsClick(nil);
@@ -1002,26 +1003,7 @@ begin
         vleVariables.Cells[1, i + 1] := strval;
     end;
 
-    //Assert(vleChaos.RowCount = Transforms+1);
-    if SelectedTriangle < Transforms then begin
-      if mnuChaosViewTo.Checked then
-        // view as "to" values
-        for i := 1 to Transforms do begin
-          strval := Format('%.6g', [modWeights[i - 1]]);
-          if vleChaos.Cells[1, i] <> strval then
-            vleChaos.Cells[1, i] := strval;
-        end
-      else
-        // view as "from" values
-        for i := 1 to Transforms do begin
-          strval := Format('%.6g', [cp.xform[i - 1].modWeights[SelectedTriangle]]);
-          if vleChaos.Cells[1, i] <> strval then
-            vleChaos.Cells[1, i] := strval;
-        end;
-    end
-    else
-      for i := 1 to vleChaos.RowCount-1 do
-        vleChaos.Cells[1, i] := 'n/a';
+    ShowXaos;
 
     txtName.Text := TransformName;
     if (SelectedTriangle >= Transforms) then begin
@@ -2084,6 +2066,10 @@ begin
   end;
 
   vleChaos.InsertRow(Format(TextByKey('editor-common-toprefix'), [1]), '1', true);
+  cbXaosOf.Items.Add(TextByKey('editor-tab-chaos-transforms'));
+  cbXaosOf.Items.Add(TextByKey('editor-tab-chaos-groups'));
+  cbXaosOf.ItemIndex := 0;
+  cbXaosOf.Hint := TextByKey('editor-tab-chaos-groupstip');
   // the rows were added one after the other: back to the first one
   VEVars.Row := 1;
   VEVars.TopRow := 1;
@@ -3796,10 +3782,13 @@ begin
     else if Sender = vleVariables then
       cp.xform[SelectedTriangle].GetVariable(vleVariables.Keys[varDragIndex+1], varDragValue)
     else if Sender = vleChaos then begin
-      if mnuChaosViewTo.Checked then
-        pDragValue := @cp.xform[SelectedTriangle].modWeights[varDragIndex]
-      else
-        pDragValue := @cp.xform[varDragIndex].modWeights[SelectedTriangle];
+      pDragValue := XaosWeight(varDragIndex);
+      if pDragValue = nil then begin
+        varDragMode := false;
+        SetCaptureControl(nil);
+        Screen.Cursor := crDefault;
+        exit;
+      end;
       varDragValue := pDragValue^;
     end
     else Assert(false);
@@ -3919,21 +3908,15 @@ begin
       //end;
     end
     else if Sender = vleChaos then begin
-      if ((varDragIndex) < 0) or ((varDragIndex) > high(cp.xform[SelectedTriangle].modWeights)) then
+      pDragValue := XaosWeight(n);
+      if pDragValue = nil then
         changed := false
       else begin
-        if mnuChaosViewTo.Checked then
-          pDragValue := @cp.xform[SelectedTriangle].modWeights[varDragIndex]
-        else
-          pDragValue := @cp.xform[varDragIndex].modWeights[SelectedTriangle];
-          v := pDragValue^;
-          //v := cp.xform[SelectedTriangle].modWeights[n];
-          v := ifthen(v = 1, 0, 1);
-          //cp.xform[SelectedTriangle].modWeights[n] := v;
-          pDragValue^ := v;
-          vleChaos.Cells[1, n+1] := FloatToStr(v);
-          changed := true;
-        end
+        MainForm.UpdateUndo;
+        pDragValue^ := ifthen(pDragValue^ = 1, 0, 1);
+        UpdateFlame(true);
+        exit;
+      end
         //else Assert(false);
     end else changed := false;
   end;
@@ -5507,7 +5490,12 @@ begin
     if (sender = tbPostXswap) then tb2PostXswap.down := tbPostXswap.Down;
     if (sender = tb2PostXswap) then tbPostXswap.Down := tb2PostXSwap.Down;
 
-    postXswap := TToolButton(sender).Down;
+    // the menu item is not a button: it changes what there is
+    if sender is TMenuItem then begin
+      tbPostXswap.Down := not postXswap;
+      tb2PostXswap.Down := tbPostXswap.Down;
+    end;
+    postXswap := tbPostXswap.Down;
     ShowSelectedInfo;
   end;
   cp.TrianglesFromCP(MainTriangles);
@@ -5543,34 +5531,106 @@ end;
 
 // --------------------------------------------------------------- Chaos Editor
 
+function TEditForm.XaosOfGroups: boolean;
+begin
+  Result := cbXaosOf.ItemIndex = 1;
+end;
+
+// the weight that a row shows, nil if there is none: the final transform does not follow any other
+function TEditForm.XaosWeight(row: integer): PDouble;
+var
+  other, group: integer;
+begin
+  Result := nil;
+  if (row < 0) or (row > High(FXaosRows)) or (SelectedTriangle < 0) or (SelectedTriangle >= Transforms) then exit;
+  other := FXaosRows[row];
+  if XaosOfGroups then begin
+    group := cp.xform[SelectedTriangle].group;
+    if mnuChaosViewTo.Checked then Result := @cp.groupXaos.Weights[group, other]
+    else Result := @cp.groupXaos.Weights[other, group];
+  end
+  else if mnuChaosViewTo.Checked then Result := @cp.xform[SelectedTriangle].modWeights[other]
+  else Result := @cp.xform[other].modWeights[SelectedTriangle];
+end;
+
+// a row for each transform, or for each group in use
+procedure TEditForm.ShowXaos;
+var
+  i, g: integer;
+  name, value: string;
+  weight: PDouble;
+  used: set of 0..MAX_GROUPS - 1;
+begin
+  FXaosRows := nil;
+  if XaosOfGroups then begin
+    used := [];
+    for i := 0 to Transforms - 1 do Include(used, cp.xform[i].group);
+    for g := 0 to MAX_GROUPS - 1 do
+      if g in used then begin
+        SetLength(FXaosRows, Length(FXaosRows) + 1);
+        FXaosRows[High(FXaosRows)] := g;
+      end;
+  end
+  else begin
+    SetLength(FXaosRows, Transforms);
+    for i := 0 to Transforms - 1 do FXaosRows[i] := i;
+  end;
+
+  while vleChaos.RowCount > Max(2, Length(FXaosRows) + 1) do vleChaos.DeleteRow(vleChaos.RowCount - 1);
+  while vleChaos.RowCount < Length(FXaosRows) + 1 do vleChaos.InsertRow('-' + IntToStr(vleChaos.RowCount), '1', true);
+  for i := 0 to High(FXaosRows) do begin
+    if XaosOfGroups then begin
+      if mnuChaosViewTo.Checked then name := TextByKey('editor-common-togroup') else name := TextByKey('editor-common-fromgroup');
+      name := Format(name, [GroupName(FXaosRows[i])]);
+    end
+    else begin
+      if mnuChaosViewTo.Checked then name := TextByKey('editor-common-toprefix') else name := TextByKey('editor-common-fromprefix');
+      name := Format(name, [FXaosRows[i] + 1]);
+    end;
+    weight := XaosWeight(i);
+    if weight = nil then value := 'n/a' else value := Format('%.6g', [weight^]);
+    if vleChaos.Cells[0, i + 1] <> name then vleChaos.Cells[0, i + 1] := name;
+    if vleChaos.Cells[1, i + 1] <> value then vleChaos.Cells[1, i + 1] := value;
+  end;
+end;
+
+// at once, and not only when a triangle is moved
+procedure TEditForm.tbAutoWeightsClick(Sender: TObject);
+begin
+  if not tbAutoWeights.Down then exit;
+  MainForm.UpdateUndo;
+  cp.GetFromTriangles(MainTriangles, Transforms);
+  cp.ComputeWeights(MainTriangles, Transforms);
+  UpdateFlame(true);
+end;
+
+procedure TEditForm.cbXaosOfChange(Sender: TObject);
+begin
+  ShowXaos;
+end;
+
 procedure TEditForm.ValidateChaos;
 var
   i: integer;
   NewVal, OldVal: double;
+  weight: PDouble;
 begin
   i := vleChaos.Row - 1;
-
-  if mnuChaosViewTo.Checked then
-    OldVal := Round6(cp.xform[SelectedTriangle].modWeights[i])
-  else
-    OldVal := Round6(cp.xform[i].modWeights[SelectedTriangle]);
-
-  try
-    NewVal := Round6(StrToFloat(vleChaos.Cells[1, i+1]));
-  except
+  weight := XaosWeight(i);
+  if weight = nil then begin
+    ShowXaos;
+    exit;
+  end;
+  OldVal := Round6(weight^);
+  if not TryStrToFloat(vleChaos.Cells[1, i+1], NewVal) or not (NewVal >= 0) then begin
     vleChaos.Cells[1, i+1] := Format('%.6g', [OldVal]);
     exit;
   end;
+  NewVal := Round6(NewVal);
   if (NewVal <> OldVal) then
   begin
     MainForm.UpdateUndo;
-
-    if mnuChaosViewTo.Checked then
-      cp.xform[SelectedTriangle].modWeights[i] := NewVal
-    else
-      cp.xform[i].modWeights[SelectedTriangle] := NewVal;
-
-    vleChaos.Cells[1, i+1] := Format('%.6g', [NewVal]);
+    weight^ := NewVal;
     ShowSelectedInfo;
     UpdateFlame(True);
   end;
@@ -5604,6 +5664,7 @@ var
 begin
   if (ACol > 0) or (ARow = 0) then exit;
 
+  if XaosOfGroups or (ARow > Length(FXaosRows)) then exit;
   trgColor := GetTriangleColor(ARow - 1);
   with vleChaos.Canvas do begin
     h := Rect.Bottom - Rect.Top - 2;
@@ -5624,27 +5685,17 @@ begin
 end;
 
 procedure TEditForm.mnuChaosViewToClick(Sender: TObject);
-var
-  i: integer;
 begin
   mnuChaosViewTo.Checked := true;
-  for i := 1 to vleChaos.RowCount-1 do begin
-    vleChaos.Cells[0, i] := Format(TextByKey('editor-common-toprefix'), [i]);
-    vleChaos.Cells[1, i] := FloatToStr(cp.xform[SelectedTriangle].modWeights[i-1]);
-  end;
-  //ShowSelectedInfo;
+  optTo.Checked := true;
+  ShowXaos;
 end;
 
 procedure TEditForm.mnuChaosViewFromClick(Sender: TObject);
-var
-  i: integer;
 begin
   mnuChaosViewFrom.Checked := true;
-  for i := 1 to vleChaos.RowCount-1 do begin
-    vleChaos.Cells[0, i] := Format(TextByKey('editor-common-fromprefix'), [i]);
-    vleChaos.Cells[1, i] := FloatToStr(cp.xform[i-1].modWeights[SelectedTriangle]);
-  end;
-  //ShowSelectedInfo;
+  optFrom.Checked := true;
+  ShowXaos;
 end;
 
 procedure TEditForm.chkPlotModeClick(Sender: TObject);
@@ -5662,64 +5713,29 @@ begin
   end; *)
 end;
 
-procedure TEditForm.mnuChaosClearAllClick(Sender: TObject);
+procedure TEditForm.SetAllXaos(value: double);
 var
   i: integer;
-  noEdit: boolean;
+  changed: boolean;
 begin
-  noEdit := true;
-  for i := 1 to cp.NumXForms do
-    if mnuChaosViewTo.Checked then begin
-      if cp.xform[SelectedTriangle].modWeights[i-1] <> 0 then begin
-        noEdit := false;
-        break;
-      end;
-    end
-    else begin
-      if cp.xform[i-1].modWeights[SelectedTriangle] <> 0 then begin
-        noEdit := false;
-        break;
-      end;
+  changed := false;
+  for i := 0 to High(FXaosRows) do
+    if (XaosWeight(i) <> nil) and (XaosWeight(i)^ <> value) then begin
+      if not changed then MainForm.UpdateUndo;
+      changed := true;
+      XaosWeight(i)^ := value;
     end;
-  if noEdit then exit;
+  if changed then UpdateFlame(true);
+end;
 
-  Mainform.UpdateUndo;
-  for i := 1 to cp.NumXForms do
-    if mnuChaosViewTo.Checked then
-      cp.xform[SelectedTriangle].modWeights[i-1] := 0
-    else
-      cp.xform[i-1].modWeights[SelectedTriangle] := 0;
-  UpdateFlame(true);
+procedure TEditForm.mnuChaosClearAllClick(Sender: TObject);
+begin
+  SetAllXaos(0);
 end;
 
 procedure TEditForm.mnuChaosSetAllClick(Sender: TObject);
-var
-  i: integer;
-  noEdit: boolean;
 begin
-  noEdit := true;
-  for i := 1 to cp.NumXForms do
-    if mnuChaosViewTo.Checked then begin
-      if cp.xform[SelectedTriangle].modWeights[i-1] <> 1 then begin
-        noEdit := false;
-        break;
-      end;
-    end
-    else begin
-      if cp.xform[i-1].modWeights[SelectedTriangle] <> 1 then begin
-        noEdit := false;
-        break;
-      end;
-    end;
-  if noEdit then exit;
-
-  Mainform.UpdateUndo;
-  for i := 1 to cp.NumXForms do
-    if mnuChaosViewTo.Checked then
-      cp.xform[SelectedTriangle].modWeights[i-1] := 1
-    else
-      cp.xform[i-1].modWeights[SelectedTriangle] := 1;
-  UpdateFlame(true);
+  SetAllXaos(1);
 end;
 
 procedure TEditForm.mnuLinkPostxformClick(Sender: TObject);

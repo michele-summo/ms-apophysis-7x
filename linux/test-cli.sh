@@ -12,7 +12,7 @@ lit() { [ "$(magick "$1" -alpha off -colorspace Gray -format '%[fx:mean>0.002?1:
 grain() { magick "$1" -alpha off -colorspace Gray \( +clone -roll +1+0 \) -compose difference -composite -format '%[fx:int(mean*100000)]' info:; }
 suite() {
   cp "$F" "$T/due.flame"; cd "$T"
-  run --version;                                  ok versione     '[ $rc = 0 ] && grep -q "^Apophysis MS 1\.6" out'
+  run --version;                                  ok versione     '[ $rc = 0 ] && grep -q "^Apophysis MS 1\.7" out'
   run --help;                                     ok aiuto        '[ $rc = 0 ] && grep -q -- --output out'
   run --info due.flame;                           ok info         '[ $rc = 0 ] && [ $(wc -l < out) = 2 ] && grep -q Beta out'
   run --plugins;                                  ok plugin       '[ $rc = 0 ] && [ $(wc -l < out) -ge 1 ]'
@@ -33,9 +33,14 @@ suite() {
   done
   run due.flame -o x.png --noise boh;             ok rumore-ignoto '[ $rc = 2 ]'
   run due.flame -o x.png --noise-radius 5;        ok rumore-senza-metodo '[ $rc = 2 ]'
-  run due.flame -o x.png --noise nlm --noise-strength 101; ok rumore-limite '[ $rc = 2 ]'
+  run due.flame -o x.png -w 60 -q 2 --noise adaptive --noise-spread 40 --noise-points 900; ok rumore-oltre-cursore '[ $rc = 0 ] && [ -s x.png ]'; rm -f x.png
+  run due.flame -o x.png --noise nlm --noise-strength 1001; ok rumore-limite '[ $rc = 2 ]'
   run due.flame -o x.png --noise adaptive --noise-strength 50; ok rumore-altrui '[ $rc = 2 ] && grep -q "not a parameter" err'
   run due.flame -o x.png --noise adaptive --noise-tolerance 5; ok rumore-tolleranza '[ $rc = 2 ]'
+  run due.flame -o x.png -w 80 -q 2 --noise median --noise-balance -60 --spots 70 --spot-size 4; ok rumore-densita-colore '[ $rc = 0 ] && [ -s x.png ]'; rm -f x.png
+  run due.flame -o x.png -w 80 -q 2 --spots 50; ok macchie-senza-metodo '[ $rc = 0 ] && [ -s x.png ]'; rm -f x.png
+  run due.flame -o x.png --noise adaptive --noise-balance 1001; ok densita-limite '[ $rc = 2 ]'
+  run due.flame -o x.png --spot-size 13;          ok macchie-limite '[ $rc = 2 ]'
   run due.flame -o x.png --noise adaptive --noise-space 4d; ok rumore-spazio '[ $rc = 2 ]'
   run due.flame --noise-points 40 --noise adaptive -o x.png -w 40 -q 2; ok rumore-ordine '[ $rc = 0 ] && [ -s x.png ]'; rm -f x.png
   cp "$D/tests/gruppi.flame" .

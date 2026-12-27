@@ -53,11 +53,7 @@ type
     procedure AddBatch(const points: TPointsArray; var work: TPointWork; var chance: TRandomState);
 
   public
-    procedure Stop; override;
-    procedure BreakRender; override;
 
-    procedure Pause; override;
-    procedure UnPause; override;
 
 end;
 
@@ -162,6 +158,7 @@ begin
     WorkingThreads[i].Batches := FNumBatches;
     WorkingThreads[i].Started := @FStarted;
     WorkingThreads[i].Done := @FDone;
+    WorkingThreads[i].Paused := @FPaused;
   end;
   for i := 0 to High(WorkingThreads) do
     WorkingThreads[i].Start;
@@ -223,42 +220,5 @@ end;
 ////////////////////////////////////////////////////////////////////////////////
 // THREADING
 ////////////////////////////////////////////////////////////////////////////////
-procedure TRenderWorkerMT.Stop;
-var
-  i: integer;
-begin
-  for i := 0 to High(WorkingThreads) do
-    WorkingThreads[i].Terminate;
-
-  inherited;
-end;
-procedure TRenderWorkerMT.BreakRender;
-var
-  i: integer;
-begin
-  inherited;
-
-  for i := 0 to High(WorkingThreads) do
-    WorkingThreads[i].Terminate;
-end;
-procedure TRenderWorkerMT.Pause;
-var
-  i: integer;
-begin
-  inherited;
-
-  for i := 0 to High(WorkingThreads) do
-    WorkingThreads[i].Paused := true;
-end;
-procedure TRenderWorkerMT.UnPause;
-var
-  i: integer;
-begin
-  inherited;
-
-  for i := 0 to High(WorkingThreads) do
-    WorkingThreads[i].Paused := false;
-end;
-
 end.
 

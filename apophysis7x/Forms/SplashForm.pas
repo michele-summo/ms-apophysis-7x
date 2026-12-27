@@ -17,6 +17,7 @@ type
   private
     { Private declarations }
   public
+    procedure AfterConstruction; override;
     procedure SetInfo(info:string; percent:integer = -1);
     procedure SetProgress(percent:integer);
   end;
@@ -28,11 +29,21 @@ procedure SplashPluginProgress(done, total: integer);
 
 implementation
 
+uses
+  Pictures;
+
 {$R *.lfm}
 
 procedure TSplashWindow.FormCreate(Sender: TObject);
 begin
   lblVersion.Caption := APP_VERSION + ' - ' + APP_BUILD;
+end;
+
+procedure TSplashWindow.AfterConstruction;
+begin
+  inherited AfterConstruction;
+  // now the window has its final size
+  LoadDrawing(BackgroundImage, 'SPLASH', 560);
 end;
 
 procedure TSplashWindow.SetProgress(percent:integer);

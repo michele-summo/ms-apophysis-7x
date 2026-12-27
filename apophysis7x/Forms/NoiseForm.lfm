@@ -2,11 +2,11 @@ object NoiseWindow: TNoiseWindow
   Left = 200
   Top = 120
   Width = 1010
-  Height = 630
+  Height = 682
   Caption = 'Noise reduction'
-  ClientHeight = 630
+  ClientHeight = 682
   ClientWidth = 1010
-  Constraints.MinHeight = 630
+  Constraints.MinHeight = 682
   Constraints.MinWidth = 700
   OnCloseQuery = FormCloseQuery
   OnCreate = FormCreate
@@ -18,7 +18,7 @@ object NoiseWindow: TNoiseWindow
     Left = 652
     Top = 0
     Width = 358
-    Height = 630
+    Height = 682
     Align = alRight
     BevelOuter = bvNone
     ShowHint = True
@@ -89,6 +89,66 @@ object NoiseWindow: TNoiseWindow
       OnChange = SettingsChange
       TabOrder = 1
     end
+    object lblBalance: TLabel
+      Left = 12
+      Top = 304
+      Width = 196
+      Height = 15
+      AutoSize = False
+      Caption = 'Detail'
+    end
+    object tbBalance: TTrackBar
+      Left = 208
+      Top = 300
+      Width = 142
+      Height = 26
+      Max = 100
+      Min = -100
+      Position = 0
+      TickStyle = tsNone
+      OnChange = SettingsChange
+      TabOrder = 1
+    end
+    object lblSpots: TLabel
+      Left = 12
+      Top = 304
+      Width = 196
+      Height = 15
+      AutoSize = False
+      Caption = 'Detail'
+    end
+    object tbSpots: TTrackBar
+      Left = 208
+      Top = 300
+      Width = 142
+      Height = 26
+      Max = 100
+      Min = 0
+      Position = 0
+      TickStyle = tsNone
+      OnChange = SettingsChange
+      TabOrder = 1
+    end
+    object lblSpotSize: TLabel
+      Left = 12
+      Top = 304
+      Width = 196
+      Height = 15
+      AutoSize = False
+      Caption = 'Detail'
+    end
+    object tbSpotSize: TTrackBar
+      Left = 208
+      Top = 300
+      Width = 142
+      Height = 26
+      Max = 6
+      Min = 1
+      Position = 0
+      TickStyle = tsNone
+      OnChange = SettingsChange
+      TabOrder = 1
+    end
     object lblSpace: TLabel
       Left = 12
       Top = 330
@@ -128,7 +188,7 @@ object NoiseWindow: TNoiseWindow
     end
     object lblDensity: TLabel
       Left = 12
-      Top = 382
+      Top = 456
       Width = 104
       Height = 15
       AutoSize = False
@@ -136,7 +196,7 @@ object NoiseWindow: TNoiseWindow
     end
     object cbDensity: TComboBox
       Left = 12
-      Top = 400
+      Top = 474
       Width = 104
       Height = 25
       AutoComplete = False
@@ -153,7 +213,7 @@ object NoiseWindow: TNoiseWindow
     end
     object lblFilter: TLabel
       Left = 127
-      Top = 382
+      Top = 456
       Width = 104
       Height = 15
       AutoSize = False
@@ -161,7 +221,7 @@ object NoiseWindow: TNoiseWindow
     end
     object edFilter: TFloatSpinEdit
       Left = 127
-      Top = 400
+      Top = 474
       Width = 104
       Height = 25
       DecimalPlaces = 3
@@ -174,7 +234,7 @@ object NoiseWindow: TNoiseWindow
     end
     object lblOversample: TLabel
       Left = 242
-      Top = 382
+      Top = 456
       Width = 104
       Height = 15
       AutoSize = False
@@ -182,7 +242,7 @@ object NoiseWindow: TNoiseWindow
     end
     object edOversample: TSpinEdit
       Left = 242
-      Top = 400
+      Top = 474
       Width = 104
       Height = 25
       MaxValue = 16
@@ -193,7 +253,7 @@ object NoiseWindow: TNoiseWindow
     end
     object lblZoom: TLabel
       Left = 12
-      Top = 461
+      Top = 513
       Width = 90
       Height = 15
       AutoSize = False
@@ -201,7 +261,7 @@ object NoiseWindow: TNoiseWindow
     end
     object cbZoom: TComboBox
       Left = 150
-      Top = 456
+      Top = 508
       Width = 196
       Height = 25
       Style = csDropDownList
@@ -216,7 +276,7 @@ object NoiseWindow: TNoiseWindow
     end
     object chkCompare: TCheckBox
       Left = 12
-      Top = 486
+      Top = 538
       Width = 334
       Height = 21
       Caption = 'Compare'
@@ -227,7 +287,7 @@ object NoiseWindow: TNoiseWindow
     end
     object lblInfo: TLabel
       Left = 12
-      Top = 514
+      Top = 566
       Width = 334
       Height = 48
       AutoSize = False
@@ -236,14 +296,14 @@ object NoiseWindow: TNoiseWindow
     end
     object Progress: TProgressBar
       Left = 12
-      Top = 568
+      Top = 620
       Width = 334
       Height = 14
       TabOrder = 10
     end
     object btnReset: TButton
       Left = 12
-      Top = 592
+      Top = 644
       Width = 104
       Height = 26
       Caption = 'Defaults'
@@ -252,7 +312,7 @@ object NoiseWindow: TNoiseWindow
     end
     object btnOK: TButton
       Left = 150
-      Top = 592
+      Top = 644
       Width = 94
       Height = 26
       Caption = 'OK'
@@ -262,7 +322,7 @@ object NoiseWindow: TNoiseWindow
     end
     object btnCancel: TButton
       Left = 252
-      Top = 592
+      Top = 644
       Width = 94
       Height = 26
       Caption = 'Cancel'
@@ -275,7 +335,7 @@ object NoiseWindow: TNoiseWindow
     Left = 0
     Top = 0
     Width = 652
-    Height = 630
+    Height = 682
     Align = alClient
     Color = 3025447
     ParentColor = False

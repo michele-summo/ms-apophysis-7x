@@ -26,7 +26,7 @@ unit ImageMaker;
 interface
 
 uses
-  LCLIntf, LCLType, WinCompat, Graphics, ControlPoint, RenderingCommon, PngImage, Bezier, ScanBuf, NoiseReduction, ColorReactions;
+  LCLIntf, LCLType, WinCompat, Graphics, ControlPoint, RenderingCommon, PngImage, Bezier, ScanBuf, Classes, SyncObjs, NoiseReduction, ColorReactions;
 
 type TPalette = record
     logpal : TLogPalette;
@@ -41,10 +41,14 @@ type
     FFilter: array of array of double;
     FParameters : String;
 
+    // The threads that calculate never touch a TBitmap: it is an object of the windows, that only the main thread can
+    // use. They write in FPixels; at the end these become FShown, and the main thread makes the bitmap from them.
     FBitmap: TBitmap;
-    FAlphaBitmap: TBitmap;
+    FOld: boolean;                // the bitmap is not that of FShown yet
+    FLock: TCriticalSection;      // for FShown, FShownAlpha and FOld
+    FShown, FShownAlpha: TScanBuffer;
+    FWidth, FHeight: integer;
     AlphaPalette: TPalette;
-    FTransparentImage: TBitmap;
     FPixels, FAlphaPixels: TScanBuffer; // righe a formato fisso, vedi ScanBuf
 
 
@@ -64,6 +68,7 @@ type
     function GetBucket(x, y: integer): TBucket;
     function SafeGetBucket(x, y: integer): TBucket;
 
+    procedure NewPixels;
     procedure CreateFilter;
     procedure NormalizeFilter;
 
@@ -127,6 +132,7 @@ var
   i: integer;
   size: integer;
 begin
+  FLock := TCriticalSection.Create;
   AlphaPalette.logpal.palVersion := $300;
   AlphaPalette.logpal.palNumEntries := 256;
   size := Length(AlphaPalette.logpal.palPalEntry);
@@ -144,16 +150,14 @@ end;
 ///////////////////////////////////////////////////////////////////////////////
 destructor TImageMaker.Destroy;
 begin
+  // the main thread may have asked for the bitmap of a renderer that another thread destroys
   if assigned(FBitmap) then
-    FBitmap.Free;
-
-  if assigned(FAlphaBitmap) then
-    FAlphaBitmap.Free;
+    if GetCurrentThreadId = MainThreadID then FBitmap.Free else TThread.Queue(nil, FBitmap.Free);
   FPixels.Free;
   FAlphaPixels.Free;
-
-  if assigned(FTransparentImage) then
-    FTransparentImage.Free;
+  FShown.Free;
+  FShownAlpha.Free;
+  FLock.Free;
 
   inherited;
 end;
@@ -219,10 +223,21 @@ end;
 ///////////////////////////////////////////////////////////////////////////////
 function TImageMaker.GetImage: TBitmap;
 begin
-//  if ShowTransparency then
-//    Result := GetTransparentImage
-//  else
-    Result := FBitmap;
+  FLock.Enter;
+  try
+    if (FBitmap = nil) and (FWidth > 0) then begin
+      FBitmap := TBitmap.Create;
+      FBitmap.PixelFormat := pf24bit;
+      FBitmap.SetSize(FWidth, FHeight);
+    end;
+    if FOld then begin
+      FShown.Commit(FBitmap);
+      FOld := false;
+    end;
+  finally
+    FLock.Leave;
+  end;
+  Result := FBitmap;
 end;
 
 procedure TImageMaker.GetImageAndDelete(target:tBitmap);
@@ -235,27 +250,18 @@ end;
 ///////////////////////////////////////////////////////////////////////////////
 procedure TImageMaker.Init;
 begin
-  if not Assigned(FBitmap) then
-    FBitmap := TBitmap.Create;
+  FWidth := Fcp.Width;
+  FHeight := Fcp.Height;
+  NewPixels;
+  CreateFilter;
+end;
 
-  FBitmap.PixelFormat := pf24bit;
-
-  FBitmap.Width := Fcp.Width;
-  FBitmap.Height := Fcp.Height;
-
-  if not Assigned(FAlphaBitmap) then
-    FAlphaBitmap := TBitmap.Create;
-
-  FAlphaBitmap.PixelFormat := pf8bit;
-  FAlphaBitmap.Width := Fcp.Width;
-  FAlphaBitmap.Height := Fcp.Height;
-
+procedure TImageMaker.NewPixels;
+begin
   FreeAndNil(FPixels);
   FreeAndNil(FAlphaPixels);
-  FPixels := TScanBuffer.Create(Fcp.Width, Fcp.Height, 24);
-  FAlphaPixels := TScanBuffer.Create(Fcp.Width, Fcp.Height, 8);
-
-  CreateFilter;
+  FPixels := TScanBuffer.Create(FWidth, FHeight, 24);
+  FAlphaPixels := TScanBuffer.Create(FWidth, FHeight, 8);
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -480,6 +486,22 @@ var
     background: TNoiseColor;
     distances: TDepthGuide;
     row, column: integer;
+
+    // from the places of the buckets to the pixels
+    function OfPixels(const places: TDepthArray): TDepthArray;
+    var
+      x, y, row: integer;
+    begin
+      Result := nil;
+      if places = nil then exit;
+      SetLength(Result, Length(pixels), Length(pixels[0]));
+      for y := 0 to High(pixels) do begin
+        row := EnsureRange((FMargin + (y - border) * FOversample + FFilterSize div 2) div FDepths.Cell, 0, High(places));
+        for x := 0 to High(pixels[0]) do
+          Result[y][x] := places[row][EnsureRange((FMargin + (x - border) * FOversample + FFilterSize div 2) div FDepths.Cell, 0, High(places[0]))];
+      end;
+    end;
+
   begin
     SetLength(pixels, fcp.Height + 2 * border, fcp.Width + 2 * border);
     distances := NoDepths;
@@ -494,6 +516,9 @@ var
           distances.Spread[y][x] := FDepths.Spread[row][column];
         end;
       end;
+    end;
+    if FNoise.Balanced then begin
+      distances.Density := OfPixels(FDepths.Density);
     end;
     for y := 0 to High(pixels) do
       for x := 0 to High(pixels[0]) do begin
@@ -551,12 +576,17 @@ begin
   else
     GetBucket := SafeGetBucket;
 
-  FBitmap.PixelFormat := pf24bit;
+  if FPixels = nil then begin
+    // the others are shown; a picture made of slices comes here once for each, and keeps the previous ones
+    NewPixels;
+    FPixels.CopyFrom(FShown);
+    FAlphaPixels.CopyFrom(FShownAlpha);
+  end;
 
   sample_density := fcp.actual_density * sqr( power(2, fcp.zoom) );
   if sample_density = 0 then sample_density := 0.001;
   k1 := (fcp.Contrast * BRIGHT_ADJUST * fcp.brightness * 268 * PREFILTER_WHITE) / 256.0;
-  area := FBitmap.Width * FBitmap.Height / (fcp.ppux * fcp.ppuy);
+  area := 1.0 * FWidth * FHeight / (fcp.ppux * fcp.ppuy);
   k2 := (FOversample * FOversample) / (fcp.Contrast * area * fcp.White_level * sample_density);
 
   lsa0 := k1 * k2 / ln(10);   // limit of the formula below when the counter goes to zero
@@ -578,7 +608,7 @@ begin
 
   reactor := nil;
   if FLayers.Used then begin
-    reactor := TReactor.Create(fcp.reactions, FLayers, fcp.cmap, gamma, FBitmap.Width, FBitmap.Height);
+    reactor := TReactor.Create(fcp.reactions, FLayers, fcp.cmap, gamma, FWidth, FHeight);
     SetLength(parts, Length(reactor.Order));
   end;
   try
@@ -736,7 +766,18 @@ zero_alpha:
     reactor.Free;
   end;
 
-  FPixels.Commit(FBitmap);
+  FLock.Enter;
+  try
+    FShown.Free;
+    FShownAlpha.Free;
+    FShown := FPixels;
+    FShownAlpha := FAlphaPixels;
+    FPixels := nil;
+    FAlphaPixels := nil;
+    FOld := true;
+  finally
+    FLock.Leave;
+  end;
 
   if assigned(FOnProgress) then FOnProgress(1);
 end;
@@ -744,12 +785,12 @@ end;
 ///////////////////////////////////////////////////////////////////////////////
 function TImageMaker.ColorLine(y: integer): pointer;
 begin
-  Result := FPixels.Row[y];
+  Result := FShown.Row[y];
 end;
 
 function TImageMaker.AlphaLine(y: integer): pointer;
 begin
-  Result := FAlphaPixels.Row[y];
+  Result := FShownAlpha.Row[y];
 end;
 
 procedure TImageMaker.SaveImage(FileName: String);
@@ -759,6 +800,7 @@ var
   rowbm, rowpng: PByteArray;
   JPEGImage: TJPEGImage;
   PNGerror: boolean;
+  alpha: TBitmap;
   label BMPhack;
 begin
   if UpperCase(ExtractFileExt(FileName)) = '.PNG' then begin
@@ -766,14 +808,14 @@ begin
 
     PngObject := TPngObject.Create;
     try
-      PngObject.Assign(FBitmap);
+      PngObject.Assign(GetImage);
       if fcp.Transparency then // PNGTransparency <> 0
       begin
         PngObject.CreateAlpha;
-        for i:= 0 to FAlphaBitmap.Height - 1 do begin
-          rowbm := PByteArray(FAlphaPixels.Row[i]);
+        for i:= 0 to FHeight - 1 do begin
+          rowbm := PByteArray(FShownAlpha.Row[i]);
           rowpng := PByteArray(PngObject.AlphaScanline[i]);
-          for row := 0 to FAlphaBitmap.Width -1 do begin
+          for row := 0 to FWidth -1 do begin
             rowpng[row] := rowbm[row];
           end;
         end;
@@ -795,7 +837,7 @@ begin
 
   end else if (UpperCase(ExtractFileExt(FileName)) = '.JPG') or (UpperCase(ExtractFileExt(FileName)) = '.JPEG') then begin
     JPEGImage := TJPEGImage.Create;
-    JPEGImage.Assign(FBitmap);
+    JPEGImage.Assign(GetImage);
     JPEGImage.CompressionQuality := JPEGQuality;
     JPEGImage.SaveToFile(FileName);
     JPEGImage.Free;
@@ -810,16 +852,21 @@ begin
 //    end;
   end else if FormatOfFile(FileName) = ifWebP then begin
     if fcp.Transparency then
-      SaveWebP(FileName, FBitmap.Width, FBitmap.Height, ColorLine, AlphaLine, WebPQuality, WebPLossless)
+      SaveWebP(FileName, FWidth, FHeight, ColorLine, AlphaLine, WebPQuality, WebPLossless)
     else
-      SaveWebP(FileName, FBitmap.Width, FBitmap.Height, ColorLine, nil, WebPQuality, WebPLossless);
+      SaveWebP(FileName, FWidth, FHeight, ColorLine, nil, WebPQuality, WebPLossless);
   end else begin // bitmap
 BMPHack:
-    FBitmap.SaveToFile(FileName);
+    GetImage.SaveToFile(FileName);
     if fcp.Transparency then begin
-      FAlphaPixels.Commit(FAlphaBitmap);
       FileName := ChangeFileExt(FileName, '_alpha.bmp');
-      FAlphaBitmap.SaveToFile(FileName);
+      alpha := TBitmap.Create;
+      try
+        FShownAlpha.Commit(alpha);
+        alpha.SaveToFile(FileName);
+      finally
+        alpha.Free;
+      end;
     end;
   end;
 end;
@@ -832,14 +879,14 @@ var
   rowbm, rowpng: PByteArray;
 begin
   Result := TPngObject.Create;
-  Result.Assign(FBitmap);
+  Result.Assign(GetImage);
 
   if ((fcp <> nil) and fcp.Transparency) then begin
     Result.CreateAlpha;
-    for i:= 0 to FAlphaBitmap.Height - 1 do begin
-      rowbm := PByteArray(FAlphaPixels.Row[i]);
+    for i:= 0 to FHeight - 1 do begin
+      rowbm := PByteArray(FShownAlpha.Row[i]);
       rowpng := PByteArray(Result.AlphaScanline[i]);
-      for row := 0 to FAlphaBitmap.Width - 1 do begin
+      for row := 0 to FWidth - 1 do begin
         rowpng[row] := rowbm[row];
       end;
     end;

@@ -17,7 +17,7 @@ interface
 
 uses
   LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Types, Graphics, Controls, Forms, FormLayout, StdCtrls, Dialogs,
-  ExtCtrls, ComCtrls, ControlPoint, RenderingInterface, RenderThread, ColorReactions;
+  ExtCtrls, ComCtrls, ControlPoint, RenderingInterface, RenderThread, ColorReactions, NumberBox;
 
 type
   TReactionWindow = class(TForm)
@@ -77,6 +77,8 @@ type
     FMovingLine, FLoading: boolean;
     FLabels: array[TReactionParam] of TLabel;
     FSliders: array[TReactionParam] of TTrackBar;
+    FBoxes: array[TReactionParam] of TNumberBox;    // the value, not for the colour
+    procedure BoxChange(Sender: TObject);
     function GetSlider(p: TReactionParam): TTrackBar;
     function GroupsInUse: integer;
     function IsBase(group: integer): boolean;    // it has nothing to react with
@@ -102,6 +104,7 @@ type
     property Original: TBitmap read FOriginal;
     property Changed: TBitmap read FResult;
     property Sliders[p: TReactionParam]: TTrackBar read GetSlider;
+    function ScrollingPart: TWinControl; override;
   end;
 
 // true if the user confirmed: the groups and the reactions of cp are changed
@@ -129,7 +132,7 @@ const
 
 function SpeedToSlider(speed: integer): integer;
 begin
-  Result := Round(100 * Ln(speed / ReactionRanges[rpSpeed].Low) / Ln(ReactionRanges[rpSpeed].High / ReactionRanges[rpSpeed].Low));
+  Result := Round(100 * Ln(EnsureRange(speed, ReactionRanges[rpSpeed].Low, ReactionRanges[rpSpeed].High) / ReactionRanges[rpSpeed].Low) / Ln(ReactionRanges[rpSpeed].High / ReactionRanges[rpSpeed].Low));
 end;
 
 function SliderToSpeed(position: integer): integer;
@@ -155,6 +158,11 @@ begin
 end;
 
 { TReactionWindow }
+
+function TReactionWindow.ScrollingPart: TWinControl;
+begin
+  Result := pnlSide;
+end;
 
 procedure TReactionWindow.FormCreate(Sender: TObject);
 var
@@ -194,6 +202,21 @@ begin
     FSliders[p].Hint := FLabels[p].Hint;
     FSliders[p].TabOrder := cbMode.TabOrder + 1 + Ord(p);
     FSliders[p].OnChange := SettingsChange;
+    if p = rpColor then continue;
+    FBoxes[p] := TNumberBox.Create(self);
+    FBoxes[p].Parent := pnlSide;
+    FBoxes[p].SetBounds(FSliders[p].Left, 0, Scale96ToForm(50), FBoxes[p].Height);
+    FBoxes[p].Tag := Ord(p);
+    FBoxes[p].Hint := FLabels[p].Hint;
+    FBoxes[p].OnNumber := BoxChange;
+    FLabels[p].FocusControl := FBoxes[p];
+    case p of
+      rpSpeed: FBoxes[p].SetRange(ReactionLimits[p].Low, ReactionLimits[p].High, 100, 2);
+      rpPosition: FBoxes[p].SetRange(ReactionLimits[p].Low, ReactionLimits[p].High, 1000, 3);
+      else FBoxes[p].SetRange(ReactionLimits[p].Low, ReactionLimits[p].High);
+    end;
+    FSliders[p].Left := FSliders[p].Left + FBoxes[p].Width + Scale96ToForm(2);
+    FSliders[p].Width := FSliders[p].Width - FBoxes[p].Width - Scale96ToForm(2);
   end;
   btnColor.Hint := FLabels[rpColor].Hint;
   Strip.Hint := FLabels[rpPosition].Hint;
@@ -446,6 +469,10 @@ begin
       shown := Has(p) and not base;
       FLabels[p].Visible := shown;
       FSliders[p].Visible := shown and (p <> rpColor);
+      if FBoxes[p] <> nil then begin
+        FBoxes[p].Visible := shown;
+        FBoxes[p].Top := y + (step - FBoxes[p].Height) div 2;
+      end;
       if p = rpColor then btnColor.Visible := shown;
       if not shown then continue;
       FLabels[p].Top := y + (step - FLabels[p].Height) div 2;
@@ -478,14 +505,15 @@ begin
       else if Mode <> rmOriginal then lblHint.Caption := lblHint.Caption + ' ' + TextByKey('reaction-noorder');
     end;
     for p := Low(TReactionParam) to High(TReactionParam) do begin
+      // the units after the name: the box has only the number
       case p of
-        rpSpeed: value := Format('%.2f', [Params[p] / 100]);
-        rpPosition: value := Format('%.3f', [Params[p] / 1000]);
-        rpAngle: value := IntToStr(Params[p]) + '°';
-        rpColor: value := '#' + IntToHex(Params[p], 6);
-        else value := IntToStr(Params[p]) + '%';
+        rpSpeed, rpPosition: value := '';
+        rpAngle: value := ' (°)';
+        rpColor: value := ': #' + IntToHex(Params[p], 6);
+        else value := ' (%)';
       end;
-      FLabels[p].Caption := TextByKey('reaction-param-' + ReactionParamNames[p]) + ': ' + value;
+      FLabels[p].Caption := TextByKey('reaction-param-' + ReactionParamNames[p]) + value;
+      if FBoxes[p] <> nil then FBoxes[p].Number := Params[p];
     end;
     btnReset.Enabled := Changed and not IsBase(FGroup);
   end;
@@ -535,6 +563,18 @@ begin
   end;
   FCP.reactions.Move(FGroup, k);
   ShowGroups;
+  Later;
+end;
+
+// the number that was typed, even if the slider has no place for it
+procedure TReactionWindow.BoxChange(Sender: TObject);
+var
+  p: TReactionParam;
+begin
+  if FLoading or (FCP = nil) then exit;
+  p := TReactionParam((Sender as TNumberBox).Tag);
+  FCP.reactions.Groups[FGroup].Params[p] := TNumberBox(Sender).Number;
+  ShowSettings;
   Later;
 end;
 

@@ -33,6 +33,7 @@ type
     procedure ColorsInAdjust;
     procedure NewFlamesAreWide;
     procedure RenderFormats;
+    procedure PauseInTheRenderWindow;
   end;
   TTestEditor = class(TTestCase)
   published
@@ -525,6 +526,22 @@ begin
   AssertEquals('1920', RenderForm.cbWidth.Text); AssertEquals('1080', RenderForm.cbHeight.Text); RenderForm.Close;
   RenderForm.cp.Width := 700; RenderForm.cp.Height := 500; RenderForm.Show; Pump(100);
   AssertEquals('700', RenderForm.cbWidth.Text); AssertEquals('500', RenderForm.cbHeight.Text); RenderForm.Close;
+end;
+
+procedure TTestGui.PauseInTheRenderWindow;
+var f: string; before, k: Integer; confirm: Boolean;
+begin
+  f := GetTempDir + 'pausa.png'; DeleteFile(f); confirm := ConfirmStopRender; ConfirmStopRender := False;
+  RenderForm.cp.Copy(MainCp); RenderForm.Filename := f; RenderForm.Show; Pump(100);
+  try
+    RenderForm.txtFilename.Text := f; RenderForm.cbWidth.Text := '200'; RenderForm.cbHeight.Text := '150'; RenderForm.txtDensity.Text := '20000'; Pump(50);
+    RenderForm.btnRender.Click; k := 0; while (k < 150) and (RenderForm.ProgressBar2.Position < 1) do begin Pump(100); Inc(k); end;
+    AssertTrue('partito', Assigned(RenderForm.Renderer)); RenderForm.btnPause.Click; AssertEquals(TextByKey('common-resume'), RenderForm.btnPause.Caption); AssertTrue(RenderForm.Renderer.Suspended);
+    Pump(600); before := RenderForm.ProgressBar2.Position; Pump(1200); AssertEquals('fermo durante la pausa', before, RenderForm.ProgressBar2.Position);
+    RenderForm.btnPause.Click; AssertEquals(TextByKey('common-pause'), RenderForm.btnPause.Caption); k := 0; while (k < 150) and (RenderForm.ProgressBar2.Position <= before) do begin Pump(100); Inc(k); end;
+    AssertTrue('riprende', RenderForm.ProgressBar2.Position > before); RenderForm.btnCancel.Click; k := 0; while (k < 100) and Assigned(RenderForm.Renderer) do begin Pump(100); Inc(k); end;
+    AssertFalse('interrotto', Assigned(RenderForm.Renderer));
+  finally ConfirmStopRender := confirm; RenderForm.Close; end;
 end;
 
 procedure TTestGui.RenderFormats;

@@ -842,7 +842,7 @@ begin
       KeepBackground := False;
       ImageFolder := DefaultPath + PathDelim;
       ParamFolder := DefaultPath + PathDelim;
-      RandomPrefix := 'Apo7X-';
+      RandomPrefix := 'ApoMS-';
       RandomIndex := 0;
       RandomDate := '';
       SymmetryType := 0;
@@ -1035,6 +1035,9 @@ begin
       if Registry.ValueExists('NoiseSpace') then NoiseSpaceFromName(Registry.ReadString('NoiseSpace'), renderNoise.Space);
       if Registry.ValueExists('NoiseTolerance') then renderNoise.Tolerance := Registry.ReadInteger('NoiseTolerance');
       if Registry.ValueExists('NoiseSpeckles') then renderNoise.Speckles := Registry.ReadInteger('NoiseSpeckles');
+      if Registry.ValueExists('NoiseBalance') then renderNoise.Balance := Registry.ReadInteger('NoiseBalance');
+      if Registry.ValueExists('NoiseSpots') then renderNoise.Spots := Registry.ReadInteger('NoiseSpots');
+      if Registry.ValueExists('NoiseSpotSize') then renderNoise.SpotSize := Registry.ReadInteger('NoiseSpotSize');
       if Registry.ValueExists('NoiseDetail') then renderNoise.Detail := Registry.ReadInteger('NoiseDetail');
       renderNoise.Limit;
       if Registry.ValueExists('Width') then
@@ -1442,6 +1445,9 @@ begin
       Registry.WriteInteger('NoiseTolerance', renderNoise.Tolerance);
       Registry.WriteInteger('NoiseSpeckles', renderNoise.Speckles);
       Registry.WriteInteger('NoiseDetail', renderNoise.Detail);
+      Registry.WriteInteger('NoiseBalance', renderNoise.Balance);
+      Registry.WriteInteger('NoiseSpots', renderNoise.Spots);
+      Registry.WriteInteger('NoiseSpotSize', renderNoise.SpotSize);
       Registry.WriteInteger('Width', renderWidth);
       Registry.WriteInteger('Height', renderHeight);
       Registry.WriteInteger('JPEGQuality', JPEGQuality);

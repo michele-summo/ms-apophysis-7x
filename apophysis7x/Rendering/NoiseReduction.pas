@@ -55,6 +55,9 @@ type
     Speckles: integer;    // removal of isolated bright points, 0 (none) to 100
     Detail: integer;      // part of the original left in the result, 0 to 100 %
     Space: TNoiseSpace;
+    Balance: integer;     // above 0 less strength where the points are many, below 0 where they are few; -100 to 100
+    Spots: integer;       // removal of the small spots of another colour, 0 (none) to 100: more of it, smaller differences
+    SpotSize: integer;    // the widest one that is removed, pixels
     Tolerance: integer;   // 3D: distance at which two points are no longer together, 1 to 100 % of the depth of the flame
     function Has(p: TNoiseParam): boolean;    // the method has this parameter
     function Active: boolean;
@@ -62,8 +65,10 @@ type
     function OnPixels: boolean;    // the method or the speckles change the picture
     function Filters: boolean;     // the method is one of those that work on the picture
     function InDepth: boolean;     // the distances are needed
+    function Balanced: boolean;    // the density of each place is needed
     function PixelBorder: integer; // pixels needed around the picture
     function Margin(oversample: integer): integer;   // buckets needed around the picture
+    procedure Fit(pixels: integer);   // less width, if the picture has not so many pixels around it
     procedure Limit;               // brings every value into its range
     procedure Reset;               // default values for this method and for what is common to all
     function Changed: boolean;     // some of those values is not the default one
@@ -80,12 +85,20 @@ type
   TNoiseColor = array[0..2] of single;
 
 const
-  MAX_NOISE_MARGIN = 60;   // pixels around the picture that are enough for all the settings
+  MAX_NOISE_MARGIN = 70;   // pixels around the picture that are enough for all the settings
   DEFAULT_TOLERANCE = 10;
+  DEFAULT_SPOT_SIZE = 3;
+  USUAL_SPOT_SIZE = 6;
+  MAX_SPOT_SIZE = 12;
   // command line and settings names, in the order of the types
   NoiseMethodNames: array[TNoiseMethod] of string = ('none', 'adaptive', 'nlm', 'adaptive+nlm', 'bilateral', 'median');
   NoiseParamNames: array[TNoiseParam] of string = ('points', 'spread', 'minimum', 'strength', 'radius', 'patch', 'falloff', 'threshold');
   NoiseSpaceNames: array[TNoiseSpace] of string = ('2d', '3d');
+
+  // the ranges are those of the sliders; who types a number, or writes it in the command line, can go on up to these
+  NoiseMost: array[TNoiseParam] of integer = (100000, 50, 500, 1000, 50, 10, 1000, 100);
+  MAX_BALANCE = 1000;
+  MAX_TOLERANCE = 1000;
 
   NoiseRanges: array[TNoiseMethod, TNoiseParam] of TNoiseRange = (
     // none
@@ -115,13 +128,18 @@ type
   TDepthGuide = record
     Mean, Spread: TDepthArray;     // distance and its variance; nil if they are not known
     Cell: integer;                 // buckets on each side of a place
+    Density: TDepthArray;          // points around each place, 1 is the middle one of the picture; nil if not needed
   end;
 
 const
-  NoDepths: TDepthGuide = (Mean: nil; Spread: nil; Cell: 1);
+  NoDepths: TDepthGuide = (Mean: nil; Spread: nil; Cell: 1; Density: nil);
 
 // One place for each pixel, from the distances of the buckets
 function BuildDepths(buckets: TBucketArray; depths: TDepthArray; oversample: integer): TDepthGuide;
+// How many points there are around each pixel, compared with those that a bucket of middle density has
+function BuildDensity(buckets: TBucketArray; oversample: integer; middle: double): TDepthArray;
+// Part of the correction that is applied there, 0 to 1
+function BalancedStrength(density: double; balance: integer): double;
 // Adaptive density. The buckets are changed in place. Without distances it works in 2D.
 // "Parts" are buckets that hold a part of the same points: they are spread with the discs of the total, so that
 // they remain its parts.
@@ -141,6 +159,7 @@ uses
 const
   STEPS = 4;    // kernels for each bucket of radius
   DECAY_STEPS = 1024;
+  DENSITY_REACH = 3;     // pixels on each side that make the density of a place
   DECAY_END = 8;     // beyond this exponent the weight is nothing
 
 type
@@ -159,6 +178,8 @@ type
     needed: double;                     // points in a disc
     sums: array of array of double;     // summed area table of the counters
     kernels: array of TKernel;
+    cell: integer;
+    strength: TDepthArray;     // part of the disc that is used in each place; nil: all of it everywhere
     keep: double;                       // part of the original in the result
     narrowest: integer;                 // kernel of the dense parts
     // 3D only, instead of the summed area table
@@ -203,7 +224,8 @@ end;
 
 procedure TNoiseSettings.SetParam(p: TNoiseParam; value: integer);
 begin
-  with NoiseRanges[Method, p] do Values[Method, p] := EnsureRange(value, Low, High);
+  if NoiseRanges[Method, p].High > 0 then Values[Method, p] := EnsureRange(value, NoiseRanges[Method, p].Low, NoiseMost[p])
+  else Values[Method, p] := 0;
 end;
 
 function TNoiseSettings.OnBuckets: boolean;
@@ -218,7 +240,7 @@ end;
 
 function TNoiseSettings.OnPixels: boolean;
 begin
-  Result := Filters or (Speckles > 0);
+  Result := Filters or (Speckles > 0) or (Spots > 0);
 end;
 
 function TNoiseSettings.Active: boolean;
@@ -232,12 +254,18 @@ begin
   Result := (Space = nsDepth) and (Method <> nmNone);
 end;
 
+function TNoiseSettings.Balanced: boolean;
+begin
+  Result := Active and (Balance <> 0);
+end;
+
 function TNoiseSettings.PixelBorder: integer;
 begin
   Result := 0;
   if not OnPixels then exit;
   if Filters then Result := Params[npRadius] + Max(1, Params[npPatch]);
   if Speckles > 0 then inc(Result, 2);
+  if Spots > 0 then inc(Result, SpotSize + 1);
 end;
 
 function TNoiseSettings.Margin(oversample: integer): integer;
@@ -245,7 +273,19 @@ begin
   Result := PixelBorder;
   // the points that reach the picture, and those that decide how wide their discs are
   if OnBuckets then inc(Result, 2 * Params[npSpread]);
+  if Balanced then inc(Result, DENSITY_REACH);
   Result := Result * oversample;
+end;
+
+procedure TNoiseSettings.Fit(pixels: integer);
+begin
+  while Margin(1) > pixels do
+    if OnBuckets and (Params[npSpread] > NoiseRanges[Method, npSpread].High) then Params[npSpread] := Params[npSpread] - 1
+    else if Filters and (Params[npRadius] > 1) then Params[npRadius] := Params[npRadius] - 1
+    else if OnBuckets and (Params[npSpread] > 1) then Params[npSpread] := Params[npSpread] - 1
+    else if (Spots > 0) and (SpotSize > 1) then dec(SpotSize)
+    else if Filters and (Params[npPatch] > 1) then Params[npPatch] := Params[npPatch] - 1
+    else break;
 end;
 
 procedure TNoiseSettings.Limit;
@@ -255,10 +295,14 @@ var
 begin
   for m := Low(TNoiseMethod) to High(TNoiseMethod) do
     for p := Low(TNoiseParam) to High(TNoiseParam) do
-      Values[m, p] := EnsureRange(Values[m, p], NoiseRanges[m, p].Low, NoiseRanges[m, p].High);
+      if NoiseRanges[m, p].High > 0 then Values[m, p] := EnsureRange(Values[m, p], NoiseRanges[m, p].Low, NoiseMost[p])
+      else Values[m, p] := 0;
   Speckles := EnsureRange(Speckles, 0, 100);
   Detail := EnsureRange(Detail, 0, 100);
-  Tolerance := EnsureRange(Tolerance, 1, 100);
+  Balance := EnsureRange(Balance, -MAX_BALANCE, MAX_BALANCE);
+  Spots := EnsureRange(Spots, 0, 100);
+  SpotSize := EnsureRange(SpotSize, 1, MAX_SPOT_SIZE);
+  Tolerance := EnsureRange(Tolerance, 1, MAX_TOLERANCE);
 end;
 
 procedure TNoiseSettings.Reset;
@@ -268,6 +312,9 @@ begin
   for p := Low(TNoiseParam) to High(TNoiseParam) do Values[Method, p] := NoiseRanges[Method, p].Default;
   Speckles := 0;
   Detail := 0;
+  Balance := 0;
+  Spots := 0;
+  SpotSize := DEFAULT_SPOT_SIZE;
   Space := nsFlat;
   Tolerance := DEFAULT_TOLERANCE;
 end;
@@ -276,7 +323,8 @@ function TNoiseSettings.Changed: boolean;
 var
   p: TNoiseParam;
 begin
-  Result := (Speckles <> 0) or (Detail <> 0) or (Space <> nsFlat) or (Tolerance <> DEFAULT_TOLERANCE);
+  Result := (Speckles <> 0) or (Detail <> 0) or (Balance <> 0) or (Spots <> 0) or (SpotSize <> DEFAULT_SPOT_SIZE)
+    or (Space <> nsFlat) or (Tolerance <> DEFAULT_TOLERANCE);
   for p := Low(TNoiseParam) to High(TNoiseParam) do
     if Values[Method, p] <> NoiseRanges[Method, p].Default then Result := true;
 end;
@@ -463,6 +511,52 @@ begin
   FillDepths(Result);
 end;
 
+function BuildDensity(buckets: TBucketArray; oversample: integer; middle: double): TDepthArray;
+var
+  sums: array of array of double;
+  x, y, i, w, h, x0, x1, y0, y1: integer;
+  line: double;
+begin
+  Result := nil;
+  if (Length(buckets) = 0) or (middle <= 0) then exit;
+  h := (Length(buckets) + oversample - 1) div oversample;
+  w := (Length(buckets[0]) + oversample - 1) div oversample;
+  SetLength(sums, h + 1, w + 1);
+  for y := 0 to High(buckets) do
+    for x := 0 to High(buckets[0]) do
+      sums[y div oversample + 1][x div oversample + 1] := sums[y div oversample + 1][x div oversample + 1] + buckets[y][x].Count;
+  for y := 1 to h do begin
+    line := 0;
+    for x := 1 to w do begin
+      line := line + sums[y][x];
+      sums[y][x] := sums[y - 1][x] + line;
+    end;
+  end;
+  SetLength(Result, h, w);
+  for y := 0 to h - 1 do
+    for x := 0 to w - 1 do begin
+      x0 := Max(x - DENSITY_REACH, 0);
+      y0 := Max(y - DENSITY_REACH, 0);
+      x1 := Min(x + DENSITY_REACH + 1, w);
+      y1 := Min(y + DENSITY_REACH + 1, h);
+      i := (x1 - x0) * (y1 - y0) * oversample * oversample;
+      Result[y][x] := (sums[y1][x1] - sums[y0][x1] - sums[y1][x0] + sums[y0][x0]) / (i * middle);
+    end;
+end;
+
+function BalancedStrength(density: double; balance: integer): double;
+var
+  part: double;
+begin
+  Result := 1;
+  if balance = 0 then exit;
+  part := Sqr(EnsureRange(density, 0, 1e6));
+  if balance > 0 then part := 1 / (1 + part)
+  else part := part / (1 + part);
+  if part <= 0 then Result := 0
+  else Result := Power(part, Abs(balance) / 50);
+end;
+
 { TNoiseJob }
 
 constructor TNoiseJob.Create(ABuckets: TBucketArray; const ADepths: TDepthGuide; w, h: integer; const noise: TNoiseSettings; oversample: integer);
@@ -479,6 +573,13 @@ begin
   // the default of 16 points lowers the grain to a quarter and leaves the thin lines
   needed := noise.Params[npPoints];
   narrowest := Min(Round(noise.Params[npMinimum] / 10 * oversample * STEPS), maxRadius * STEPS);
+
+  cell := ADepths.Cell;
+  if noise.Balanced and (ADepths.Density <> nil) then begin
+    SetLength(strength, (height + cell - 1) div cell, (width + cell - 1) div cell);
+    for y := 0 to High(strength) do
+      for x := 0 to High(strength[0]) do strength[y][x] := BalancedStrength(ADepths.Density[y][x], noise.Balance);
+  end;
 
   deep := noise.InDepth and (ADepths.Mean <> nil);
   if deep then begin
@@ -614,6 +715,7 @@ begin
     else Result := r * STEPS;
   end;
   Result := EnsureRange(Result, job.narrowest, High(job.kernels));
+  if job.strength <> nil then Result := Round(Result * job.strength[y div job.cell][x div job.cell]);
 end;
 
 // The same disc, where what is at another distance receives less. All the points stay in the picture.
@@ -815,10 +917,11 @@ end;
 type
   TGuidePixel = array[0..2] of single;
   TGuide = array of array of TGuidePixel;
-  TPixelStage = (psGuide, psSpeckles, psFilter);
+  TPixelStage = (psGuide, psSpeckles, psSpots, psRims, psFilter);
 
   TPixelJob = class
     source, target: TNoisePixels;    // with the border
+    removed: array of array of boolean;   // spots of another colour
     guide: TGuide;                   // the pixels as they will be seen, 0 to 1
     width, height, border: integer;  // without the border
     noise: TNoiseSettings;
@@ -839,6 +942,10 @@ type
     first, last: integer;            // rows, last excluded; negative ones are in the border
     procedure BuildGuide;
     procedure RemoveSpeckles;
+    function ColorAround(x, y, r: integer): TGuidePixel;
+    procedure TakeAround(x, y, r: integer);
+    procedure RemoveSpots;
+    procedure RemoveRims;
     procedure NonLocalMeans;
     procedure Bilateral;
     procedure Median;
@@ -876,6 +983,8 @@ begin
   case stage of
     psGuide: BuildGuide;
     psSpeckles: RemoveSpeckles;
+    psSpots: RemoveSpots;
+    psRims: RemoveRims;
     psFilter:
       case job.noise.Method of
         nmNonLocal, nmAdaptiveNonLocal: NonLocalMeans;
@@ -957,6 +1066,168 @@ begin
         Sort(v, n);
         job.target[y][x][c] := v[11];
       end;
+    end;
+end;
+
+// The value in the middle, without putting them all in order
+function MiddleValue(var a: array of single; n: integer): single;
+var
+  low, high, i, j, k: integer;
+  pivot, t: single;
+begin
+  k := n div 2;
+  low := 0;
+  high := n - 1;
+  while low < high do begin
+    pivot := a[(low + high) div 2];
+    i := low;
+    j := high;
+    repeat
+      while a[i] < pivot do inc(i);
+      while a[j] > pivot do dec(j);
+      if i <= j then begin
+        t := a[i];
+        a[i] := a[j];
+        a[j] := t;
+        inc(i);
+        dec(j);
+      end;
+    until i > j;
+    if k <= j then high := j
+    else if k >= i then low := i
+    else break;
+  end;
+  Result := a[k];
+end;
+
+const
+  WIDEST = 2 * (MAX_SPOT_SIZE + 1) + 1;
+
+function TPixelBand.ColorAround(x, y, r: integer): TGuidePixel;
+var
+  v: array[0..WIDEST * WIDEST - 1] of single;
+  c, n, dx, dy: integer;
+  row: ^TGuidePixel;
+begin
+  for c := 0 to 2 do begin
+    n := 0;
+    for dy := -r to r do begin
+      row := @job.guide[y + dy][x - r];
+      for dx := -r to r do begin
+        v[n] := row^[c];
+        inc(row);
+        inc(n);
+      end;
+    end;
+    Result[c] := MiddleValue(v, n);
+  end;
+end;
+
+procedure TPixelBand.TakeAround(x, y, r: integer);
+var
+  v: array[0..WIDEST * WIDEST - 1] of single;
+  c, n, dx, dy: integer;
+begin
+  for c := 0 to 3 do begin
+    n := 0;
+    for dy := -r to r do
+      for dx := -r to r do begin
+        v[n] := job.source[y + dy][x + dx][c];
+        inc(n);
+      end;
+    job.target[y][x][c] := MiddleValue(v, n);
+  end;
+end;
+
+// A spot is a group of pixels next to each other that are nearer to the colour of the one in the middle than to that
+// of the surroundings. If it reaches the sides of the window it is a line, or a part of a shape, and is left alone.
+procedure TPixelBand.RemoveSpots;
+var
+  x, y, dx, dy, c, n, r, count, place, next, side, turn: integer;
+  around: TGuidePixel;
+  own: TGuidePixel;
+  seen: array[0..WIDEST * WIDEST - 1] of boolean;
+  queue: array[0..WIDEST * WIDEST - 1] of integer;
+  limit, away, a, b: single;
+  shape: boolean;
+begin
+  r := job.noise.SpotSize + 1;
+  side := 2 * r + 1;
+  limit := 0.4 * Sqr(1 - job.noise.Spots / 100) + 0.02;
+  for y := first + job.border to last + job.border - 1 do
+    for x := r to job.width + 2 * job.border - 1 - r do begin
+      own := job.guide[y][x];
+      around := ColorAround(x, y, r);
+      away := 0;
+      for c := 0 to 2 do away := Max(away, Abs(own[c] - around[c]));
+      if away < limit then continue;
+
+      FillChar(seen, SizeOf(seen), 0);
+      queue[0] := r * side + r;
+      seen[queue[0]] := true;
+      count := 1;
+      next := 0;
+      shape := false;
+      while (next < count) and not shape do begin
+        place := queue[next];
+        inc(next);
+        dy := place div side - r;
+        dx := place mod side - r;
+        if (Abs(dx) = r) or (Abs(dy) = r) then begin
+          shape := true;
+          break;
+        end;
+        for turn := 0 to 3 do begin
+          case turn of
+            0: n := place - 1;
+            1: n := place + 1;
+            2: n := place - side;
+            else n := place + side;
+          end;
+          if seen[n] then continue;
+          seen[n] := true;
+          a := 0;
+          b := 0;
+          for c := 0 to 2 do begin
+            a := a + Sqr(job.guide[y + n div side - r][x + n mod side - r][c] - own[c]);
+            b := b + Sqr(job.guide[y + n div side - r][x + n mod side - r][c] - around[c]);
+          end;
+          if a >= b then continue;
+          queue[count] := n;
+          inc(count);
+        end;
+      end;
+      if shape then continue;
+
+      job.removed[y][x] := true;
+      TakeAround(x, y, r);
+    end;
+end;
+
+// The soft edge of a removed spot, which would remain as a ring: what is next to it and tends to its colour
+procedure TPixelBand.RemoveRims;
+var
+  x, y, dx, dy, c, r, reach: integer;
+  around: TGuidePixel;
+  known: boolean;
+  same: single;
+begin
+  r := job.noise.SpotSize + 1;
+  reach := 1 + job.noise.SpotSize div 4;
+  for y := first + job.border to last + job.border - 1 do
+    for x := r to job.width + 2 * job.border - 1 - r do begin
+      if job.removed[y][x] then continue;
+      known := false;
+      same := 0;
+      for dy := -reach to reach do
+        for dx := -reach to reach do begin
+          if (same > 0) or not job.removed[y + dy][x + dx] then continue;
+          if not known then around := ColorAround(x, y, r);
+          known := true;
+          for c := 0 to 2 do
+            same := same + (job.guide[y][x][c] - around[c]) * (job.guide[y + dy][x + dx][c] - around[c]);
+        end;
+      if same > 0 then TakeAround(x, y, r);
     end;
 end;
 
@@ -1173,6 +1444,8 @@ var
   job: TPixelJob;
   original: TNoisePixels;
   x, y, c, inner: integer;
+  balanced: boolean;
+  kept: double;
 
   function CopyOf(const a: TNoisePixels): TNoisePixels;
   var
@@ -1199,15 +1472,27 @@ begin
     job.depths := depths;
     job.tolerance := ToleranceOf(noise);
     original := nil;
-    if noise.Detail > 0 then original := CopyOf(pixels);
+    balanced := noise.Balanced and (depths.Density <> nil);
+    if (noise.Detail > 0) or balanced then original := CopyOf(pixels);
     SetLength(job.guide, height + 2 * border, width + 2 * border);
     job.source := pixels;
     job.Run(psGuide, -border, height + border, threads);
 
+    inner := border;
     if noise.Speckles > 0 then begin
       job.target := CopyOf(pixels);
-      inner := border - 2;       // the outermost pixels have no surroundings
+      dec(inner, 2);             // the outermost pixels have no surroundings
       job.Run(psSpeckles, -inner, height + inner, threads);
+      job.source := job.target;
+      job.Run(psGuide, -border, height + border, threads);
+    end;
+    if noise.Spots > 0 then begin
+      SetLength(job.target, 0);
+      job.target := CopyOf(job.source);
+      dec(inner, noise.SpotSize + 1);
+      SetLength(job.removed, Length(pixels), Length(pixels[0]));
+      job.Run(psSpots, -inner, height + inner, threads);
+      job.Run(psRims, -inner, height + inner, threads);
       job.source := job.target;
       job.Run(psGuide, -border, height + border, threads);
     end;
@@ -1221,8 +1506,10 @@ begin
     for y := border to height + border - 1 do
       for x := border to width + border - 1 do begin
         pixels[y][x] := job.source[y][x];
-        if original <> nil then
-          for c := 0 to 3 do pixels[y][x][c] := pixels[y][x][c] + (original[y][x][c] - pixels[y][x][c]) * noise.Detail / 100;
+        if original = nil then continue;
+        kept := noise.Detail / 100;
+        if balanced then kept := 1 - (1 - kept) * BalancedStrength(depths.Density[y][x], noise.Balance);
+        for c := 0 to 3 do pixels[y][x][c] := pixels[y][x][c] + (original[y][x][c] - pixels[y][x][c]) * kept;
       end;
   finally
     job.Free;

@@ -243,6 +243,7 @@ procedure TfrmPostProcess.btnApplyClick(Sender: TObject);
 var
   temp: double;
 begin
+  if FRenderer = nil then exit;
   TryStrToFloat(txtFilterRadius.Text, FCP.spatial_filter_radius);
   if FCP.spatial_filter_radius > 2 then begin
     FCP.spatial_filter_radius := 2;
@@ -304,6 +305,7 @@ end;
 ///////////////////////////////////////////////////////////////////////////////
 procedure TfrmPostProcess.btnSaveClick(Sender: TObject);
 begin
+  if FRenderer = nil then exit;
   FRenderer.SaveImage(FImagename);
 end;
 

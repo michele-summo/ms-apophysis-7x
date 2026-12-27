@@ -61,7 +61,7 @@ type
     { Private declarations }
     URL :String;
   public
-    { Public declarations }
+    procedure AfterConstruction; override;
   end;
 
 var
@@ -69,9 +69,15 @@ var
 
 implementation
 
-uses Main;
+uses Main, Pictures;
 
 {$R *.lfm}
+
+procedure TAboutForm.AfterConstruction;
+begin
+  inherited AfterConstruction;
+  LoadDrawing(Image1, 'LOGO', 377);
+end;
 
 procedure TAboutForm.btnOKClick(Sender: TObject);
 begin

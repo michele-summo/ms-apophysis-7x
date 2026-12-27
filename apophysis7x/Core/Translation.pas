@@ -493,7 +493,13 @@ begin
   Add('noise-tolerance-tip', 'Distance at which two parts are no longer mixed. Lower values separate more, and clean less.');
   Add('noise-flat', 'This flame has no depth: 3D works as 2D.');
   Add('noise-speckles', 'Remove isolated points');
+  Add('noise-spots', 'Remove points of another colour');
+  Add('noise-spots-tip', 'Small spots whose colour differs from that around, dark ones too, take the colour around them. Higher: smaller differences are enough. Lines and shapes stay.');
+  Add('noise-spotsize', 'Size of the points (pixels)');
+  Add('noise-spotsize-tip', 'The widest spot that is removed. Higher: large ones too, but small details can disappear.');
   Add('noise-detail', 'Original detail kept (%)');
+  Add('noise-balance', 'Less strength where it is dense');
+  Add('noise-balance-tip', 'Above 0 the correction is full where the points are few and fades where they are many. Below 0 the opposite. 0: the same everywhere.');
   Add('noise-zoom', 'Zoom');
   Add('noise-zoom-fit', 'Fit');
   Add('noise-compare', 'Original on the left (drag the line)');
@@ -679,6 +685,11 @@ begin
   Add('editor-tab-chaos-title', 'Xaos');
   Add('editor-tab-chaos-path', 'Path');
   Add('editor-tab-chaos-modifier', 'Weight modifier');
+  Add('editor-common-fromgroup', 'from group %s');
+  Add('editor-common-togroup', 'to group %s');
+  Add('editor-tab-chaos-transforms', 'Between transforms');
+  Add('editor-tab-chaos-groups', 'Between groups');
+  Add('editor-tab-chaos-groupstip', 'Between groups: the weight holds for all the transforms of the group of the selected one, and multiplies the one between the single transforms. The group is chosen in the Colors tab.');
   Add('editor-tab-chaos-viewasto', 'View as "to"');
   Add('editor-tab-chaos-viewasfrom', 'View as "from"');
   Add('editor-tab-triangle-title', 'Triangle');

@@ -35,7 +35,8 @@ const
 type
   TVariationPostCurl = class(TBaseVariation)
   private
-    c1, c2, c22: double;
+    c1, c2: double;
+    w1, w2, w22: double;       // with the weight
   public
     class function GetName: string; override;
     class function GetInstance: TBaseVariation; override;
@@ -60,9 +61,9 @@ uses
 
 procedure TVariationPostCurl.Prepare;
 begin
-  c1 := c1 * VVAR;
-  c2 := c2 * VVAR;
-  c22 := 2 * c2;
+  w1 := c1 * VVAR;
+  w2 := c2 * VVAR;
+  w22 := 2 * w2;
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -73,8 +74,8 @@ begin
   x := FPx^;
   y := FPy^;
 
-  re := 1 + c1 * x + c2 * (sqr(x) - sqr(y));
-  im := c1 * y + c22 * x * y;
+  re := 1 + w1 * x + w2 * (sqr(x) - sqr(y));
+  im := w1 * y + w22 * x * y;
 
   r := sqr(re) + sqr(im);
   FPx^ := (x * re + y * im) / r;

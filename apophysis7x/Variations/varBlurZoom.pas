@@ -108,7 +108,7 @@ begin
     blur_zoom_length := Value;
     Result := True;
   end else if Name = 'blur_zoom_x' then begin
-    blur_zoom_y := Value;
+    blur_zoom_x := Value;
     Result := True;
   end else if Name = 'blur_zoom_y' then begin
     blur_zoom_y := Value;

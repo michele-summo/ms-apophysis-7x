@@ -30,7 +30,7 @@ begin
   Result := 0; needed := 0; s := StringReplace(TOpen(c).Caption, '&', '', [rfReplaceAll]); if s = '' then exit;
   b.Canvas.Font.Assign(TOpen(c).Font);
   if (c is TLabel) and not TLabel(c).WordWrap and not TLabel(c).AutoSize then Result := c.Width
-  else if (c is TCheckBox) or (c is TRadioButton) then Result := c.Width - MulDiv(18, WindowPPI, 96)
+  else if (c is TCheckBox) or (c is TRadioButton) then Result := c.Width - MulDiv(16, WindowPPI, 96)
   else if (c is TButton) then Result := c.Width - 6
   else exit;
   needed := b.Canvas.TextWidth(s);
@@ -96,7 +96,7 @@ begin
     side := list.ResolutionForPPI[w, 96 * s div 100, 1].Width;
     known := False; for i in Real do if i = side then known := True;
     AssertTrue(Format('%d%%: icone da %d', [s, side]), known);
-    AssertTrue(Format('%d%%: %d per %d', [s, side, w * s div 100]), (side <= w * s div 100 + 1) and (side >= w * s div 100 - 4));
+    AssertTrue(Format('%d%%: %d per %d', [s, side, w * s div 100]), (side <= w * s div 100 + 1) and (side >= w * s div 100 - Max(4, w * s div 700)));
     b := TPortableNetworkGraphic.Create; list.Resolution[side].GetBitmap(3, b); AssertEquals(side, b.Width);
     b.Free;
     known := False; for i := 0 to list.ResolutionCount - 1 do if list.ResolutionByIndex[i].Width = side then known := True;

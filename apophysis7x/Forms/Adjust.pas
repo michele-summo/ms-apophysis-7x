@@ -27,7 +27,7 @@ interface
 uses
   LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Graphics, Controls, Forms, FormLayout, Dialogs,
   StdCtrls, ExtCtrls, ComCtrls, Buttons, Menus, CurvesControl,
-  ControlPoint, cmap, RenderingInterface, Translation;
+  ControlPoint, cmap, RenderingInterface, Translation, ColorReactions, NumberBox;
 
 const
   WM_UPDATE_PARAMS = WM_APP + 5439;
@@ -164,10 +164,8 @@ type
     cbReactMode: TComboBox;
     pnlReactStrength: TLabel;
     barReactStrength: TScrollBar;
-    lblReactStrength: TLabel;
     pnlReactSpeed: TLabel;
     barReactSpeed: TScrollBar;
-    lblReactSpeed: TLabel;
     lblReactInfo: TLabel;
     chkReactInside: TCheckBox;
     btnReactions: TSpeedButton;
@@ -343,6 +341,7 @@ type
     procedure btnReactionsClick(Sender: TObject);
 
   private
+    boxReactStrength, boxReactSpeed: TNumberBox;
     CurvesControl: TCurvesControl;
     Resetting: boolean;
     Render: TRenderer;
@@ -398,6 +397,8 @@ type
     procedure WritePreset(n: integer);
     function PresetToStr(n: integer): string;
 
+    function AddReactBox(bar: TScrollBar; param: TReactionParam): TNumberBox;
+    procedure ReactBoxChange(Sender: TObject);
   public
     PreviewDensity: double;
 
@@ -422,7 +423,7 @@ implementation
 //uses Main, Global, Registry, Mutate, Editor, Save, Browser;
 uses
   RndFlame, Main, cmapdata, Math, Browser, Editor, Global,
-  Save, Mutate, ClipBrd, GradientHlpr, Registry, Curves, ScanBuf, Icons, ColorReactions, ReactionForm, XFormMan;
+  Save, Mutate, ClipBrd, GradientHlpr, Registry, Curves, ScanBuf, Icons, ReactionForm, XFormMan;
 
 {$R *.lfm}
 
@@ -591,6 +592,8 @@ end;
 
 procedure TAdjustForm.FormCreate(Sender: TObject);
 begin
+  boxReactStrength := AddReactBox(barReactStrength, rpStrength);
+  boxReactSpeed := AddReactBox(barReactSpeed, rpSpeed);
   SetIcon(btnUndo, 'undo');
   SetIcon(btnRedo, 'redo');
   SetIcon(btnMenu, 'chevron');
@@ -2885,20 +2888,20 @@ begin
   cbReactMode.Visible := reacts;
   pnlReactStrength.Visible := reacts and cp.reactions.Groups[layer].Has(rpStrength);
   barReactStrength.Visible := pnlReactStrength.Visible;
-  lblReactStrength.Visible := pnlReactStrength.Visible;
+  boxReactStrength.Visible := pnlReactStrength.Visible;
   pnlReactSpeed.Visible := reacts and cp.reactions.Groups[layer].Has(rpSpeed);
   barReactSpeed.Visible := pnlReactSpeed.Visible;
-  lblReactSpeed.Visible := pnlReactSpeed.Visible;
+  boxReactSpeed.Visible := pnlReactSpeed.Visible;
   if layer >= 0 then
     with cp.reactions.Groups[layer] do begin
       cbReactMode.ItemIndex := Ord(Mode);
       if Has(rpStrength) then begin
         barReactStrength.Position := Params[rpStrength];
-        lblReactStrength.Caption := IntToStr(Params[rpStrength]) + '%';
+        boxReactStrength.Number := Params[rpStrength];
       end;
       if Has(rpSpeed) then begin
         barReactSpeed.Position := SpeedToSlider(Params[rpSpeed]);
-        lblReactSpeed.Caption := Format('%.2f', [Params[rpSpeed] / 100]);
+        boxReactSpeed.Number := Params[rpSpeed];
       end;
     end;
   LoadingReactions := false;
@@ -2934,6 +2937,32 @@ begin
   if not LoadingReactions then ShowReactionValues;
 end;
 
+// the value on the right of its bar
+function TAdjustForm.AddReactBox(bar: TScrollBar; param: TReactionParam): TNumberBox;
+begin
+  Result := TNumberBox.Create(self);
+  Result.Parent := bar.Parent;
+  Result.Tag := Ord(param);
+  Result.Width := Scale96ToForm(48);
+  Result.Left := bar.Left + bar.Width + Scale96ToForm(4);
+  Result.Top := bar.Top + (bar.Height - Result.Height) div 2;
+  if param = rpSpeed then Result.SetRange(ReactionLimits[param].Low, ReactionLimits[param].High, 100, 2)
+  else Result.SetRange(ReactionLimits[param].Low, ReactionLimits[param].High);
+  Result.OnNumber := ReactBoxChange;
+end;
+
+procedure TAdjustForm.ReactBoxChange(Sender: TObject);
+var
+  layer: integer;
+begin
+  layer := ReactLayer;
+  if LoadingReactions or (layer < 0) then exit;
+  cp.reactions.Groups[layer].Params[TReactionParam((Sender as TNumberBox).Tag)] := TNumberBox(Sender).Number;
+  ShowReactionValues;
+  DrawPreview;
+  UpdateFlame;
+end;
+
 procedure TAdjustForm.ReactionChange(Sender: TObject);
 var
   layer: integer;
@@ -2945,7 +2974,11 @@ begin
   with cp.reactions.Groups[layer] do begin
     if Sender = chkReactInside then Inside := chkReactInside.Checked
     else if Sender = cbReactMode then Mode := TReactionMode(Max(0, cbReactMode.ItemIndex))
-    else if Sender = barReactStrength then Params[rpStrength] := barReactStrength.Position
+    else if Sender = barReactStrength then begin
+      // a number that was typed can be beyond the end of the bar
+      if barReactStrength.Position <> EnsureRange(Params[rpStrength], barReactStrength.Min, barReactStrength.Max) then
+        Params[rpStrength] := barReactStrength.Position;
+    end
     // a mark of the bar stands for more values: one that was typed or read stays as it is
     else if barReactSpeed.Position <> SpeedToSlider(Params[rpSpeed]) then
       Params[rpSpeed] := SliderToSpeed(barReactSpeed.Position);

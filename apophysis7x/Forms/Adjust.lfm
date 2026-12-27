@@ -857,13 +857,6 @@ object AdjustForm: TAdjustForm
         OnChange = ReactionChange
         OnScroll = barReactScroll
       end
-      object lblReactStrength: TLabel
-        Left = 178
-        Top = 66
-        Width = 40
-        Height = 13
-        Caption = '100%'
-      end
       object pnlReactSpeed: TLabel
         Left = 226
         Top = 62
@@ -884,13 +877,6 @@ object AdjustForm: TAdjustForm
         PageSize = 0
         OnChange = ReactionChange
         OnScroll = barReactScroll
-      end
-      object lblReactSpeed: TLabel
-        Left = 516
-        Top = 66
-        Width = 40
-        Height = 13
-        Caption = '100%'
       end
       object chkReactInside: TCheckBox
         Left = 440

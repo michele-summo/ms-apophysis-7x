@@ -4,8 +4,9 @@ unit testengine;
 interface
 uses Classes, SysUtils, Graphics, fpcunit, testregistry, testutils,
   ControlPoint, XForm, XFormMan, cmap, Global, RenderingCommon, RenderingInterface, RenderingImplementation, RndFlame,
-  Main, ScanBuf, BucketFillerThread, Math, FastMath, FastRandom;
+  Main, RenderThread, ScanBuf, BucketFillerThread, Math, FastMath, FastRandom;
 type
+  TProgressSeen = class Value: Double; procedure Show(prog: Double); end;
   TTestEngine = class(TTestCase)
   private
     function Sample: TControlPoint;
@@ -29,11 +30,17 @@ type
     procedure FastFunctionsMatchTheOthers;
     procedure BlursNeedNoSeed;
     procedure EveryBatchIsCounted;
+    procedure ThreadsLeaveThePicturesToTheMainOne;
+    procedure RenderCanBePausedAndStopped;
+    procedure ParametersThatWereMixedUp;
   end;
 function ParseFlame(const xml: string): TControlPoint;
 function FLAME_TEXT: string;      // da completare con Palette
 function Palette(r, g, b: Integer): string;
 implementation
+
+procedure TProgressSeen.Show(prog: Double);
+begin Value := prog; end;
 
 // confronta riga per riga, cosi' il messaggio mostra solo la prima differenza
 procedure CheckSameText(const a, b: string);
@@ -312,6 +319,83 @@ begin
       try r.SetCP(cp); r.Render; n[t] := r.NrBatches; AssertEquals('lotti', r.NrBatches, r.Batch); AssertEquals('con ' + IntToStr(t), n[0], n[t]); finally r.Free; end;
     end;
   finally cp.Free; end;
+end;
+
+type
+  TManyRenders = class(TThread)
+    cp: TControlPoint; Count: Integer; Problem: string; Last: TBaseRenderer;
+    procedure Execute; override;
+  end;
+
+procedure TManyRenders.Execute;
+var i: Integer;
+begin
+  try
+    for i := 1 to Count do begin
+      Last.Free; Last := TRenderWorkerST.Create; Last.SetCP(cp); Last.Render;
+    end;
+  except on E: Exception do Problem := E.ClassName + ': ' + E.Message; end;
+end;
+
+// i bitmap sono oggetti della finestra: mentre i thread calcolano, il principale disegna
+procedure TTestEngine.ThreadsLeaveThePicturesToTheMainOne;
+var a: TControlPoint; t: array[0..3] of TManyRenders; i, busy: Integer; b: TBitmap; s: TScanBuffer;
+begin
+  a := Sample; a.sample_density := 1;
+  try
+    for i := 0 to 3 do begin t[i] := TManyRenders.Create(True); t[i].cp := a.Clone; t[i].Count := 150; end;
+    for i := 0 to 3 do t[i].Start;
+    repeat
+      b := TBitmap.Create; b.SetSize(64, 48); b.Canvas.Brush.Color := clRed; b.Canvas.FillRect(0, 0, 64, 48); b.Canvas.TextOut(2, 2, 'prova'); b.Free;
+      busy := 0; for i := 0 to 3 do if not t[i].Finished then Inc(busy);
+    until busy = 0;
+    for i := 0 to 3 do begin
+      t[i].WaitFor; AssertEquals('', t[i].Problem); s := TScanBuffer.CreateFrom(t[i].Last.GetImage);
+      try AssertEquals(160, s.Width); CheckLit(s, 0.02); finally s.Free; end;
+      t[i].Last.Free; t[i].cp.Free; t[i].Free;
+    end;
+  finally a.Free; end;
+end;
+
+procedure TTestEngine.RenderCanBePausedAndStopped;
+var a: TControlPoint; r: TRenderThread; k: Integer; start: QWord; before: Double; seen: TProgressSeen;
+begin
+  a := Sample; seen := TProgressSeen.Create;
+  try
+    for k := 1 to 2 do begin
+      // in pausa non avanza, poi riprende e si interrompe subito
+      a.sample_density := 20000; r := TRenderThread.Create; r.NrThreads := k * 2 - 1; r.SetCP(a); r.OnProgress := seen.Show; r.Resume;
+      start := GetTickCount64; repeat CheckSynchronize(20) until (seen.Value > 0) or (GetTickCount64 - start > 15000);
+      r.Suspend; AssertTrue('in pausa', r.Suspended); for start := 1 to 20 do CheckSynchronize(20); before := seen.Value; for start := 1 to 30 do CheckSynchronize(20);
+      AssertEquals('fermo durante la pausa', before, seen.Value, 1e-9);
+      r.Resume; AssertFalse('ripreso', r.Suspended); start := GetTickCount64; repeat CheckSynchronize(20) until (seen.Value > before) or (GetTickCount64 - start > 15000);
+      AssertTrue('riprende', seen.Value > before); r.Suspend; start := GetTickCount64; r.Terminate; r.WaitFor; AssertTrue('interrotto', GetTickCount64 - start < 3000); r.Free; seen.Value := 0;
+    end;
+    // interrotto subito dopo la partenza, in ogni momento
+    for k := 0 to 60 do begin
+      r := TRenderThread.Create; r.NrThreads := 1 + k mod 3; r.SetCP(a); r.Resume; if k mod 4 > 0 then Sleep(k mod 4); start := GetTickCount64; r.Terminate; r.WaitFor;
+      AssertTrue('interrotto alla partenza', GetTickCount64 - start < 3000); r.Free;
+    end;
+    // «continua il rendering» chiesto prima che il thread si metta ad aspettare
+    a.sample_density := 1;
+    for k := 0 to 40 do begin
+      r := TRenderThread.Create; r.NrThreads := 1; r.SetCP(a); r.WaitForMore := true; r.Resume; if k mod 2 = 0 then Sleep(k) ; r.Terminate; r.WaitFor; r.Free;
+    end;
+  finally seen.Free; a.Free; end;
+end;
+
+procedure TTestEngine.ParametersThatWereMixedUp;
+var a: TControlPoint; v, x, y: Double; i: Integer;
+begin
+  a := Sample;
+  try
+    x := 0.3; a.xform[0].SetVariable('blur_zoom_x', x); y := -0.7; a.xform[0].SetVariable('blur_zoom_y', y);
+    a.xform[0].GetVariable('blur_zoom_x', v); AssertEquals('blur_zoom_x', 0.3, v, 1e-9); a.xform[0].GetVariable('blur_zoom_y', v); AssertEquals('blur_zoom_y', -0.7, v, 1e-9);
+    // il peso si applica una volta, non a ogni preparazione
+    x := 0.5; a.xform[0].SetVariable('post_curl_c1', x); x := 0.25; a.xform[0].SetVariable('post_curl_c2', x); a.xform[0].SetVariation(GetVariationIndex('post_curl'), 0.5);
+    for i := 1 to 3 do a.Prepare;
+    a.xform[0].GetVariable('post_curl_c1', v); AssertEquals('post_curl_c1', 0.5, v, 1e-9); a.xform[0].GetVariable('post_curl_c2', v); AssertEquals('post_curl_c2', 0.25, v, 1e-9);
+  finally a.Free; end;
 end;
 
 initialization

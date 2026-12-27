@@ -35,6 +35,8 @@ type
     procedure WritePlace(reg: TRegistry; withSize: boolean = false);
     // a window larger than the screen becomes smaller
     procedure KeepOnScreen;
+    // what gets a scroll bar when the characters are so large that the window does not fit in the screen
+    function ScrollingPart: TWinControl; virtual;
   end;
 
 var
@@ -51,10 +53,11 @@ procedure KeepInside(form: TCustomForm);
 implementation
 
 uses
-  Math, SysUtils, Types, LCLType, LResources, StdCtrls;
+  Math, SysUtils, Types, LCLType, LCLIntf, LResources, StdCtrls;
 
 const
   MARGIN = 6;
+  SCROLLING = $5C011;     // the tag of the boxes made by MakeScrollable
 
 function WindowPPI: integer;
 begin
@@ -199,6 +202,38 @@ begin
   reg.WriteInteger('ScreenPPI', Screen.PixelsPerInch);
 end;
 
+function TForm.ScrollingPart: TWinControl;
+begin
+  Result := nil;
+end;
+
+// everything that is in it goes into a box with a scroll bar, with the places it has now
+procedure MakeScrollable(part: TWinControl);
+var
+  box: TScrollBox;
+  i, bottom: integer;
+  c: TControl;
+begin
+  if (part.ControlCount > 0) and (part.Controls[0] is TScrollBox) and (part.Controls[0].Tag = SCROLLING) then exit;
+  box := TScrollBox.Create(part.Owner);
+  box.Tag := SCROLLING;
+  box.BorderStyle := bsNone;
+  box.HorzScrollBar.Visible := false;
+  box.SetBounds(0, 0, part.ClientWidth, part.ClientHeight);
+  bottom := 0;
+  for i := part.ControlCount - 1 downto 0 do begin
+    c := part.Controls[i];
+    c.Anchors := c.Anchors - [akBottom] + [akTop];
+    bottom := Max(bottom, c.Top + c.Height);
+  end;
+  while part.ControlCount > 0 do part.Controls[0].Parent := box;
+  box.Parent := part;
+  box.Align := alClient;
+  box.VertScrollBar.Range := bottom + ScaledSize(4);
+  box.VertScrollBar.Smooth := false;
+  box.VertScrollBar.Tracking := true;
+end;
+
 procedure TForm.KeepOnScreen;
 var
   area: TRect;
@@ -213,6 +248,14 @@ begin
   if Menu <> nil then frame := ScaledSize(62);
   w := area.Right - area.Left - ScaledSize(16);
   h := area.Bottom - area.Top - frame;
+  if (Height > h) and (ScrollingPart <> nil) then begin
+    MakeScrollable(ScrollingPart);
+    // the bar needs its own room
+    Width := Min(w, Width + GetSystemMetrics(SM_CXVSCROLL));
+    Constraints.MinHeight := 0;
+    Constraints.MaxHeight := 0;
+    Height := h;
+  end;
   if BorderStyle in [bsSizeable, bsSizeToolWin] then begin
     if Constraints.MinHeight > h then Constraints.MinHeight := h;
     if Constraints.MinWidth > w then Constraints.MinWidth := w;

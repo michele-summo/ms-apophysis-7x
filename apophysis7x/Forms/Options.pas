@@ -596,7 +596,7 @@ begin
 
   { Display tab }
   defSampleDensity := StrToFloat(txtSampleDensity.Text);
-  if defSampleDensity > 100 then defSampleDensity := 100;
+  if defSampleDensity > MAX_PREVIEW_QUALITY then defSampleDensity := MAX_PREVIEW_QUALITY;
   if defSampleDensity <= 0 then defSampleDensity := 0.1;
   defGamma := StrToFloat(txtGamma.Text);
   if defGamma < 0.1 then defGamma := 0.1;

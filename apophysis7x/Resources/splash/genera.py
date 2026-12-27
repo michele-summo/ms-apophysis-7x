@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Compone lo splash (560x340) e lo inserisce in Forms/SplashForm.lfm; idem il logo di About.
-Uso: genera.py fiocco.png      (fiocco.png = render di fiocco.flame con linux/build/aporender)
-Servono ImageMagick, Inkscape e il font Noto Sans. Colori: palette di mikelab.it (tinta 215)."""
-import base64, os, re, subprocess, sys, tempfile
+"""Disegna lo splash (560x340) e il logo di About (377x50) a ogni scala dello schermo e li mette in Resources/splash.res:
+il programma sceglie quello della sua misura (Core/Pictures.pas), senza ingrandire niente.
+Uso: genera.py fiocco.png      (render di fiocco.flame: ApophysisMS fiocco.flame -o fiocco.png -w 1520)
+Servono ImageMagick, Inkscape, windres e il font Noto Sans. Colori: palette di mikelab.it (tinta 215)."""
+import base64, os, re, shutil, subprocess, sys, tempfile
 D = os.path.dirname(os.path.abspath(__file__))
-LFM = os.path.join(D, '..', '..', 'Forms', 'SplashForm.lfm')
+SCALES = (100, 125, 150, 175, 200, 250, 300)    # le stesse di Core/Pictures.pas
 tmp = tempfile.mkdtemp()
-ft, svgf, png, bmp = (os.path.join(tmp, n) for n in ('f.png', 's.svg', 's.png', 's.bmp'))
+ft, svgf = (os.path.join(tmp, n) for n in ('f.png', 's.svg'))
+rc = []
 # luminosita' -> trasparenza, cosi' il fondo resta quello del sito
 subprocess.run(['magick', sys.argv[1], '-alpha', 'off', '(', '+clone', '-colorspace', 'gray', '-auto-level', '-gamma', '1.6', ')',
                 '-compose', 'CopyOpacity', '-composite', ft], check=True)
@@ -26,24 +28,26 @@ open(svgf, 'w').write(f'''<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="h
 <rect y="306" width="560" height="34" fill="#0a1a33"/><rect y="305" width="560" height="1" fill="#9fc5f9" opacity="0.35"/>
 <text x="544" y="328" text-anchor="end" font-family="Noto Sans" font-weight="600" font-size="12" fill="#9fc5f9">mikelab.it</text>
 </svg>''')
-def to_lfm(svg, w, h, lfm, copy=None):
-    """disegna l'SVG e sostituisce la prima immagine della form (bitmap a 24 bit)"""
-    subprocess.run(['inkscape', svg, '-o', png, '-w', str(w), '-h', str(h)], check=True, stderr=subprocess.DEVNULL)
-    subprocess.run(['magick', png, '-alpha', 'off', '-type', 'TrueColor', 'BMP3:' + bmp], check=True)
-    if copy: subprocess.run(['cp', png, copy], check=True)
-    data = open(bmp, 'rb').read()
-    hx = (b'\x07TBitmap' + len(data).to_bytes(4, 'little') + data).hex().upper()
-    t = open(lfm, encoding='latin-1', newline='').read()
-    nl = '\r\n' if '\r\n' in t else '\n'
-    body = nl.join('      ' + hx[i:i + 64] for i in range(0, len(hx), 64))
-    t, n = re.subn(r'Picture\.Data = \{.*?\}', lambda m: 'Picture.Data = {' + nl + body + '}', t, count=1, flags=re.S)
-    assert n == 1
-    open(lfm, 'w', encoding='latin-1', newline='').write(t)
+def draw(name, w, h):
+    for k in SCALES:
+        f = f'{name}_{k}'
+        subprocess.run(['inkscape', svgf, '-o', os.path.join(tmp, f + '.png'), '-w', str(round(w * k / 100)), '-h', str(round(h * k / 100))],
+                       check=True, stderr=subprocess.DEVNULL)
+        subprocess.run(['magick', os.path.join(tmp, f + '.png'), '-alpha', 'off', '-sampling-factor', '4:4:4', '-quality', '94', os.path.join(tmp, f + '.jpg')], check=True)
+        rc.append(f'{f} RCDATA "{f}.jpg"')
 
-to_lfm(svgf, 560, 340, LFM, sys.argv[2] if len(sys.argv) > 2 else None)
+draw('SPLASH', 560, 340)
 open(svgf, 'w').write(f'''<svg xmlns="http://www.w3.org/2000/svg" width="377" height="50" viewBox="0 0 377 50">
 <rect width="377" height="50" fill="#0b1c38"/>
 <svg x="12" y="8" width="38" height="34" viewBox="{vb}">{inner}</svg>
 <text x="60" y="34" font-family="Noto Sans" font-weight="700" font-size="25" fill="#f8fafc">Apophysis <tspan fill="#9fc5f9">MS</tspan></text>
 </svg>''')
-to_lfm(svgf, 377, 50, os.path.join(D, '..', '..', 'Forms', 'About.lfm'), sys.argv[3] if len(sys.argv) > 3 else None)
+draw('LOGO', 377, 50)
+open(os.path.join(tmp, 'splash.rc'), 'w').write('\n'.join(rc) + '\n')
+windres = os.environ.get('WINDRES') or shutil.which('x86_64-w64-mingw32-windres') or os.path.join(
+    os.environ.get('XDG_CACHE_HOME', os.path.expanduser('~/.cache')), 'apophysis-build/tc/usr/bin/x86_64-w64-mingw32-windres')
+out = os.path.abspath(os.path.join(D, '..', 'splash.res'))
+subprocess.run([windres, '-O', 'res', 'splash.rc', '-o', out], cwd=tmp, check=True)
+if len(sys.argv) > 2: subprocess.run(['cp', '-r', tmp, sys.argv[2]], check=True)
+shutil.rmtree(tmp)
+print('splash.res:', os.path.getsize(out), 'bytes')

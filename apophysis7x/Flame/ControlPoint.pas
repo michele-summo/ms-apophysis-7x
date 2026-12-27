@@ -30,7 +30,7 @@ interface
 
 uses
   Classes, LCLIntf, LCLType, WinCompat, cmap, XForm, XFormMan, Binary,
-  SysUtils, math, Bezier, FastRandom, ColorReactions;
+  SysUtils, math, Bezier, FastRandom, ColorReactions, GroupXaos;
 
 const
   SUB_BATCH_SIZE = 10000;
@@ -99,6 +99,7 @@ type
     curveWeights: array [0..3] of BezierWeights;
 
     Transparency: boolean;
+    groupXaos: TGroupXaos;    // how often the transforms of a group follow those of another
     reactions: TReactions;    // colours where the groups of transforms overlap
 
     cameraPitch, cameraYaw, cameraPersp, cameraDOF: double;
@@ -332,6 +333,7 @@ begin
   invalidXform := TXForm.Create;
   soloXform := -1;
   reactions := DefaultReactions;
+  groupXaos := DefaultGroupXaos;
 
   pulse[0][0] := 0;
   pulse[0][1] := 60;
@@ -456,7 +458,7 @@ begin
     SetLength(xform[k].PropTable, PROP_TABLE_SIZE);
 
     for i := 0 to n - 1 do begin
-      tp[i] := xform[i].density * xform[k].modWeights[i];
+      tp[i] := xform[i].density * xform[k].modWeights[i] * groupXaos.Weights[xform[k].group, xform[i].group];
       totValue := totValue + tp[i];
     end;
 
@@ -1201,6 +1203,9 @@ begin
     end else if AnsiCompareText(CurrentToken, 'reactions') = 0 then begin
       Inc(ParsePos);
       reactions.FromText(ParseValues[ParsePos]);
+    end else if AnsiCompareText(CurrentToken, 'group_chaos') = 0 then begin
+      Inc(ParsePos);
+      groupXaos.FromText(ParseValues[ParsePos]);
     end else if AnsiCompareText(CurrentToken, 'var_color') = 0 then begin
       Inc(ParsePos);
       xform[CurrentXForm].pluginColor := (StrToFloat(ParseValues[ParsePos]));
@@ -1624,6 +1629,7 @@ begin
   Result := TControlPoint.Create;
   Result.time := Tm;
   Result.reactions := cp1.reactions;
+  Result.groupXaos := cp1.groupXaos;
 
   if cp1.cmap_inter = 0 then
     for i := 0 to 255 do begin
@@ -1866,6 +1872,7 @@ begin
   sl.add(format('finalxformenabled %d', [ifthen(finalxformenabled, 1, 0)]));
   sl.add(format('soloxform %d', [soloXform]));
   if reactions.AsText <> '' then sl.add('reactions ' + reactions.AsText);
+  if groupXaos.AsText <> '' then sl.add('group_chaos ' + groupXaos.AsText);
 
   (*str := '';
   for i := 0 to used_plugins.Count-1 do begin
@@ -2163,6 +2170,7 @@ begin
   Result.url := url;
   Result.Transparency := Transparency;
   Result.reactions := reactions;
+  Result.groupXaos := groupXaos;
   Result.gamma_threshold := gamma_threshold;
   Result.estimator := estimator;
   Result.estimator_min := estimator_min;
@@ -2223,6 +2231,7 @@ begin
   used_plugins := cp1.used_plugins;
   xdata := cp1.xdata;
   reactions := cp1.reactions;
+  groupXaos := cp1.groupXaos;
 
   background[0] := cp1.background[0];
   background[1] := cp1.background[1];
@@ -2273,6 +2282,7 @@ begin
   FinalXformEnabled := false;
   soloxform := -1;
   reactions := DefaultReactions;
+  groupXaos := DefaultGroupXaos;
 
   for i := 0 to 3 do
   begin

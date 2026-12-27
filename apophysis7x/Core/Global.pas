@@ -57,7 +57,7 @@ function OpenSaveFileDialog(Parent: TWinControl;
                             OverwritePrompt,
                             NoChangeDir,
                             DoOpen: Boolean): Boolean;
-procedure LoadThumbnailPlaceholder(ThumbnailSize : integer);
+procedure LoadThumbnailPlaceholder(ThumbnailSize, ThumbnailHeight : integer);
 function GetEnvVarValue(const VarName: string): string;
 
 
@@ -69,7 +69,8 @@ const
   FULL_WIDTH = 1920;
   FULL_HEIGHT = 1080;
   APP_NAME: string = 'Apophysis MS';
-  APP_VERSION: string = '1.6';
+  APP_VERSION: string = '1.7';
+  MAX_PREVIEW_QUALITY = 10000;
   APP_REGKEY: string = 'Apophysis 7x'; // settings key: unchanged, so that existing settings are kept
   APP_BUILD: string = '64 bit';
   MAX_TRANSFORMS: integer = 100;
@@ -253,7 +254,7 @@ begin
     Result := SysUtils.GetEnvironmentVariable(VarName);
 end;
 
-procedure LoadThumbnailPlaceholder(ThumbnailSize : integer);
+procedure LoadThumbnailPlaceholder(ThumbnailSize, ThumbnailHeight : integer);
 var
   placeholder: TBitmap;
   placeholderIcon: TBitmap;
@@ -268,15 +269,16 @@ begin
   placeholder.PixelFormat := pf32bit;
   placeholder.HandleType := bmDIB;
   placeholder.Width := ThumbnailSize;
-  placeholder.Height := ThumbnailSize;
+  placeholder.Height := ThumbnailHeight;
 
   with placeholder.Canvas do begin
     Brush.Color := $000000;
     FillRect(Rect(0, 0, placeholder.Width, placeholder.Height));
-    Draw(round(ThumbnailSize / 2 - pi_width / 2), round(ThumbnailSize / 2 - pi_height / 2), placeholderIcon);
+    Draw(round(ThumbnailSize / 2 - pi_width / 2), round(ThumbnailHeight / 2 - pi_height / 2), placeholderIcon);
   end;
 
   placeholderIcon.Free;
+  ThumbnailPlaceholder.Free;
   ThumbnailPlaceholder := placeholder;
 end;
 

@@ -2438,6 +2438,7 @@ object MainForm: TMainForm
     BevelOuter = bvNone
     Color = clWindow
     TabOrder = 1
+    OnResize = ListBackPanelResize
     object Shape1: TShape
       Left = 1
       Top = 1
@@ -2640,46 +2641,27 @@ object MainForm: TMainForm
         ImageIndex = 54
         Style = tbsSeparator
       end
-      object tbQualityBox: TComboBoxEx
+      object tbQualityBox: TComboBox
         Left = 293
         Top = 0
         Width = 69
         Height = 22
-        ItemsEx = <
-          item
-            Caption = '5'
-          end
-          item
-            Caption = '10'
-          end
-          item
-            Caption = '15'
-          end
-          item
-            Caption = '25'
-          end
-          item
-            Caption = '50'
-          end
-          item
-            Caption = '100'
-          end
-          item
-            Caption = '150'
-          end
-          item
-            Caption = '250'
-          end
-          item
-            Caption = '500'
-          end
-          item
-            Caption = '1000'
-          end>
+        DropDownCount = 12
+        Items.Strings = (
+          '5'
+          '10'
+          '15'
+          '25'
+          '50'
+          '100'
+          '150'
+          '250'
+          '500'
+          '1000')
         TabOrder = 0
         OnExit = tbQualityBoxSet
         OnKeyPress = tbQualityBoxKeyPress
-        OnSelect = tbQualityBoxSet
+        OnSelect = tbQualityBoxSelect
       end
       object ToolButton4: TToolButton
         Left = 362
@@ -2860,6 +2842,7 @@ object MainForm: TMainForm
         item
           Width = 50
         end>
+      SimplePanel = False
     end
     object pnlLSPFrame: TPanel
       Left = 803
@@ -3163,6 +3146,7 @@ object MainForm: TMainForm
       object mnuResumeRender: TMenuItem
         Caption = 'Resume unfinished render...'
         Enabled = False
+        Visible = False
       end
       object mnuRenderAll: TMenuItem
         Caption = 'Render &All Flames'
@@ -3254,6 +3238,7 @@ object MainForm: TMainForm
       end
       object mnuManual: TMenuItem
         Caption = 'Apophysis User Manual'
+        Visible = False
         OnClick = mnuManualClick
       end
       object N11: TMenuItem

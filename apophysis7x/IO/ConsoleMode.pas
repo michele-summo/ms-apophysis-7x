@@ -204,11 +204,14 @@ begin
       noiseOption := key;
     end
     else if key = '--noise-tolerance' then begin
-      FNoise.Tolerance := ToInt(key, Next, 1, 100);
+      FNoise.Tolerance := ToInt(key, Next, 1, MAX_TOLERANCE);
       noiseOption := key;
       toleranceGiven := true;
     end
     else if key = '--noise-detail' then begin FNoise.Detail := ToInt(key, Next, 0, 100); noiseOption := key; end
+    else if key = '--noise-balance' then begin FNoise.Balance := ToInt(key, Next, -MAX_BALANCE, MAX_BALANCE); noiseOption := key; end
+    else if key = '--spots' then FNoise.Spots := ToInt(key, Next, 0, 100)
+    else if key = '--spot-size' then FNoise.SpotSize := ToInt(key, Next, 1, MAX_SPOT_SIZE)
     else if key = '--speckles' then FNoise.Speckles := ToInt(key, Next, 0, 100)
     else if key = '--reactions' then begin
       value := Next;
@@ -248,7 +251,7 @@ begin
     key := '--noise-' + NoiseParamNames[param];
     if not FNoise.Has(param) then
       raise TUsageError.Create(key + ' is not a parameter of ' + NoiseMethodNames[FNoise.Method]);
-    with NoiseRanges[FNoise.Method, param] do FNoise.Params[param] := ToInt(key, noiseGiven[param], Low, High);
+    FNoise.Params[param] := ToInt(key, noiseGiven[param], NoiseRanges[FNoise.Method, param].Low, NoiseMost[param]);
   end;
   if toleranceGiven and (FNoise.Space = nsFlat) then raise TUsageError.Create('--noise-tolerance needs --noise-space 3d');
   if FormatOfFile(FOutput) = ifUnknown then
@@ -312,12 +315,16 @@ begin
   Say('      --noise-patch N    pixels compared on each side: 1 for grain, 3 for regular textures');
   Say('      --noise-falloff N  weight of the far pixels, % of the radius');
   Say('      --noise-threshold N  smaller differences are left as they are');
+  Say('  These are the usual ranges: higher values are accepted too, up to a limit.');
   Say('  For every method:');
   Say('      --noise-space S    2d: near points are treated alike (default)');
   Say('                         3d: what is in front or behind is kept apart, for flames with depth');
   Say(Format('      --noise-tolerance N  3d: distance that separates two parts, 1 to 100 %% of the depth (default: %d)', [DEFAULT_TOLERANCE]));
   Say('      --noise-detail N   0 to 100, percentage of the original left (default: 0)');
+  Say('      --noise-balance N  -100 to 100: above 0 less strength where the points are many, below 0 where they are few (default: 0)');
   Say('      --speckles N       0 to 100, removal of isolated points (default: 0)');
+  Say('      --spots N          0 to 100, removal of the small spots of another colour (default: 0)');
+  Say(Format('      --spot-size N      the widest one that is removed, 1 to %d pixels (default: %d)', [MAX_SPOT_SIZE, DEFAULT_SPOT_SIZE]));
   Say('');
   Say('Colour reactions between the groups of transforms (by default those saved in the flame):');
   Say('      --reactions LIST   the groups from the lowest, each with what it does where it overlaps those below:');

@@ -111,7 +111,10 @@ type
     FLayers: TReactionLayers;   // points of each group, if the flame needs them
     FLayerOf: TLayerOfXForm;    // -1: among the rest
     FKeepLayers: boolean;
+    FMiddle: double;            // see MiddleDensity; 0: not known yet
 
+    function MiddleDensity: double;
+    procedure PrepareGuide;
     procedure PrepareLayers;
     procedure ReduceNoise(work: TBucketArray; const layers: TReactionLayers);
     procedure AllocateBuckets;
@@ -388,7 +391,7 @@ var
   zoom_scale, center_base, center_y: double;
   t: TDateTime;
 begin
-  FStop := 0; //False;
+  if FStop < 0 then FStop := 0;          // who asked to stop before the beginning has not to wait for the end
 
   image_Center_X := fcp.center[0];
   image_Center_Y := fcp.center[1];
@@ -397,6 +400,8 @@ begin
   image_Width := fcp.Width;
   oversample := fcp.spatial_oversample;
   PrepareDepth;     // of the whole picture: the slices must agree
+  FMiddle := 0;
+  if FNoise.Balanced then FMiddle := MiddleDensity;
 
   // entered memory - imagesize
   MaxMemory := FMaxMem * 1024 * 1024 - 4 * image_Height * int64(image_Width);
@@ -848,6 +853,7 @@ procedure TBaseRenderer.UnPause;
 var
   tNow: TDateTime;
 begin
+  if not FPaused then exit;
   FPaused := false;
   tNow := Now;
   RenderTime := RenderTime + (tNow - PauseTime);
@@ -1096,7 +1102,6 @@ begin
   CalcBufferSize;
 
   try
-    FStop := 0;
     TrimWorkingSet;
     if SingleBuffer then
       TimeTrace(Format(TextByKey('common-trace-allocating'), [BucketSize * 16 / 1048576]))
@@ -1151,17 +1156,85 @@ begin
       for x := 0 to BucketWidth - 1 do layers.Index[i][y][x] := parts[n + i][y][x].Red;
 end;
 
+// Points of the pixel in the middle, from the emptiest to the densest of those that have some, for each unit of
+// density. It comes from a small render of the whole picture: previews, slices and final render agree.
+function TBaseRenderer.MiddleDensity: double;
+const
+  SIDE = 160;
+  QUALITY = 50;
+var
+  small: TBaseRenderer;
+  cp: TControlPoint;
+  noise: TNoiseSettings;
+  found: array of double;
+  x, y, n, border: integer;
+begin
+  Result := 0;
+  cp := FCP.Clone;
+  small := TRenderWorkerST.Create;
+  try
+    if cp.Width >= cp.Height then cp.AdjustScale(SIDE, Max(1, Round(SIDE * cp.Height / cp.Width)))
+    else cp.AdjustScale(Max(1, Round(SIDE * cp.Width / cp.Height)), SIDE);
+    cp.spatial_oversample := 1;
+    cp.spatial_filter_radius := 0.1;
+    cp.sample_density := QUALITY / Sqr(Power(2, cp.zoom));
+    cp.actual_density := 0;
+    noise := DefaultNoise;
+    small.Noise := noise;
+    small.SetCP(cp);
+    small.Render;
+    border := (small.BucketWidth - cp.Width) div 2;
+    SetLength(found, cp.Width * cp.Height);
+    n := 0;
+    for y := 0 to cp.Height - 1 do
+      for x := 0 to cp.Width - 1 do
+        if small.Buckets[y + border][x + border].Count > 0 then begin
+          found[n] := small.Buckets[y + border][x + border].Count;
+          inc(n);
+        end;
+    if n = 0 then exit;
+    SortDepths(found, 0, n - 1);
+    Result := found[n div 2] * cp.Width * cp.Height / (small.sample_density * small.SampledSize);
+  finally
+    small.Free;
+    cp.Free;
+  end;
+end;
+
+// Distance and density of each place, if the noise reduction needs them
+procedure TBaseRenderer.PrepareGuide;
+var
+  density: TDepthArray;
+  points: double;
+begin
+  if FNoise.InDepth and (FDepthGuide.Mean = nil) then begin
+    density := FDepthGuide.Density;
+    FDepthGuide := BuildDepths(Buckets, Depths, oversample);
+    FDepthGuide.Cell := oversample;
+    FDepthGuide.Density := density;
+  end;
+  if not FNoise.Balanced or (FDepthGuide.Density <> nil) then exit;
+  if FMiddle = 0 then FMiddle := MiddleDensity;
+  points := sample_density;
+  if fcp.actual_density > 0 then points := points * fcp.actual_density / fcp.sample_density;
+  FDepthGuide.Cell := oversample;
+  FDepthGuide.Density := BuildDensity(Buckets, oversample,
+    FMiddle * points * SampledSize / (1.0 * Sqr(oversample * oversample) * fcp.Width * fcp.Height));
+end;
+
 procedure TBaseRenderer.Develop(YOffset: integer);
 var
   work: TBucketArray;
   layers: TReactionLayers;
   i, j: integer;
 begin
+  if (Length(Buckets) = 0) or (oversample < 1) then exit;     // a flame without transforms has no points
   work := Buckets;
   layers := FLayers;
   if not fcp.HasReactions then layers.Clear;    // kept for later
   if FNoise.Active then TimeTrace(TextByKey('common-trace-reducingnoise'));
-  if FNoise.InDepth and (FDepthGuide.Mean = nil) then FDepthGuide := BuildDepths(Buckets, Depths, oversample);
+  FNoise.Fit(FMargin div oversample);    // changed after the points were made
+  PrepareGuide;
   if FNoise.OnBuckets and not FBucketsReduced then begin
     if FKeepBuckets then begin
       work := nil;
@@ -1215,12 +1288,13 @@ begin
   begin
     exit;
   end;
-  FStop := 0; //False;
+  if FStop < 0 then FStop := 0;          // who asked to stop before the beginning has not to wait for the end
 
   FImageMaker.SetCP(FCP);
   FImageMaker.Init;
 
   PrepareDepth;
+  FMiddle := 0;
   InitBuffers;
   if FStop <> 0 then exit; // memory allocation error?
 
@@ -1261,7 +1335,7 @@ var
   ptr: TBucketArray;
 begin
   if fcp.NumXForms <= 0 then exit;
-  FStop := 0; //False;
+  if FStop < 0 then FStop := 0;          // who asked to stop before the beginning has not to wait for the end
 
   FImageMaker.SetCP(FCP);
   FImageMaker.Init;

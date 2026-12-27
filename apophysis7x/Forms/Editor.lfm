@@ -75,6 +75,7 @@ object EditForm: TEditForm
       item
         Width = 150
       end>
+    SimplePanel = False
   end
   object topPnl: TPanel
     Left = 0
@@ -541,6 +542,7 @@ object EditForm: TEditForm
                     ParentShowHint = False
                     ShowHint = True
                     Style = tbsCheck
+                    OnClick = tbAutoWeightsClick
                   end
                   object tb2PostXswap: TToolButton
                     Left = 120
@@ -1607,11 +1609,23 @@ object EditForm: TEditForm
           object TabChaos: TTabSheet
             Caption = 'Xaos'
             ImageIndex = 5
+            object cbXaosOf: TComboBox
+              Left = 0
+              Top = 3
+              Width = 290
+              Height = 23
+              Anchors = [akLeft, akTop, akRight]
+              ParentShowHint = False
+              ShowHint = True
+              Style = csDropDownList
+              OnChange = cbXaosOfChange
+              TabOrder = 3
+            end
             object vleChaos: TValueListEditor
               Left = 0
-              Top = 0
+              Top = 32
               Width = 290
-              Height = 368
+              Height = 336
               Align = alCustom
               Anchors = [akLeft, akTop, akRight, akBottom]
               PopupMenu = ChaosPopup
