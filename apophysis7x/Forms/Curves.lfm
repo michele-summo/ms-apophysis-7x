@@ -9,7 +9,7 @@ object CurvesForm: TCurvesForm
   Font.Charset = DEFAULT_CHARSET
   Font.Color = clWindowText
   Font.Height = -13
-  Font.Name = 'System'
+  Font.Name = 'Segoe UI'
   Font.Style = []
   OnClose = FormClose
   OnCreate = FormCreate
@@ -24,7 +24,7 @@ object CurvesForm: TCurvesForm
     Font.Charset = DEFAULT_CHARSET
     Font.Color = clWindowText
     Font.Height = -11
-    Font.Name = 'Tahoma'
+    Font.Name = 'Segoe UI'
     Font.Style = []
     ParentFont = False
   end
@@ -47,7 +47,7 @@ object CurvesForm: TCurvesForm
     Font.Charset = DEFAULT_CHARSET
     Font.Color = clWindowText
     Font.Height = -11
-    Font.Name = 'Tahoma'
+    Font.Name = 'Segoe UI'
     Font.Style = []
     ItemIndex = 0
     ParentFont = False
@@ -84,40 +84,40 @@ object CurvesForm: TCurvesForm
     OnChange = tbWeightChange
     OnScroll = tbWeightScroll
   end
-  object Panel2: TPanel
+  object Panel2: TLabel
     Left = 199
     Top = 8
     Width = 121
     Height = 21
     Cursor = crHandPoint
-    BevelOuter = bvLowered
     Caption = ' First CP weight:'
     Font.Charset = DEFAULT_CHARSET
     Font.Color = clWindowText
     Font.Height = -11
-    Font.Name = 'Tahoma'
+    Font.Name = 'Segoe UI'
     Font.Style = []
     ParentFont = False
     ParentShowHint = False
     ShowHint = True
-    TabOrder = 4
+    AutoSize = False
+    Layout = tlCenter
   end
-  object Panel1: TPanel
+  object Panel1: TLabel
     Left = 199
     Top = 35
     Width = 121
     Height = 21
     Cursor = crHandPoint
-    BevelOuter = bvLowered
     Caption = ' Second CP weight:'
     Font.Charset = DEFAULT_CHARSET
     Font.Color = clWindowText
     Font.Height = -11
-    Font.Name = 'Tahoma'
+    Font.Name = 'Segoe UI'
     Font.Style = []
     ParentFont = False
     ParentShowHint = False
     ShowHint = True
-    TabOrder = 5
+    AutoSize = False
+    Layout = tlCenter
   end
 end

@@ -2,6 +2,9 @@
   Stessa licenza GPL v2+ e stessi autori del programma originale. }
 program ApophysisMS;
 
+// without this Windows opens a black console window next to the program
+{$ifdef MSWINDOWS}{$apptype GUI}{$endif}
+
 {$R 'Resources/apophysis7x.res'}
 
 uses

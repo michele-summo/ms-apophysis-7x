@@ -277,7 +277,7 @@ object NoiseWindow: TNoiseWindow
     Width = 652
     Height = 630
     Align = alClient
-    Color = clAppWorkSpace
+    Color = 3025447
     ParentColor = False
     TabOrder = 1
     object View: TPaintBox

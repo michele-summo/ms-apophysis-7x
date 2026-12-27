@@ -111,41 +111,38 @@ type
     btnPreset3: TButton;
     chkTransparent: TCheckBox;
     btnColorPreset: TSpeedButton;
-    Bevel1: TBevel;
-    btnApplySize: TBitBtn;
+    btnApplySize: TButton;
     chkMaintain: TCheckBox;
     txtWidth: TComboBox;
     txtHeight: TComboBox;
-    Bevel2: TBevel;
     N8: TMenuItem;
     mnuInstantPreview: TMenuItem;
-    pnlZoom: TPanel;
-    pnlXpos: TPanel;
-    pnlYpos: TPanel;
-    pnlAngle: TPanel;
-    pnlGamma: TPanel;
-    pnlBrightness: TPanel;
-    pnlVibrancy: TPanel;
+    pnlZoom: TLabel;
+    pnlXpos: TLabel;
+    pnlYpos: TLabel;
+    pnlAngle: TLabel;
+    pnlGamma: TLabel;
+    pnlBrightness: TLabel;
+    pnlVibrancy: TLabel;
     chkResizeMain: TCheckBox;
     lblResizeMain: TLabel;
-    Bevel3: TBevel;
-    pnlPitch: TPanel;
-    pnlYaw: TPanel;
-    pnlPersp: TPanel;
+    pnlPitch: TLabel;
+    pnlYaw: TLabel;
+    pnlPersp: TLabel;
     txtPitch: TEdit;
     txtYaw: TEdit;
     txtPersp: TEdit;
-    pnlMasterScale: TPanel;
+    pnlMasterScale: TLabel;
     editPPU: TEdit;
-    pnlZpos: TPanel;
+    pnlZpos: TLabel;
     txtZpos: TEdit;
-    pnlGammaThreshold: TPanel;
+    pnlGammaThreshold: TLabel;
     txtGammaThreshold: TEdit;
     Panel1: TPanel;
     Label1: TLabel;
     btnUndo: TSpeedButton;
     btnRedo: TSpeedButton;
-    pnlDOF: TPanel;
+    pnlDOF: TLabel;
     txtDOF: TEdit;
     btnSet1: TSpeedButton;
     btnSet2: TSpeedButton;
@@ -155,16 +152,32 @@ type
     Shape1: TShape;
     txtVal: TEdit;
     btnReset: TButton;
-    pnlWidth: TPanel;
-    pnlHeight: TPanel;
-    pnlBackground: TPanel;
+    pnlWidth: TLabel;
+    pnlHeight: TLabel;
+    pnlBackground: TLabel;
     TabSheet6: TTabSheet;
+    TabSheet7: TTabSheet;
+    pnlReactTransform: TLabel;
+    cbReactTransform: TComboBox;
+    pnlReactGroup: TLabel;
+    cbReactGroup: TComboBox;
+    pnlReactMode: TLabel;
+    cbReactLayer: TComboBox;
+    cbReactMode: TComboBox;
+    pnlReactStrength: TLabel;
+    barReactStrength: TScrollBar;
+    lblReactStrength: TLabel;
+    pnlReactSpeed: TLabel;
+    barReactSpeed: TScrollBar;
+    lblReactSpeed: TLabel;
+    lblReactInfo: TLabel;
+    btnReactions: TSpeedButton;
     CurvesPanel: TPanel;
     tbWeightLeft: TScrollBar;
     tbWeightRight: TScrollBar;
-    Panel3: TPanel;
-    Panel4: TPanel;
-    Panel5: TPanel;
+    Panel3: TLabel;
+    Panel4: TLabel;
+    Panel5: TLabel;
     cbChannel: TComboBox;
     btnResetCurves: TButton;
     chkInvertLuminance: TCheckBox;
@@ -323,6 +336,12 @@ type
     procedure curveChange(Sender: TObject);
     procedure btnResetCurvesClick(Sender: TObject);
     procedure chkInvertLuminanceClick(Sender: TObject);
+    procedure cbReactTransformChange(Sender: TObject);
+    procedure cbReactGroupChange(Sender: TObject);
+    procedure cbReactLayerChange(Sender: TObject);
+    procedure ReactionChange(Sender: TObject);
+    procedure barReactScroll(Sender: TObject; ScrollCode: TScrollCode; var ScrollPos: Integer);
+    procedure btnReactionsClick(Sender: TObject);
 
   private
     CurvesControl: TCurvesControl;
@@ -362,6 +381,13 @@ type
 
     procedure UpdateGradient(Pal: TColorMap);
 
+  private // colour reactions
+    LoadingReactions: boolean;
+    procedure FillReactionLists;
+    procedure ShowReactions;
+    procedure ShowReactionValues;
+    function ReactLayer: integer;
+
   private // image size stuff
     ImageHeight, ImageWidth: integer;
     Preset: array[1..3] of record
@@ -397,9 +423,16 @@ implementation
 //uses Main, Global, Registry, Mutate, Editor, Save, Browser;
 uses
   RndFlame, Main, cmapdata, Math, Browser, Editor, Global,
-  Save, Mutate, ClipBrd, GradientHlpr, Registry, Curves, ScanBuf;
+  Save, Mutate, ClipBrd, GradientHlpr, Registry, Curves, ScanBuf, Icons, ColorReactions, ReactionForm, XFormMan;
 
 {$R *.lfm}
+
+const
+  // 16:9, as the final images: Full HD, HD and the size of a new flame
+  DefaultPresets: array[1..3] of TPoint = ((X: FULL_WIDTH; Y: FULL_HEIGHT), (X: 1280; Y: 720), (X: DEFAULT_WIDTH; Y: DEFAULT_HEIGHT));
+  // what the tabs need, whatever the theme of the system leaves them
+  TAB_HEIGHT = 98;
+
 
 procedure TAdjustForm.SetCurvesCp(ccp: TControlPoint);
 begin
@@ -414,6 +447,7 @@ var
 begin
   cp.copy(MainCp);
   SetCurvesCp(MainCp);
+  ShowReactions;
 
   tbWeightLeft.Position := Round(CurvesControl.WeightLeft * 10);
   tbWeightRight.Position := Round(CurvesControl.WeightRight * 10);
@@ -558,6 +592,30 @@ end;
 
 procedure TAdjustForm.FormCreate(Sender: TObject);
 begin
+  SetIcon(btnUndo, 'undo');
+  SetIcon(btnRedo, 'redo');
+  SetIcon(btnMenu, 'chevron');
+  SetIcon(btnOpen, 'gradient-browser');
+  SetIcon(btnSmoothPalette, 'gradient-image');
+  SetIcon(btnPaste, 'paste');
+  SetIcon(btnCopy, 'copy');
+  SetIcon(btnSet1, 'store');
+  SetIcon(btnSet2, 'store');
+  SetIcon(btnSet3, 'store');
+  SetIcon(btnReactions, 'reactions');
+  ClientWidth := ClientWidth + 135;      // room for all the tabs
+  TabSheet7.Caption := TextByKey('adjustment-tab-reactions-title');
+  pnlReactTransform.Caption := TextByKey('adjustment-tab-reactions-transform');
+  pnlReactGroup.Caption := TextByKey('reaction-group');
+  pnlReactMode.Caption := TextByKey('adjustment-tab-reactions-mode');
+  pnlReactStrength.Caption := TextByKey('reaction-param-strength');
+  pnlReactSpeed.Caption := TextByKey('reaction-param-speed');
+  pnlReactSpeed.Hint := TextByKey('reaction-tip-speed');
+  pnlReactStrength.Hint := TextByKey('reaction-tip-strength');
+  btnReactions.Caption := TextByKey('adjustment-tab-reactions-window');
+  btnReactions.Hint := TextByKey('main-menu-view-reactions');
+  lblReactInfo.Caption := TextByKey('reaction-onegroup');
+  FillReactionLists;
   mnuCopy.Caption := TextByKey('common-copy');
   mnuPaste.Caption := TextByKey('common-paste');
 	btnApplySize.Caption := TextByKey('common-apply');
@@ -605,6 +663,7 @@ begin
 	pnlAngle.Caption := TextByKey('adjustment-tab-camera-rotation');
 	TabSheet2.Caption := TextByKey('adjustment-tab-rendering-title');
 	chkTransparent.Caption := TextByKey('adjustment-tab-rendering-istransparent');
+  chkInvertLuminance.Caption := TextByKey('adjustment-tab-rendering-invertluminance');
   TabSheet3.Caption := TextByKey('adjustment-tab-gradient-title');
 	mnuRotate.Caption := TextByKey('adjustment-tab-gradient-moderotate');
 	mnuHue.Caption := TextByKey('adjustment-tab-gradient-modehue');
@@ -713,6 +772,8 @@ var
   i: integer;
   strx, stry, strw, strh: string;
 begin
+  if PageControl.ActivePage.ClientHeight < TAB_HEIGHT then
+    ClientHeight := ClientHeight + TAB_HEIGHT - PageControl.ActivePage.ClientHeight;
   if LimitVibrancy then scrollVibrancy.Max := 100 else scrollVibrancy.Max := 3000;
   { Read posution from registry }
   Registry := TRegistry.Create;
@@ -748,16 +809,16 @@ begin
         end;
         Preset[i].Left := MainForm.Left;
         Preset[i].Top := MainForm.Top;
-        Preset[i].Width := 512;
-        Preset[i].Height := 384;
+        Preset[i].Width := DefaultPresets[i].X;
+        Preset[i].Height := DefaultPresets[i].Y;
       end;
     end
     else
       for i:=1 to 3 do begin
         Preset[i].Left := MainForm.Left;
         Preset[i].Top := MainForm.Top;
-        Preset[i].Width := 512;
-        Preset[i].Height := 384;
+        Preset[i].Width := DefaultPresets[i].X;
+        Preset[i].Height := DefaultPresets[i].Y;
       end;
     Registry.CloseKey;
   finally
@@ -2754,5 +2815,148 @@ begin
   mnuRandomizeClick(nil);
 end;
 
-end.
+///////////////////////////////////////////////////////////////////////////////
 
+procedure TAdjustForm.FillReactionLists;
+var
+  i: integer;
+  m: TReactionMode;
+begin
+  for i := 0 to MAX_GROUPS - 1 do cbReactGroup.Items.Add(GroupName(i));
+  for m := Low(TReactionMode) to High(TReactionMode) do
+    cbReactMode.Items.Add(TextByKey('reaction-mode-' + ReactionModeNames[m]));
+end;
+
+// the group whose reaction is shown, -1 if there are not two of them
+function TAdjustForm.ReactLayer: integer;
+begin
+  Result := -1;
+  if cbReactLayer.ItemIndex >= 0 then Result := PtrInt(cbReactLayer.Items.Objects[cbReactLayer.ItemIndex]);
+end;
+
+procedure TAdjustForm.ShowReactions;
+var
+  i, j, transform, layer, lowest: integer;
+  name: string;
+  used: TGroupSet;
+begin
+  LoadingReactions := true;
+  transform := Max(0, cbReactTransform.ItemIndex);
+  layer := ReactLayer;
+  cbReactTransform.Items.BeginUpdate;
+  cbReactTransform.Items.Clear;
+  for i := 0 to cp.NumXForms - 1 do begin
+    name := cp.xform[i].TransformName;
+    if name = '' then
+      for j := 0 to NrVar - 1 do
+        if (cp.xform[i].GetVariation(j) <> 0) and (Length(name) < 24) then begin
+          if name <> '' then name := name + ', ';
+          name := name + VarNames(j);
+        end;
+    cbReactTransform.Items.Add(IntToStr(i + 1) + '  ' + name);
+  end;
+  cbReactTransform.Items.EndUpdate;
+  cbReactTransform.ItemIndex := Min(transform, cbReactTransform.Items.Count - 1);
+  if cbReactTransform.ItemIndex >= 0 then cbReactGroup.ItemIndex := cp.xform[cbReactTransform.ItemIndex].group;
+
+  // the groups in use, from the highest; the lowest has nothing below it to react with
+  used := cp.VisibleGroups;
+  lowest := -1;
+  for i := MAX_GROUPS - 1 downto 0 do
+    if cp.reactions.Order[i] in used then lowest := cp.reactions.Order[i];
+  cbReactLayer.Items.Clear;
+  for i := MAX_GROUPS - 1 downto 0 do
+    if (cp.reactions.Order[i] in used) and (cp.reactions.Order[i] <> lowest) then
+      cbReactLayer.Items.AddObject(GroupName(cp.reactions.Order[i]), TObject(PtrInt(cp.reactions.Order[i])));
+  cbReactLayer.ItemIndex := Max(0, cbReactLayer.Items.IndexOfObject(TObject(PtrInt(layer))));
+  if cbReactLayer.Items.Count = 0 then cbReactLayer.ItemIndex := -1;
+  LoadingReactions := false;
+  ShowReactionValues;
+end;
+
+procedure TAdjustForm.ShowReactionValues;
+var
+  layer: integer;
+begin
+  LoadingReactions := true;
+  layer := ReactLayer;
+  lblReactInfo.Visible := layer < 0;
+  pnlReactMode.Visible := layer >= 0;
+  cbReactLayer.Visible := layer >= 0;
+  cbReactMode.Visible := layer >= 0;
+  pnlReactStrength.Visible := (layer >= 0) and cp.reactions.Groups[layer].Has(rpStrength);
+  barReactStrength.Visible := pnlReactStrength.Visible;
+  lblReactStrength.Visible := pnlReactStrength.Visible;
+  pnlReactSpeed.Visible := (layer >= 0) and cp.reactions.Groups[layer].Has(rpSpeed);
+  barReactSpeed.Visible := pnlReactSpeed.Visible;
+  lblReactSpeed.Visible := pnlReactSpeed.Visible;
+  if layer >= 0 then
+    with cp.reactions.Groups[layer] do begin
+      cbReactMode.ItemIndex := Ord(Mode);
+      if Has(rpStrength) then begin
+        barReactStrength.Position := Params[rpStrength];
+        lblReactStrength.Caption := IntToStr(Params[rpStrength]) + '%';
+      end;
+      if Has(rpSpeed) then begin
+        barReactSpeed.Position := SpeedToSlider(Params[rpSpeed]);
+        lblReactSpeed.Caption := Format('%.2f', [Params[rpSpeed] / 100]);
+      end;
+    end;
+  LoadingReactions := false;
+end;
+
+procedure TAdjustForm.cbReactTransformChange(Sender: TObject);
+begin
+  if LoadingReactions or (cbReactTransform.ItemIndex < 0) then exit;
+  LoadingReactions := true;
+  cbReactGroup.ItemIndex := cp.xform[cbReactTransform.ItemIndex].group;
+  LoadingReactions := false;
+end;
+
+procedure TAdjustForm.cbReactGroupChange(Sender: TObject);
+begin
+  if LoadingReactions or (cbReactTransform.ItemIndex < 0) or (cbReactGroup.ItemIndex < 0) then exit;
+  if cp.xform[cbReactTransform.ItemIndex].group = cbReactGroup.ItemIndex then exit;
+  cp.xform[cbReactTransform.ItemIndex].group := cbReactGroup.ItemIndex;
+  ShowReactions;
+  DrawPreview;
+  UpdateFlame;
+end;
+
+procedure TAdjustForm.cbReactLayerChange(Sender: TObject);
+begin
+  if not LoadingReactions then ShowReactionValues;
+end;
+
+procedure TAdjustForm.ReactionChange(Sender: TObject);
+var
+  layer: integer;
+  before: string;
+begin
+  layer := ReactLayer;
+  if LoadingReactions or (layer < 0) then exit;
+  before := cp.reactions.AsText;
+  with cp.reactions.Groups[layer] do begin
+    if Sender = cbReactMode then Mode := TReactionMode(Max(0, cbReactMode.ItemIndex))
+    else if Sender = barReactStrength then Params[rpStrength] := barReactStrength.Position
+    // a mark of the bar stands for more values: one that was typed or read stays as it is
+    else if barReactSpeed.Position <> SpeedToSlider(Params[rpSpeed]) then
+      Params[rpSpeed] := SliderToSpeed(barReactSpeed.Position);
+  end;
+  if cp.reactions.AsText = before then exit;
+  ShowReactionValues;
+  DrawPreview;
+end;
+
+// the main picture waits until the bar is released
+procedure TAdjustForm.barReactScroll(Sender: TObject; ScrollCode: TScrollCode; var ScrollPos: Integer);
+begin
+  if (ScrollCode = scEndScroll) and (cp.reactions.AsText <> MainCp.reactions.AsText) then UpdateFlame;
+end;
+
+procedure TAdjustForm.btnReactionsClick(Sender: TObject);
+begin
+  MainForm.mnuReactionsClick(Sender);
+end;
+
+end.

@@ -8,7 +8,7 @@ object TraceForm: TTraceForm
   Font.Charset = DEFAULT_CHARSET
   Font.Color = clWindowText
   Font.Height = -11
-  Font.Name = 'MS Sans Serif'
+  Font.Name = 'Segoe UI'
   Font.Style = []
   Icon.Data = {
     0000010001001010000000000800680500001600000028000000100000002000

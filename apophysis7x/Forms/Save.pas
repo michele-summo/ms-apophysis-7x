@@ -29,15 +29,15 @@ uses
   StdCtrls, Buttons, ExtCtrls, Translation;
 
 type
-  ESaveType = (stSaveParameters, stSaveAllParameters, stSaveGradient, stExportUPR);
+  ESaveType = (stSaveParameters, stSaveAllParameters, stSaveGradient);
   TSaveForm = class(TForm)
     txtFilename: TEdit;
     txtTitle: TEdit;
     btnSave: TButton;
     btnCancel: TButton;
     btnDefGradient: TSpeedButton;
-    pnlTarget: TPanel;
-    pnlName: TPanel;
+    pnlTarget: TLabel;
+    pnlName: TLabel;
     optUseOldFormat: TRadioButton;
     optUseNewFormat: TRadioButton;
     procedure FormCreate(Sender: TObject);
@@ -57,7 +57,7 @@ var
 
 implementation
 
-uses Main, Global, cmap;
+uses Main, Global, cmap, Icons;
 
 {$R *.lfm}
 
@@ -90,7 +90,6 @@ begin
     stSaveParameters: Result := 'save-type-parameters';
     stSaveAllParameters: Result := 'save-type-allparameters';
     stSaveGradient: Result := 'save-type-gradient';
-    stExportUPR: Result := 'save-type-exportupr';
   end;
 end;
 
@@ -100,7 +99,6 @@ begin
     stSaveParameters: Result := 'flame';
     stSaveAllParameters: Result := 'flame';
     stSaveGradient: Result := 'gradient';
-    stExportUPR: Result := 'upr';
   end;
 end;
 
@@ -113,8 +111,6 @@ begin
       [TextByKey('common-filter-flamefiles'), TextByKey('common-filter-allfiles')]);
     stSaveGradient: Result := Format('%s|*.gradient;*.ugr|%s|*.*',
       [TextByKey('common-filter-gradientfiles'), TextByKey('common-filter-allfiles')]);
-    stExportUPR: Result := Format('%s|*.upr|%s|*.*',
-      [TextByKey('common-filter-uprfiles'), TextByKey('common-filter-allfiles')]);
   end;
 
 end;
@@ -190,7 +186,7 @@ begin
   else self.Height := 120;  }
 
   if (SaveType = stSaveAllParameters) then txtTitle.Text := '';
-  txtTitle.Enabled := (SaveType = stSaveParameters) or (SaveType = stExportUPR) or (SaveType = stSaveGradient);
+  txtTitle.Enabled := (SaveType = stSaveParameters) or (SaveType = stSaveGradient);
   if (not txtTitle.Enabled) then pnlName.Font.Color := clGrayText
   else pnlName.Font.Color := clWindowText;
 
@@ -212,6 +208,7 @@ end;
 
 procedure TSaveForm.FormCreate(Sender: TObject);
 begin
+  SetIcon(btnDefGradient, 'open');
    btnCancel.Caption := TextByKey('common-cancel');
    btnSave.Caption := TextByKey('common-ok');
    btnDefGradient.Hint := TextByKey('common-browse');

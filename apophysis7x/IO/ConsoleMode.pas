@@ -16,7 +16,7 @@ implementation
 
 uses
   LCLIntf, LCLType, WinCompat, Classes, SysUtils, Math, Forms, Registry, Global, XFormMan, ControlPoint, RenderingCommon,
-  RenderingInterface, RenderingImplementation, NoiseReduction, ColorReactions, varGenericPlugin, SplashForm, Main;
+  RenderingInterface, RenderingImplementation, NoiseReduction, ColorReactions, varGenericPlugin, SplashForm, Main, ImageFormats;
 
 type
   TConsoleError = class(Exception);
@@ -27,7 +27,7 @@ type
     FInput, FOutput, FName: string;
     FWidth, FHeight, FIndex, FOversample, FThreads, FQuality: integer;
     FDensity, FFilter: double;
-    FAll, FTransparent, FQuiet, FInfo, FVariations, FPlugins, FHelp, FVersion: boolean;
+    FAll, FTransparent, FLossless, FQuiet, FInfo, FVariations, FPlugins, FHelp, FVersion: boolean;
     FNoise: TNoiseSettings;
     FReactions: TReactions;
     FReactionsGiven: boolean;    // instead of those of the flame
@@ -49,6 +49,9 @@ const
   STDOUT_ID = DWORD(-11);
   STDERR_ID = DWORD(-12);
 
+var
+  OpenedOutput: THandle = 0;     // the console of the caller, when Windows does not give it by itself
+
 function AttachConsole(processId: DWORD): LongBool; stdcall; external 'kernel32.dll' name 'AttachConsole';
 function ApiGetStdHandle(id: DWORD): THandle; stdcall; external 'kernel32.dll' name 'GetStdHandle';
 function ApiWriteFile(h: THandle; const buf; count: DWORD; out written: DWORD; ovl: pointer): LongBool; stdcall;
@@ -62,6 +65,7 @@ var
   u: UTF8String;
 begin
   h := ApiGetStdHandle(id);
+  if (h = 0) or (h = THandle(-1)) then h := OpenedOutput;
   if (h = 0) or (h = THandle(-1)) then exit;
   u := UTF8String(s) + #13#10;
   ApiWriteFile(h, u[1], Length(u), n, nil);
@@ -99,7 +103,10 @@ end;
 procedure PrepareConsole;
 begin
   {$ifdef MSWINDOWS}
-  if ApiGetStdHandle(STDOUT_ID) = 0 then AttachConsole(DWORD(-1));
+  if ApiGetStdHandle(STDOUT_ID) = 0 then begin
+    AttachConsole(DWORD(-1));
+    OpenedOutput := FileOpen('CONOUT$', fmOpenWrite or fmShareDenyNone);
+  end;
   {$endif}
 end;
 
@@ -212,7 +219,8 @@ begin
     else if (key = '-i') or (key = '--index') then FIndex := ToInt(key, Next, 1, MaxInt)
     else if (key = '-n') or (key = '--name') then FName := Next
     else if (key = '-j') or (key = '--threads') then FThreads := ToInt(key, Next, 1, 256)
-    else if key = '--jpeg-quality' then FQuality := ToInt(key, Next, 1, 100)
+    else if (key = '--image-quality') or (key = '--jpeg-quality') then FQuality := ToInt(key, Next, 1, 100)
+    else if key = '--lossless' then FLossless := true
     else if (key = '-a') or (key = '--all') then FAll := true
     else if (key = '-t') or (key = '--transparent') then FTransparent := true
     else if key = '--quiet' then FQuiet := true
@@ -243,11 +251,13 @@ begin
     with NoiseRanges[FNoise.Method, param] do FNoise.Params[param] := ToInt(key, noiseGiven[param], Low, High);
   end;
   if toleranceGiven and (FNoise.Space = nsFlat) then raise TUsageError.Create('--noise-tolerance needs --noise-space 3d');
-  key := LowerCase(ExtractFileExt(FOutput));
-  if (key <> '.png') and (key <> '.jpg') and (key <> '.jpeg') and (key <> '.bmp') then
-    raise TUsageError.Create('the output image must be .png, .jpg or .bmp: ' + FOutput);
-  if FTransparent and (key <> '.png') then
-    raise TUsageError.Create('--transparent needs a .png image');
+  if FormatOfFile(FOutput) = ifUnknown then
+    raise TUsageError.Create('the output image must be .png, .webp, .jpg or .bmp: ' + FOutput);
+  if FTransparent and not FormatHasAlpha(FormatOfFile(FOutput)) then
+    raise TUsageError.Create('--transparent needs a .png or .webp image');
+  if FLossless and (FormatOfFile(FOutput) <> ifWebP) then raise TUsageError.Create('--lossless needs a .webp image');
+  if (FormatOfFile(FOutput) = ifWebP) and not WebPAvailable then
+    raise TConsoleError.Create('WebP images need ' + WebPLibraryName + ', which was not found');
 end;
 
 procedure TConsoleJob.ShowHelp;
@@ -266,14 +276,15 @@ begin
   Say('  ' + ChangeFileExt(ExtractFileName(ParamStr(0)), '') + ' --info FILE.flame | --variations | --plugins');
   Say('');
   Say('Rendering:');
-  Say('  -o, --output IMAGE     image to write: .png, .jpg or .bmp');
+  Say('  -o, --output IMAGE     image to write: .png, .webp, .jpg or .bmp');
   Say('  -w, --width N          width in pixels (default: from the flame)');
   Say('  -H, --height N         height in pixels (default: keeps the proportions)');
   Say('  -q, --quality N        sample density (default: from the flame)');
   Say('  -s, --oversample N     oversampling, 1 to 16 (default: from the flame)');
   Say('  -f, --filter N         filter radius (default: from the flame)');
-  Say('  -t, --transparent      transparent background (.png only)');
-  Say('      --jpeg-quality N   1 to 100 (default: from the settings)');
+  Say('  -t, --transparent      transparent background (.png and .webp only)');
+  Say('      --image-quality N  of .jpg and .webp, 1 to 100 (default: from the settings)');
+  Say('      --lossless         .webp without any loss');
   Say('  -j, --threads N        threads (default: one for each processor)');
   Say('');
   Say('Noise reduction (nothing by default):');
@@ -468,7 +479,12 @@ begin
     if FFilter > 0 then cp.spatial_filter_radius := FFilter;
     if FReactionsGiven then cp.reactions := FReactions;
     cp.Transparency := FTransparent;
-    if FQuality > 0 then JPEGQuality := FQuality;
+    if FQuality > 0 then begin
+      JPEGQuality := FQuality;
+      WebPQuality := FQuality;
+      WebPLossless := false;
+    end;
+    if FLossless then WebPLossless := true;
 
     if not FQuiet then
       Say(Format('"%s" %dx%d, quality %g, %d transforms', [cp.name, w, h, cp.sample_density, cp.NumXForms]));

@@ -12,7 +12,7 @@ lit() { [ "$(magick "$1" -alpha off -colorspace Gray -format '%[fx:mean>0.002?1:
 grain() { magick "$1" -alpha off -colorspace Gray \( +clone -roll +1+0 \) -compose difference -composite -format '%[fx:int(mean*100000)]' info:; }
 suite() {
   cp "$F" "$T/due.flame"; cd "$T"
-  run --version;                                  ok versione     '[ $rc = 0 ] && grep -q "^Apophysis MS 1\.4" out'
+  run --version;                                  ok versione     '[ $rc = 0 ] && grep -q "^Apophysis MS 1\.5" out'
   run --help;                                     ok aiuto        '[ $rc = 0 ] && grep -q -- --output out'
   run --info due.flame;                           ok info         '[ $rc = 0 ] && [ $(wc -l < out) = 2 ] && grep -q Beta out'
   run --plugins;                                  ok plugin       '[ $rc = 0 ] && [ $(wc -l < out) -ge 1 ]'
@@ -21,6 +21,10 @@ suite() {
                                                   ok jpg-nome     '[ $rc = 0 ] && [ "$(size b.jpg)" = 100x100 ] && lit b.jpg && [ ! -s out ]'
   run due.flame -i 2 -o c.bmp -H 60 -q 3 -s 2 -f 0.6 -j 1; ok bmp-indice '[ $rc = 0 ] && [ "$(size c.bmp)" = 80x60 ] && lit c.bmp'
   run due.flame -a -o t.png -w 80 -q 3 -t;        ok tutte-trasparenti '[ $rc = 0 ] && [ "$(magick t-001.png -format "%[fx:mean.a<1]" info:)" = 1 ] && [ -s t-002.png ]'
+  run due.flame -o w.webp -w 200 -q 5;            ok webp         '[ $rc = 0 ] && [ "$(size w.webp)" = 200x150 ] && lit w.webp'
+  run due.flame -o w9.webp -w 200 -q 5 --image-quality 5; ok webp-qualita '[ $rc = 0 ] && [ $(stat -c %s w9.webp) -lt $(stat -c %s w.webp) ]'
+  run due.flame -o wl.webp -w 200 -q 5 --lossless -t; ok webp-senza-perdita '[ $rc = 0 ] && head -c 16 wl.webp | grep -q "VP8L" && [ "$(magick wl.webp -format "%[fx:mean.a<1]" info:)" = 1 ]'
+  run due.flame -o x.png --lossless;              ok senza-perdita-altrui '[ $rc = 2 ]'
   run due.flame -o n0.png -w 160 -q 3;            ok senza-rumore '[ $rc = 0 ]'
   for m in "adaptive --noise-points 30 --noise-spread 6" "nlm --noise-strength 70 --noise-patch 2" "adaptive+nlm --noise-strength 40 --noise-space 3d --noise-tolerance 20" \
            "bilateral --noise-radius 6 --noise-falloff 80 --noise-strength 70" "median --noise-threshold 1 --noise-space 3d"; do
@@ -53,7 +57,7 @@ suite() {
   run due.flame -i 9 -o x.png;                    ok indice       '[ $rc = 1 ]'
   run due.flame -n Gamma -o x.png;                ok nome         '[ $rc = 1 ]'
   run due.flame -o manca/x.png;                   ok cartella     '[ $rc = 1 ]'
-  cd - >/dev/null; rm -f "$T"/*.png "$T"/*.jpg "$T"/*.bmp
+  cd - >/dev/null; rm -f "$T"/*.webp "$T"/*.png "$T"/*.jpg "$T"/*.bmp
 }
 if [ $# -gt 0 ]; then a=("$@"); l=$((${#a[@]}-1)); a[l]=$(realpath "${a[l]}"); CMD=("${a[@]}"); suite
 else CMD=("$D/build/ApophysisMS"); suite; fi

@@ -5,7 +5,7 @@ If you are interested in Fractals, please visit https://www.michelesummo.it
 
 Fork of: https://github.com/xyrus02/apophysis-7x and https://github.com/xyrus02/apophysis-plugins
 
-Version 1.4. Adds pre-linked transforms, more plugins, noise reduction, color reactions, seven languages, a command line and builds for Windows and Linux.
+Version 1.5. Adds pre-linked transforms, more plugins, noise reduction, color reactions, WebP images, a new look, seven languages, a command line and builds for Windows and Linux.
 
 ## Command line
 
@@ -19,6 +19,27 @@ With options, the program renders without opening any window (on Linux, no displ
 On Windows a `.bat` file waits for the end of each render, but the command prompt gives the control back at once: to wait there,
 write `start /wait ApophysisMS` and the options.
 Exit code: 0 done, 1 error, 2 wrong command line.
+
+## Images
+
+A new flame is 960x540 (16:9), to work on it in a part of the screen; the render window proposes Full HD, 1920x1080, for its final
+image. The size of a flame can be changed in *Adjust > Image size*, and that of the final image in the render window.
+
+| Format | Compression | Transparency |
+|---|---|---|
+| PNG | without loss | yes |
+| WebP | the percentage is chosen, or without loss | yes |
+| JPEG | the percentage is chosen | no |
+| BMP | none | in a second file |
+
+From the command line, the extension of the output chooses the format; `--image-quality N` (1-100) is for JPEG and WebP, `--lossless`
+for WebP. The program writes WebP with [libwebp](https://developers.google.com/speed/webp): on Linux that of the system (package
+`libwebp7`), on Windows `libwebp.dll`, which must be next to the program. `linux/webp-win64.sh` builds it from its source.
+
+## Icons
+
+The drawings are the SVG files in `apophysis7x/Resources/icons`. After a change run `linux/icons.sh` (Inkscape is needed), which
+makes `Resources/icons.res` again, with the sizes 16, 20, 24 and 32. `apophysis7x/Core/Icons.pas` says which menu and button has which icon.
 
 ## Languages
 
@@ -34,7 +55,7 @@ missing from a language appears in English. The `.xml` files of Apophysis 7X sti
 
 The points of a flame overlap, and Apophysis averages their colors. Here the overlap can do something else: each transform
 belongs to a group, A to H (*Colors* tab of the editor), and each group reacts with those below it where they meet.
-*View > Color reactions...* (F9) shows the groups, their order and what each one does, with a preview and an explanation.
+*Adjust > Adjust colors* (F5) has the groups and the reactions at hand; *View > Color reactions...* (F9, or the button in the toolbar) shows the groups, their order and what each one does, with a preview and an explanation.
 Only the intersection changes. With all the transforms in one group, as in every existing flame, nothing does.
 
 | Reaction | What happens in the intersection |

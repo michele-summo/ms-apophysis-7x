@@ -59,18 +59,18 @@ type
     Label15: TLabel;
     Label13: TLabel;
     Label16: TLabel;
-    Label4: TPanel;
-    Label5: TPanel;
-    Label3: TPanel;
-    Label1: TPanel;
-    Label2: TPanel;
-    Label7: TPanel;
-    Label8: TPanel;
-    Label9: TPanel;
-    Label14: TPanel;
-    Label12: TPanel;
-    Label11: TPanel;
-    Label10: TPanel;
+    Label4: TLabel;
+    Label5: TLabel;
+    Label3: TLabel;
+    Label1: TLabel;
+    Label2: TLabel;
+    Label7: TLabel;
+    Label8: TLabel;
+    Label9: TLabel;
+    Label14: TLabel;
+    Label12: TLabel;
+    Label11: TLabel;
+    Label10: TLabel;
     procedure Panel1Resize(Sender: TObject);
     procedure FormCreate(Sender: TObject);
     procedure btnBrowseClick(Sender: TObject);
@@ -106,7 +106,7 @@ var
   Ratio: double;
 
 implementation
-uses Global, Main;
+uses Global, Main, Icons, FormLayout;
 
 {$R *.lfm}
 
@@ -137,6 +137,7 @@ end;
 
 procedure TExportDialog.FormShow(Sender: TObject);
 begin
+  KeepInside(self);
   txtFilename.Text := Filename;
   cbWidth.Text := IntToStr(MainCp.Width);
   cbHeight.Text := IntToStr(MainCp.Height);
@@ -310,6 +311,7 @@ end;
 
 procedure TExportDialog.FormCreate(Sender: TObject);
 begin
+  SetIcon(btnBrowse, 'open');
   btnOK.Caption := TextByKey('common-ok');
 	btnCancel.Caption := TextByKey('common-cancel');
 	Label1.Caption := TextByKey('common-width');

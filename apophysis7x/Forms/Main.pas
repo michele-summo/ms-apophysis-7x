@@ -93,13 +93,11 @@ type
     SmallImages: TImageList;
     MainMenu: TMainMenu;
     MainFile: TMenuItem;
-    mnuSaveUPR: TMenuItem;
     N1: TMenuItem;
     mnuRandomBatch: TMenuItem;
     FileExitSep: TMenuItem;
     mnuExit: TMenuItem;
     MainEdit: TMenuItem;
-    mnuCopyUPR: TMenuItem;
     mnuEditor: TMenuItem;
     mnuRandom: TMenuItem;
     mnuNormalWeights: TMenuItem;
@@ -162,7 +160,6 @@ type
     ApplicationEvents: TApplicationProperties;
     mnuPaste: TMenuItem;
     mnuCopy: TMenuItem;
-    N20: TMenuItem;
     mnuExportFLame: TMenuItem;
     mnuPostSheep: TMenuItem;
     N21: TMenuItem;
@@ -232,6 +229,7 @@ type
     mnuResumeRender: TMenuItem;
     mnuManual: TMenuItem;
     ToolButton19: TToolButton;
+    tbReactions: TToolButton;
     mnuCurves: TMenuItem;
     mnuReactions: TMenuItem;
     N17: TMenuItem;
@@ -240,7 +238,6 @@ type
     procedure tbzoomoutwindowClick(Sender: TObject);
     procedure mnuimageClick(Sender: TObject);
     procedure mnuExitClick(Sender: TObject);
-    procedure mnuSaveUPRClick(Sender: TObject);
     procedure ListViewChange(Sender: TObject; Item: TListItem;
       Change: TItemChange);
     procedure FormCreate(Sender: TObject);
@@ -258,7 +255,6 @@ type
     procedure mnuRefreshClick(Sender: TObject);
     procedure mnuNormalWeightsClick(Sender: TObject);
     procedure FormDestroy(Sender: TObject);
-    procedure mnuCopyUPRClick(Sender: TObject);
     procedure mnuItemDeleteClick(Sender: TObject);
     procedure ListViewEdited(Sender: TObject; Item: TListItem;
       var S: string);
@@ -430,7 +426,6 @@ type
     procedure LoadUndoFlame(index: integer; filename: string);
     procedure SmoothPalette;
     procedure RandomizeCP(var cp1: TControlPoint; alg: integer = 0);
-    function UPRString(cp1: TControlPoint; Entry: string): string;
     function SaveGradient(Gradient, Title, FileName: string): boolean;
     function GradientFromPalette(const pal: TColorMap; const title: string): string;
     procedure StopThread;
@@ -449,7 +444,7 @@ function XMLEntryExists(title, filename: string): boolean;
 //procedure ComputeWeights(var cp1: TControlPoint; Triangles: TTriangles; t: integer);
 function DeleteEntry(Entry, FileName: string): boolean;
 function CleanIdentifier(ident: string): string;
-function CleanUPRTitle(ident: string): string;
+function CleanGradientTitle(ident: string): string;
 function GradientString(c: TColorMap): string;
 //function PackVariations: int64;
 //procedure UnpackVariations(v: int64);
@@ -467,7 +462,6 @@ var
   MainForm: TMainForm;
   pname, ptime: String;
   nxform: integer;
-  TbBreakWidth: integer;
 
   EnumPlugins: Boolean;
   MainCp: TControlPoint;
@@ -485,7 +479,7 @@ implementation
 uses
   Editor, Options, Settings, Template,
   Fullscreen, FormRender, Mutate, Adjust, Browser, Save, About, cmapdata,
-  FormExport, RndFlame, Tracer, Types, SplashForm, varGenericPlugin, ConsoleArgs, ColorReactions, ReactionForm;
+  FormExport, RndFlame, Tracer, Types, SplashForm, varGenericPlugin, ConsoleArgs, ColorReactions, ReactionForm, Icons, ImageFormats;
 
 {$R *.lfm}
 
@@ -675,7 +669,6 @@ begin
 	mnuSaveAllAs.Caption := TextByKey('main-menu-file-saveallparams');
 	mnuSmoothGradient.Caption := TextByKey('main-menu-file-smoothpalette');
 	mnuOpenGradient.Caption := TextByKey('main-menu-file-gradientbrowser');
-	mnuSaveUPR.Caption := TextByKey('main-menu-file-exportupr');
 	mnuExportFlame.Caption := TextByKey('main-menu-file-exportflame');
 	mnuImportGimp.Caption := TextByKey('main-menu-file-importgimp');
 	mnuPostSheep.Caption := TextByKey('main-menu-file-submitsheep');
@@ -683,7 +676,6 @@ begin
 	mnuExit.Caption := TextByKey('main-menu-file-exit');
 	MainEdit.Caption := TextByKey('main-menu-edit-title');
 	mnuSaveUndo.Caption := TextByKey('main-menu-edit-saveundo');
-	mnuCopyUPR.Caption := TextByKey('main-menu-edit-copyasupr');
 	View1.Caption := TextByKey('main-menu-view-title');
 	mnuFullScreen.Caption := TextByKey('main-menu-view-fullscreen');
 	mnuPopFullscreen.Caption := TextByKey('main-menu-view-fullscreen');
@@ -701,6 +693,7 @@ begin
 	mnuMessages.Caption := TextByKey('main-menu-view-messages');
 	toolButton13.Hint := TextByKey('main-menu-view-messages');
   ToolButton19.Hint := TextByKey('main-menu-view-curves');
+  tbReactions.Hint := TextByKey('main-menu-view-reactions');
   mnuCurves.Caption := TextByKey('main-menu-view-curves');
   mnuReactions.Caption := TextByKey('main-menu-view-reactions');
 	F1.Caption := TextByKey('main-menu-flame-title');
@@ -1030,7 +1023,7 @@ begin
   strings := TStringList.Create;
   try
     strings.add('gradient:');
-    strings.add(' title="' + CleanUPRTitle(title) + '" smooth=no');
+    strings.add(' title="' + CleanGradientTitle(title) + '" smooth=no');
     for i := 0 to 255 do
     begin
       j := round(i * (399 / 255));
@@ -1201,7 +1194,7 @@ begin
 end;
 
 
-function CleanUPRTitle(ident: string): string;
+function CleanGradientTitle(ident: string): string;
 { Strips braces but leave spaces }
 var
   i: integer;
@@ -1239,31 +1232,6 @@ begin
     Strings.SaveToFile(FileName);
   finally
     Strings.Free;
-  end;
-end;
-
-function SaveUPR(Entry, FileName: string): boolean;
-{ Saves UF parameter to end of file }
-var
-  UPRFile: TextFile;
-begin
-  Result := True;
-  try
-    AssignFile(UPRFile, FileName);
-    if FileExists(FileName) then
-    begin
-      if EntryExists(Entry, FileName) then DeleteEntry(Entry, FileName);
-      Append(UPRFile);
-    end
-    else
-      ReWrite(UPRFile);
-    WriteLn(UPRFile, MainForm.UPRString(MainCp, Entry));
-    CloseFile(UPRFile);
-  except on E: EInOutError do
-    begin
-      Application.MessageBox(PChar(Format(TextByKey('common-genericsavefailure'), [FileName])), 'Apophysis', 16);
-      Result := False;
-    end;
   end;
 end;
 
@@ -2677,11 +2645,6 @@ begin
     ListView1.Items[ListView1.Selected.Index].EditCaption;
 end;
 
-procedure TMainForm.mnuCopyUPRClick(Sender: TObject);
-begin
-  Clipboard.SetTextBuf(PChar(UPRString(MainCp, Maincp.name)));
-end;
-
 procedure TMainForm.mnuItemDeleteClick(Sender: TObject);
 var
   c: boolean;
@@ -2780,107 +2743,6 @@ begin
   strings.Free;
 end;
 
-function TMainForm.UPRString(cp1: TControlPoint; Entry: string): string;
-{ Returns a string containing an Ultra Fractal parameter set for copying
-  or saving to file }
-var
-  IterDensity, m, i, j: integer;
-  scale, a, b, c, d, e, f, p, v: double;
-  GradStrings, Strings: TStringList;
-  rept, cby, smap, sol: string;
-  uprcenter: array[0..1] of double; // camera center
-  Backcolor: longint;
-  xf_str: string;
-begin
-  cp1.Prepare;
-  uprcenter[0] := cp1.Center[0];
-  uprcenter[1] := cp1.Center[1];
-  cp1.Width := UPRWidth;
-  cp1.Height := UPRHeight;
-  scale := power(2, cp1.zoom) * CalcUPRMagn(cp1);
-  cp1.center[0] := uprCenter[0];
-  cp1.center[1] := uprCenter[1];
-  smap := 'no';
-  sol := 'no';
-  rept := '';
-  cby := 'Hit Frequency';
-  Strings := TStringList.Create;
-  GradStrings := TStringList.Create;
-  try
-    Strings.Add(CleanEntry(Entry) + ' {');
-    Strings.Add('fractal:');
-    Strings.Add('  title="' + CleanUPRTitle(Entry) +
-      '" width=' + IntToStr(UPRWidth) + ' height=' + IntToStr(UPRHeight) + ' layers=1');
-    Strings.Add('layer:');
-    Strings.Add('  method=linear caption="Background" opacity=100 mergemode=normal');
-    Strings.Add('mapping:');
-    Strings.Add('  center=' + floatToStr(cp1.center[0]) + '/' + floatToStr(-cp1.center[1]) +
-      ' magn=' + FloatToStr(scale));
-    Strings.Add('formula:');
-    Strings.Add('  maxiter=1 filename="' + UPRFormulaFile + '" entry="' + UPRFormulaIdent + '"');
-    Strings.Add('inside:');
-    Strings.Add('  transfer=none');
-    Strings.Add('outside:');
-    Strings.Add('  transfer=linear repeat=no ' + 'filename="' + UPRColoringFile + '" entry="'
-      + UPRColoringIdent + '"');
-    if (UPRAdjustDensity) and (scale > 1) then
-      IterDensity := Trunc(UPRSampleDensity * scale * scale)
-    else
-      IterDensity := UPRSampleDensity;
-    Strings.Add('  p_iter_density=' + IntToStr(IterDensity) + ' p_spat_filt_rad=' +
-      Format('%.3g', [UPRFilterRadius]) + ' p_oversample=' + IntToStr(UPROversample));
-    backcolor := 255 shl 24 + cp1.background[0] shl 16 + cp1.background[1] shl 8 + cp1.background[2];
-    Strings.Add('  p_bk_color=' + IntToStr(Backcolor) + ' p_contrast=1' +
-      ' p_brightness=' + FloatToStr(cp1.Brightness) + ' p_gamma=' + FloatToStr(cp1.Gamma));
-    Strings.Add('  p_white_level=200 p_xforms=' + inttostr(Transforms));
-    for m := 0 to Transforms do
-    begin
-      a := cp1.xform[m].c[0][0];
-      c := cp1.xform[m].c[0][1];
-      b := cp1.xform[m].c[1][0];
-      d := cp1.xform[m].c[1][1];
-      e := cp1.xform[m].c[2][0];
-      f := cp1.xform[m].c[2][1];
-      p := cp1.xform[m].Density;
-      if m < Transforms then xf_str := 'p_xf' + inttostr(m)
-      else begin
-        if cp1.HasFinalXForm = false then break;
-        xf_str := 'p_finalxf';
-      end;
-      Strings.Add('  ' + xf_str + '_p=' + Format('%.6g ', [p]));
-      Strings.Add('  ' + xf_str + '_c=' + floatTostr(cp1.xform[m].color));
-      Strings.Add('  ' + xf_str + '_sym=' + floatTostr(cp1.xform[m].symmetry));
-      Strings.Add('  ' + xf_str + '_cfa=' + Format('%.6g ', [a]) +
-        xf_str + '_cfb=' + Format('%.6g ', [b]) +
-        xf_str + '_cfc=' + Format('%.6g ', [c]) +
-        xf_str + '_cfd=' + Format('%.6g ', [d]));
-      Strings.Add('  ' + xf_str + '_cfe=' + Format('%.6g ', [e]) +
-        ' ' + xf_str + '_cff=' + Format('%.6g ', [f]));
-      for i := 0 to NRVAR-1 do
-        if cp1.xform[m].GetVariation(i) <> 0 then begin
-          Strings.Add('  ' + xf_str + '_var_' + VarNames(i) + '=' +
-            floatToStr(cp1.xform[m].GetVariation(i)));
-        for j:= 0 to GetNrVariableNames - 1 do begin
-{$ifndef VAR_STR}
-          cp1.xform[m].GetVariable(GetVariableNameAt(j), v);
-          Strings.Add('  ' + xf_str + '_par_' + GetVariableNameAt(j) + '=' + floatToStr(v));
-{$else}
-          Strings.Add('  ' + xf_str + '_par_' +
-                      GetVariableNameAt(j) + '=' + cp1.xform[m].GetVariableStr(GetVariableNameAt(j)));
-{$endif}
-        end;
-      end;
-    end;
-    Strings.Add('gradient:');
-    Strings.Add(GradientString(cp1.cmap));
-    Strings.Add('}');
-    UPRString := Strings.Text;
-  finally
-    GradStrings.Free;
-    Strings.Free;
-  end;
-end;
-
 procedure TMainForm.mnuRandomClick(Sender: TObject);
 begin
   StopThread;
@@ -2917,19 +2779,6 @@ end;
 procedure TMainForm.mnuExitClick(Sender: TObject);
 begin
   Close;
-end;
-
-procedure TMainForm.mnuSaveUPRClick(Sender: TObject);
-{ Write a UPR to a file }
-begin
-  SaveForm.SaveType := stExportUPR;
-  SaveForm.Filename := UPRPath;
-  SaveForm.Title := maincp.name;
-  if SaveForm.ShowModal = mrOK then
-  begin
-    UPRPath := SaveForm.FileName;
-    SaveUPR(SaveForm.Title, SaveForm.Filename);
-  end;
 end;
 
 procedure TMainForm.mnuSaveAsClick(Sender: TObject);
@@ -3029,6 +2878,8 @@ var
   dte: string;
   cmdl : TCommandLine;
 begin
+  FillIcons(Buttons, MainIcons);
+  FillIcons(SmallImages, ['flame']);
   //KnownPlugins := TList.Create;
 
   FNrThreads := 1;
@@ -3038,7 +2889,6 @@ begin
   SubstTarget := TStringList.Create;
 
   CreateSubstMap;
-  TbBreakWidth := 716;
 
   ListXmlScanner := TEasyXmlScanner.Create(nil);
   XmlScanner := TXmlScanner.Create(nil);
@@ -3136,7 +2986,6 @@ begin
   ToolBar.Perform(CM_CONTROLCHANGE, WPARAM(btnViewList), 0);
   ToolBar.Perform(CM_CONTROLCHANGE, WPARAM(btnViewIcons), 0);
   ToolBar.Perform(CM_CONTROLCHANGE, WPARAM(ToolButton9), 0);
-  TbBreakWidth := TbBreakWidth - (2 * 26 + 1 * 8);
   end;
 
 end;
@@ -3238,8 +3087,8 @@ begin
 
   if (openFile = '') or (not FileExists(openFile)) then
   begin
-    MainCp.Width := Image.Width;
-    MainCp.Height := Image.Height;
+    MainCp.Width := DEFAULT_WIDTH;
+    MainCp.Height := DEFAULT_HEIGHT;
     RandomBatch;
     if APP_BUILD = '' then MainForm.Caption := AppVersionString + ' - ' + TextByKey('main-common-randombatch')
     else MainForm.Caption := AppVersionString + ' ' + APP_BUILD + ' - ' + TextByKey('main-common-randombatch');
@@ -3818,7 +3667,7 @@ end;
 procedure TMainForm.mnuGradClick(Sender: TObject);
 begin
   AdjustForm.UpdateDisplay;
-  AdjustForm.PageControl.TabIndex:=2;
+  AdjustForm.PageControl.ActivePage := AdjustForm.TabSheet3;
   AdjustForm.Show;
 end;
 
@@ -3984,7 +3833,7 @@ begin
         ident := CleanEntry(FileName);
         strings.add(ident + ' {');
         strings.add('gradient:');
-        strings.add(' title="' + CleanUPRTitle(FileName) + '" smooth=no');
+        strings.add(' title="' + CleanGradientTitle(FileName) + '" smooth=no');
         for i := 0 to 255 do
         begin
           pal[i][0] := clist[i] and 255;
@@ -4143,11 +3992,7 @@ begin
     RenderForm.ResetControls;
     RenderForm.PageCtrl.TabIndex := 0;
 
-    case renderFileFormat of
-      1: Ext := '.bmp';
-      2: Ext := '.png';
-      3: Ext := '.jpg';
-    end;
+    Ext := FormatExt(renderFileFormat);
 
     //RenderForm.caption := 'Render ' + #39 + maincp.name + #39 + ' to Disk';
     RenderForm.Filename := RenderPath + maincp.name + Ext;
@@ -4183,11 +4028,7 @@ begin
     RenderForm.ResetControls;
     RenderForm.PageCtrl.TabIndex := 0;
 
-    case renderFileFormat of
-      1: Ext := '.bmp';
-      2: Ext := '.png';
-      3: Ext := '.jpg';
-    end;
+    Ext := FormatExt(renderFileFormat);
 
     //RenderForm.caption := 'Render all flames to disk';
     RenderForm.bRenderAll := true;
@@ -4214,7 +4055,7 @@ end;
 procedure TMainForm.mnuAdjustClick(Sender: TObject);
 begin
   AdjustForm.UpdateDisplay;
-  AdjustForm.PageControl.TabIndex := 0;
+  AdjustForm.PageControl.ActivePage := AdjustForm.TabSheet1;
   AdjustForm.Show;
 end;
 
@@ -4323,8 +4164,8 @@ begin
       flist.loadFromFile(OpenDialog.filename);
       maincp.clear;
       maincp.ParseStringList(flist);
-      maincp.Width := Image.Width;
-      maincp.Height := Image.Height;
+      maincp.Width := DEFAULT_WIDTH;
+      maincp.Height := DEFAULT_HEIGHT;
       maincp.zoom := 0;
       maincp.CalcBoundBox;
       center[0] := maincp.center[0];
@@ -4349,7 +4190,7 @@ procedure TMainForm.mnuImageSizeClick(Sender: TObject);
 begin
 //  SizeTool.Show;
   AdjustForm.UpdateDisplay;
-  AdjustForm.PageControl.TabIndex:=3;
+  AdjustForm.PageControl.ActivePage := AdjustForm.TabSheet4;
   AdjustForm.Show;
 end;
 
@@ -6015,7 +5856,7 @@ end;
 procedure TMainForm.ToolButton19Click(Sender: TObject);
 begin
   AdjustForm.UpdateDisplay;
-  AdjustForm.PageControl.TabIndex:=4;
+  AdjustForm.PageControl.ActivePage := AdjustForm.TabSheet6;
   AdjustForm.Show;
 end;
 
@@ -6034,10 +5875,14 @@ begin
 end;
 
 procedure TMainForm.FormResize(Sender: TObject);
+var
+  i, needed: integer;
 begin
-  if (MainForm.Width <= TbBreakWidth) then
-    Toolbar.Height := 26 * 2 + 8
-  else Toolbar.Height := 26;
+  needed := 8;
+  for i := 0 to ToolBar.ButtonCount - 1 do
+    if ToolBar.Buttons[i].Visible then inc(needed, ToolBar.Buttons[i].Width);
+  if ClientWidth < needed then Toolbar.Height := 2 * ToolBar.ButtonHeight + 4
+  else Toolbar.Height := ToolBar.ButtonHeight + 2;
 end;
 
 function Split(const fText: String; const fSep: Char; fTrim: Boolean=false; fQuotes: Boolean=false):TStringList;

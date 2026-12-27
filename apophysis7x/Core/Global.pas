@@ -62,8 +62,14 @@ function GetEnvVarValue(const VarName: string): string;
 
 
 const
+  // size of a new flame: 16:9, half of Full HD, so that it fits in a part of the screen
+  DEFAULT_WIDTH = 960;
+  DEFAULT_HEIGHT = 540;
+  // size proposed for the final image
+  FULL_WIDTH = 1920;
+  FULL_HEIGHT = 1080;
   APP_NAME: string = 'Apophysis MS';
-  APP_VERSION: string = '1.4';
+  APP_VERSION: string = '1.5';
   APP_REGKEY: string = 'Apophysis 7x'; // settings key: unchanged, so that existing settings are kept
   APP_BUILD: string = '64 bit';
   MAX_TRANSFORMS: integer = 100;
@@ -109,20 +115,7 @@ var
   AvailableLanguages : TStringList;
   PluginPath : string;
 
-  { UPR Options }
-
-  UPRSampleDensity: integer;
-  UPRFilterRadius: double;
-  UPROversample: integer;
-  UPRAdjustDensity: boolean;
-  UPRColoringIdent: string;
-  UPRColoringFile: string;
-  UPRFormulaIdent: string;
-  UPRFormulaFile: string;
-  UPRWidth: Integer;
-  UPRHeight: Integer;
   ImageFolder: string;
-  UPRPath: string; // Name and folder of last UPR file
   cmap_index: integer; // Index to current gradient
   Variation: TVariation; // Current variation
   NumTries, TryLength: integer; // Settings for smooth palette
@@ -154,6 +147,8 @@ var
   renderBitsPerSample: integer;
   renderPath: string;
   JPEGQuality: integer;
+  WebPQuality: integer;
+  WebPLossless: boolean;
   renderFileFormat: integer;
   InternalBitsPerSample: integer;
 

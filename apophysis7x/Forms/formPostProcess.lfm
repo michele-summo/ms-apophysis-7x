@@ -10,7 +10,7 @@ object frmPostProcess: TfrmPostProcess
   Font.Charset = DEFAULT_CHARSET
   Font.Color = clWindowText
   Font.Height = -11
-  Font.Name = 'Tahoma'
+  Font.Name = 'Segoe UI'
   Font.Style = []
   OnClose = FormClose
   OnCreate = FormCreate
@@ -25,75 +25,75 @@ object frmPostProcess: TfrmPostProcess
     Align = alTop
     BevelOuter = bvNone
     TabOrder = 0
-    object pnlFilter: TPanel
+    object pnlFilter: TLabel
       Left = 8
       Top = 32
       Width = 121
       Height = 21
       Cursor = crHandPoint
-      BevelOuter = bvLowered
       Caption = 'Filter Radius'
-      TabOrder = 11
       OnDblClick = DragPanelDblClick
       OnMouseDown = DragPanelMouseDown
       OnMouseMove = DragPanelMouseMove
       OnMouseUp = DragPanelMouseUp
+      AutoSize = False
+      Layout = tlCenter
     end
-    object pnlVibrancy: TPanel
+    object pnlVibrancy: TLabel
       Left = 360
       Top = 32
       Width = 105
       Height = 21
       Cursor = crHandPoint
-      BevelOuter = bvLowered
       Caption = 'Vibrancy'
-      TabOrder = 10
       OnDblClick = DragPanelDblClick
       OnMouseDown = DragPanelMouseDown
       OnMouseMove = DragPanelMouseMove
       OnMouseUp = DragPanelMouseUp
+      AutoSize = False
+      Layout = tlCenter
     end
-    object pnlBrightness: TPanel
+    object pnlBrightness: TLabel
       Left = 192
       Top = 32
       Width = 105
       Height = 21
       Cursor = crHandPoint
-      BevelOuter = bvLowered
       Caption = 'Brightness'
-      TabOrder = 8
       OnDblClick = DragPanelDblClick
       OnMouseDown = DragPanelMouseDown
       OnMouseMove = DragPanelMouseMove
       OnMouseUp = DragPanelMouseUp
+      AutoSize = False
+      Layout = tlCenter
     end
-    object pnlContrast: TPanel
+    object pnlContrast: TLabel
       Left = 360
       Top = 8
       Width = 105
       Height = 21
       Cursor = crHandPoint
-      BevelOuter = bvLowered
       Caption = 'Contrast'
-      TabOrder = 9
       OnDblClick = DragPanelDblClick
       OnMouseDown = DragPanelMouseDown
       OnMouseMove = DragPanelMouseMove
       OnMouseUp = DragPanelMouseUp
+      AutoSize = False
+      Layout = tlCenter
     end
-    object pnlGamma: TPanel
+    object pnlGamma: TLabel
       Left = 192
       Top = 8
       Width = 105
       Height = 21
       Cursor = crHandPoint
-      BevelOuter = bvLowered
       Caption = 'Gamma'
-      TabOrder = 7
       OnDblClick = DragPanelDblClick
       OnMouseDown = DragPanelMouseDown
       OnMouseMove = DragPanelMouseMove
       OnMouseUp = DragPanelMouseUp
+      AutoSize = False
+      Layout = tlCenter
     end
     object ProgressBar1: TProgressBar
       Left = 8
@@ -138,19 +138,19 @@ object frmPostProcess: TfrmPostProcess
       Height = 21
       TabOrder = 4
     end
-    object pnlBackground: TPanel
+    object pnlBackground: TLabel
       Left = 8
       Top = 8
       Width = 121
       Height = 21
       Cursor = crArrow
-      BevelOuter = bvLowered
       Caption = 'Background'
-      TabOrder = 12
       OnDblClick = DragPanelDblClick
       OnMouseDown = DragPanelMouseDown
       OnMouseMove = DragPanelMouseMove
       OnMouseUp = DragPanelMouseUp
+      AutoSize = False
+      Layout = tlCenter
     end
     object pnlBackColor: TPanel
       Left = 128
@@ -158,9 +158,7 @@ object frmPostProcess: TfrmPostProcess
       Width = 57
       Height = 21
       Cursor = crHandPoint
-      BevelInner = bvRaised
-      BevelOuter = bvLowered
-      BorderStyle = bsSingle
+      BevelOuter = bvNone
       TabOrder = 0
       OnClick = pnlBackColorClick
       object shBack: TShape
@@ -206,7 +204,7 @@ object frmPostProcess: TfrmPostProcess
     Align = alCustom
     Anchors = [akLeft, akTop, akRight, akBottom]
     BorderStyle = bsNone
-    Color = clAppWorkSpace
+    Color = 3025447
     ParentColor = False
     TabOrder = 1
     object Image: TImage

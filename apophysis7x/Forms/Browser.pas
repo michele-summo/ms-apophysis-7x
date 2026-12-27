@@ -94,7 +94,7 @@ function CreatePalette(strng: string): TColorMap;
 
 implementation
 
-uses Main, Options, Editor, {Gradient,} Registry, Adjust, Mutate, ScanBuf;
+uses Main, Options, Editor, {Gradient,} Registry, Adjust, Mutate, ScanBuf, Icons;
 
 {$R *.lfm}
 
@@ -381,6 +381,9 @@ end;
 
 procedure TGradientBrowser.FormCreate(Sender: TObject);
 begin
+  SetIcon(btnDefGradient, 'open');
+  FillIcons(SmallImages, ['gradient-file']);
+  FillIcons(LargeImages, ['gradient-file']);
   self.Caption := TextByKey('gradientbrowser-title');
 	btnDefGradient.Hint := TextByKey('common-browse');
 	DeleteItem.Caption := TextByKey('common-delete');

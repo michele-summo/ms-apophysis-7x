@@ -11,8 +11,8 @@ type
     cbChannel: TComboBox;
     tbWeightLeft: TScrollBar;
     tbWeightRight: TScrollBar;
-    Panel2: TPanel;
-    Panel1: TPanel;
+    Panel2: TLabel;
+    Panel1: TLabel;
     Label1: TLabel;
     procedure FormShow(Sender: TObject);
     procedure cbChannelChange(Sender: TObject);

@@ -66,9 +66,9 @@ type
     Image1: TImage;
     Panel5: TPanel;
     Image5: TImage;
-    pnlSpeed: TPanel;
+    pnlSpeed: TLabel;
     txtTime: TEdit;
-    pnlTrend: TPanel;
+    pnlTrend: TLabel;
     procedure Panel10Resize(Sender: TObject);
     procedure FormShow(Sender: TObject);
     procedure FormCreate(Sender: TObject);
@@ -118,7 +118,7 @@ var
 implementation
 
 uses
-  Main, Global, Registry, Editor, Adjust, XFormMan;
+  Main, Global, Registry, Editor, Adjust, XFormMan, FormLayout;
 
 {$R *.lfm}
 
@@ -352,6 +352,7 @@ procedure TMutateForm.FormShow(Sender: TObject);
 var
   Registry: TRegistry;
 begin
+  KeepInside(self);
   { Read position from registry }
   Registry := TRegistry.Create;
   try

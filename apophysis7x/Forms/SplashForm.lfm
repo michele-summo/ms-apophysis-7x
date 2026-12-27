@@ -10,7 +10,7 @@ object SplashWindow: TSplashWindow
   Font.Charset = DEFAULT_CHARSET
   Font.Color = clWindowText
   Font.Height = -11
-  Font.Name = 'Tahoma'
+  Font.Name = 'Segoe UI'
   Font.Style = []
   Position = poScreenCenter
   OnCreate = FormCreate
@@ -17904,7 +17904,7 @@ object SplashWindow: TSplashWindow
     Font.Charset = DEFAULT_CHARSET
     Font.Color = 15389635
     Font.Height = -11
-    Font.Name = 'Tahoma'
+    Font.Name = 'Segoe UI'
     Font.Style = []
     ParentFont = False
     ParentColor = False
@@ -17918,7 +17918,7 @@ object SplashWindow: TSplashWindow
     Font.Charset = DEFAULT_CHARSET
     Font.Color = 16369055
     Font.Height = -11
-    Font.Name = 'Tahoma'
+    Font.Name = 'Segoe UI'
     Font.Style = []
     ParentFont = False
     Transparent = True

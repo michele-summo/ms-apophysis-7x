@@ -8,7 +8,7 @@ object frmImageColoring: TfrmImageColoring
   Font.Charset = DEFAULT_CHARSET
   Font.Color = clWindowText
   Font.Height = -11
-  Font.Name = 'Tahoma'
+  Font.Name = 'Segoe UI'
   Font.Style = []
   PixelsPerInch = 96
   object Label1: TLabel
@@ -63,7 +63,7 @@ object frmImageColoring: TfrmImageColoring
     Top = 56
     Width = 258
     Height = 40
-    BevelOuter = bvLowered
+    BevelOuter = bvNone
     TabOrder = 1
     object imgPal1: TImage
       Left = 1
@@ -79,7 +79,7 @@ object frmImageColoring: TfrmImageColoring
     Top = 188
     Width = 258
     Height = 40
-    BevelOuter = bvLowered
+    BevelOuter = bvNone
     TabOrder = 2
     object imgpal2: TImage
       Left = 1
@@ -95,7 +95,7 @@ object frmImageColoring: TfrmImageColoring
     Top = 60
     Width = 258
     Height = 258
-    BevelOuter = bvLowered
+    BevelOuter = bvNone
     TabOrder = 3
   end
   object cmbPalette1: TComboBox
@@ -109,7 +109,7 @@ object frmImageColoring: TfrmImageColoring
     Font.Charset = ANSI_CHARSET
     Font.Color = clWhite
     Font.Height = -11
-    Font.Name = 'Tahoma'
+    Font.Name = 'Segoe UI'
     Font.Style = []
     ItemHeight = 13
     ParentFont = False
@@ -215,7 +215,7 @@ object frmImageColoring: TfrmImageColoring
     Font.Charset = ANSI_CHARSET
     Font.Color = clWhite
     Font.Height = -11
-    Font.Name = 'Tahoma'
+    Font.Name = 'Segoe UI'
     Font.Style = []
     ItemHeight = 13
     ParentFont = False

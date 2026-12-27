@@ -67,6 +67,8 @@ type
     procedure CreateFilter;
     procedure NormalizeFilter;
 
+    function ColorLine(y: integer): pointer;
+    function AlphaLine(y: integer): pointer;
   public
     constructor Create;
     destructor Destroy; override;
@@ -100,7 +102,7 @@ type
 implementation
 
 uses
-  Math, SysUtils, Global, Types, FastMath;
+  Math, SysUtils, Global, Types, FastMath, ImageFormats;
 
 { TImageMaker }
 
@@ -740,6 +742,16 @@ zero_alpha:
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
+function TImageMaker.ColorLine(y: integer): pointer;
+begin
+  Result := FPixels.Row[y];
+end;
+
+function TImageMaker.AlphaLine(y: integer): pointer;
+begin
+  Result := FAlphaPixels.Row[y];
+end;
+
 procedure TImageMaker.SaveImage(FileName: String);
 var
   i,row: integer;
@@ -796,6 +808,11 @@ begin
 //    finally
 //      Free;
 //    end;
+  end else if FormatOfFile(FileName) = ifWebP then begin
+    if fcp.Transparency then
+      SaveWebP(FileName, FBitmap.Width, FBitmap.Height, ColorLine, AlphaLine, WebPQuality, WebPLossless)
+    else
+      SaveWebP(FileName, FBitmap.Width, FBitmap.Height, ColorLine, nil, WebPQuality, WebPLossless);
   end else begin // bitmap
 BMPHack:
     FBitmap.SaveToFile(FileName);

@@ -35,7 +35,7 @@ procedure ReadLanguageSetting;
 
 implementation
 
-uses LCLIntf, LCLType, WinCompat, Classes, SysUtils, StrUtils, Forms, Registry, Global, Dialogs, XFormMan, NoiseReduction;
+uses LCLIntf, LCLType, WinCompat, Classes, SysUtils, StrUtils, Forms, Registry, Global, Dialogs, XFormMan, NoiseReduction, Math;
 
 (*
 procedure UnpackVariations(v: int64);
@@ -337,15 +337,6 @@ begin
         ParamFolder := DefaultPath + PathDelim;
       end;
 
-      if Registry.ValueExists('UPRPath') then
-      begin
-        UPRPath := Registry.ReadString('UPRPath');
-      end
-      else
-      begin
-        UPRPath := DefaultPath + PathDelim;
-      end;
-
       if Registry.ValueExists('ImageFolder') then
       begin
         ImageFolder := Registry.ReadString('ImageFolder');
@@ -353,23 +344,6 @@ begin
       else
       begin
         ImageFolder := DefaultPath + PathDelim;
-      end;
-
-      if Registry.ValueExists('UPRWidth') then
-      begin
-        UPRWidth := Registry.ReadInteger('UPRWidth');
-      end
-      else
-      begin
-        UPRWidth := 640;
-      end;
-      if Registry.ValueExists('UPRHeight') then
-      begin
-        UPRHeight := Registry.ReadInteger('UPRHeight');
-      end
-      else
-      begin
-        UPRHeight := 480;
       end;
 
       if Registry.ValueExists('BrowserPath') then
@@ -575,20 +549,20 @@ begin
       if Registry.ValueExists('ExportWidth') then
       begin
         ExportWidth := Registry.ReadInteger('ExportWidth');
-        if ExportWidth <= 0 then ExportWidth := 640;
+        if ExportWidth <= 0 then ExportWidth := FULL_WIDTH;
       end
       else
       begin
-        ExportWidth := 640;
+        ExportWidth := FULL_WIDTH;
       end;
       if Registry.ValueExists('ExportHeight') then
       begin
         ExportHeight := Registry.ReadInteger('ExportHeight');
-        if ExportHeight <= 0 then ExportHeight := 480;
+        if ExportHeight <= 0 then ExportHeight := FULL_HEIGHT;
       end
       else
       begin
-        ExportHeight := 480;
+        ExportHeight := FULL_HEIGHT;
       end;
       if Registry.ValueExists('ExportDensity') then
       begin
@@ -866,11 +840,8 @@ begin
       randGradient := 0;
       PreserveQuality := false;
       KeepBackground := False;
-      UPRPath := DefaultPath + PathDelim;
       ImageFolder := DefaultPath + PathDelim;
       ParamFolder := DefaultPath + PathDelim;
-      UPRWidth := 640;
-      UPRHeight := 480;
       RandomPrefix := 'Apo7X-';
       RandomIndex := 0;
       RandomDate := '';
@@ -890,8 +861,8 @@ begin
       randGradientFile := '';
       BatchSize := 100;
       ExportFileFormat := 1;
-      ExportWidth := 640;
-      ExportHeight := 480;
+      ExportWidth := FULL_WIDTH;
+      ExportHeight := FULL_HEIGHT;
       ExportDensity := 100;
       ExportOversample := 2;
       ExportFilter := 0.6;
@@ -1072,7 +1043,7 @@ begin
       end
       else
       begin
-        renderWidth := 1024;
+        renderWidth := FULL_WIDTH;
       end;
       if Registry.ValueExists('Height') then
       begin
@@ -1080,8 +1051,12 @@ begin
       end
       else
       begin
-        renderHeight := 768;
+        renderHeight := FULL_HEIGHT;
       end;
+      WebPQuality := 90;
+      WebPLossless := false;
+      if Registry.ValueExists('WebPQuality') then WebPQuality := EnsureRange(Registry.ReadInteger('WebPQuality'), 1, 100);
+      if Registry.ValueExists('WebPLossless') then WebPLossless := Registry.ReadBool('WebPLossless');
       if Registry.ValueExists('JPEGQuality') then
       begin
         JPEGQuality := Registry.ReadInteger('JPEGQuality');
@@ -1096,7 +1071,7 @@ begin
       end
       else
       begin
-        renderFileFormat := 3;
+        renderFileFormat := 2;
       end;
       if Registry.ValueExists('BitsPerSample') then
       begin
@@ -1128,13 +1103,15 @@ begin
     begin
       renderFileFormat := 2;
       JPEGQuality := 100;
+      WebPQuality := 90;
+      WebPLossless := false;
       renderPath := DefaultPath + PathDelim;
       renderDensity := 200;
       renderOversample := 2;
       renderFilterRadius := 0.4;
       renderNoise := DefaultNoise;
-      renderWidth := 1024;
-      renderHeight := 768;
+      renderWidth := FULL_WIDTH;
+      renderHeight := FULL_HEIGHT;
       renderBitsPerSample := 0;
       StoreEXIF := false;
       ExifAuthor := '';
@@ -1142,88 +1119,7 @@ begin
     end;
     Registry.CloseKey;
 
-    {UPR}
-    if Registry.OpenKey('Software\' + APP_REGKEY + '\UPR', False) then
-    begin
-      if Registry.ValueExists('FlameColoringFile') then
-      begin
-        UPRColoringFile := Registry.ReadString('FlameColoringFile');
-      end
-      else
-      begin
-        UPRColoringFile := 'apophysis.ucl';
-      end;
-      if Registry.ValueExists('FlameColoringIdent') then
-      begin
-        UPRColoringIdent := Registry.ReadString('FlameColoringIdent');
-      end
-      else
-      begin
-        UPRColoringIdent := 'enr-flame-a';
-      end;
-      if Registry.ValueExists('FlameFormulaFile') then
-      begin
-        UPRFormulaFile := Registry.ReadString('FlameFormulaFile');
-      end
-      else
-      begin
-        UPRFormulaFile := 'mt.ufm';
-      end;
-      if Registry.ValueExists('FlameFormulaIdent') then
-      begin
-        UPRFormulaIdent := Registry.ReadString('FlameFormulaIdent');
-      end
-      else
-      begin
-        UPRFormulaIdent := 'mt-pixel';
-      end;
-      if Registry.ValueExists('FlameIterDensity') then
-      begin
-        UPRSampleDensity := Registry.ReadInteger('FlameIterDensity');
-      end
-      else
-      begin
-        UPRSampleDensity := 35;
-      end;
-      if Registry.ValueExists('FlameFilterRadius') then
-      begin
-        UPRFilterRadius := Registry.ReadFloat('FlameFilterRadius');
-      end
-      else
-      begin
-        UPRFilterRadius := 0.7;
-      end;
-      if Registry.ValueExists('FlameOversample') then
-      begin
-        UPROversample := Registry.ReadInteger('FlameOversample');
-      end
-      else
-      begin
-        UPROversample := 3;
-      end;
-      if Registry.ValueExists('FlameAdjustDensity') then
-      begin
-        UPRAdjustDensity := Registry.ReadBool('FlameAdjustDensity');
-      end
-      else
-      begin
-        UPRAdjustDensity := true;
-      end;
-    end
-    else
-    begin
-      UPRColoringFile := 'apophysis.ucl';
-      UPRColoringIdent := 'enr-flame-a';
-      UPRFormulaFile := 'mt.ufm';
-      UPRFormulaIdent := 'mt-pixel';
-      UPRSampleDensity := 35;
-      UPRFilterRadius := 0.7;
-      UPROversample := 3;
-      UPRAdjustDensity := True; ;
-    end;
-    Registry.CloseKey;
-    
-    if Registry.OpenKey('Software\' + APP_REGKEY + '\Display', False) then
+if Registry.OpenKey('Software\' + APP_REGKEY + '\Display', False) then
     begin
       if Registry.ValueExists('SampleDensity') then
       begin
@@ -1421,11 +1317,8 @@ begin
       Registry.WriteInteger('MutationMaxTransforms', mutantMaxTransforms);
       Registry.WriteInteger('RandomGradient', randGradient);
       Registry.WriteString('ParameterFolder3D', ParamFolder);
-      Registry.WriteString('UPRPath', UPRPath);
       Registry.WriteString('ImageFolder', ImageFolder);
       Registry.WriteString('SavePath3D', SavePath);
-      Registry.WriteInteger('UPRWidth', UPRWidth);
-      Registry.WriteInteger('UPRHeight', UPRHeight);
       Registry.WriteString('BrowserPath', BrowserPath);
       Registry.WriteInteger('EditPreviewQaulity', EditPrevQual);
       Registry.WriteInteger('MutatePreviewQaulity', MutatePrevQual);
@@ -1534,20 +1427,6 @@ begin
     end;
     Registry.CloseKey;
 
-    { UPR }
-    if Registry.OpenKey('\Software\' + APP_REGKEY + '\UPR', True) then
-    begin
-      Registry.WriteString('FlameColoringFile', UPRColoringFile);
-      Registry.WriteString('FlameColoringIdent', UPRColoringIdent);
-      Registry.WriteString('FlameFormulaFile', UPRFormulaFile);
-      Registry.WriteString('FlameFormulaIdent', UPRFormulaIdent);
-      Registry.WriteInteger('FlameIterDensity', UPRSampleDensity);
-      Registry.WriteFloat('FlameFilterRadius', UPRFilterRadius);
-      Registry.WriteInteger('FlameOversample', UPROversample);
-      Registry.WriteBool('FlameAdjustDensity', UPRAdjustDensity);
-    end;
-    Registry.CloseKey;
-
     if Registry.OpenKey('\Software\' + APP_REGKEY + '\Render', True) then
     begin
       Registry.WriteString('Path', renderPath);
@@ -1566,6 +1445,8 @@ begin
       Registry.WriteInteger('Width', renderWidth);
       Registry.WriteInteger('Height', renderHeight);
       Registry.WriteInteger('JPEGQuality', JPEGQuality);
+      Registry.WriteInteger('WebPQuality', WebPQuality);
+      Registry.WriteBool('WebPLossless', WebPLossless);
       Registry.WriteInteger('FileFormat', renderFileFormat);
       Registry.WriteInteger('BitsPerSample', renderBitsPerSample);
       Registry.WriteBool('StoreEXIF', StoreEXIF);

@@ -9,7 +9,7 @@ object SavePresetForm: TSavePresetForm
   Font.Charset = DEFAULT_CHARSET
   Font.Color = clWindowText
   Font.Height = -11
-  Font.Name = 'MS Sans Serif'
+  Font.Name = 'Segoe UI'
   Font.Style = []
   OnCreate = FormCreate
   PixelsPerInch = 96
@@ -35,17 +35,17 @@ object SavePresetForm: TSavePresetForm
     ModalResult = 2
     TabOrder = 2
   end
-  object pnlName: TPanel
+  object pnlName: TLabel
     Left = 8
     Top = 8
     Width = 101
     Height = 21
     Cursor = crArrow
-    BevelOuter = bvLowered
     Caption = 'Name'
     ParentShowHint = False
     ShowHint = True
-    TabOrder = 3
+    AutoSize = False
+    Layout = tlCenter
   end
   object txtPresetName: TEdit
     Left = 104

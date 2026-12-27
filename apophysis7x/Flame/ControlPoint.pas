@@ -246,7 +246,6 @@ type
   end;
 
 function add_symmetry_to_control_point(var cp: TControlPoint; sym: integer): integer;
-function CalcUPRMagn(const cp: TControlPoint): double;
 procedure FillVarDisturb;
 function CalcBinaryFlameSize(cp: TControlPoint): integer;
 
@@ -1463,116 +1462,6 @@ begin
       center[0] := 0;
       center[1] := 0;
       pixels_per_unit := 10;
-    end;
-  end;
-end;
-
-function CalcUPRMagn(const cp: TControlPoint): double;
-var
-  Points: TPointsXYArray;
-  i, j: integer;
-  deltax, minx, maxx: double;
-  cntminx, cntmaxx: integer;
-  deltay, miny, maxy: double;
-  cntminy, cntmaxy: integer;
-  LimitOutSidePoints: integer;
-  xLength, yLength: double;
-begin
-  try
-    SetLength(Points, SUB_BATCH_SIZE);
-    cp.iterateXY(SUB_BATCH_SIZE, Points);
-
-    LimitOutSidePoints := Round(0.05 * SUB_BATCH_SIZE);
-
-    minx := 1E99;
-    maxx := -1E99;
-    miny := 1E99;
-    maxy := -1E99;
-    for i := 0 to SUB_BATCH_SIZE - 1 do begin
-      minx := min(minx, Points[i].x);
-      maxx := max(maxx, Points[i].x);
-      miny := min(miny, Points[i].y);
-      maxy := max(maxy, Points[i].y);
-    end;
-
-    deltax := (maxx - minx) * 0.25;
-    maxx := (maxx + minx) / 2;
-    minx := maxx;
-
-    deltay := (maxy - miny) * 0.25;
-    maxy := (maxy + miny) / 2;
-    miny := maxy;
-
-    for j := 0 to 10 do begin
-      cntminx := 0;
-      cntmaxx := 0;
-      cntminy := 0;
-      cntmaxy := 0;
-      for i := 0 to SUB_BATCH_SIZE - 1 do begin
-        if (Points[i].x < minx) then Inc(cntminx);
-        if (Points[i].x > maxx) then Inc(cntmaxx);
-        if (Points[i].y < miny) then Inc(cntminy);
-        if (Points[i].y > maxy) then Inc(cntmaxy);
-      end;
-
-      if (cntMinx < LimitOutSidePoints) then begin
-        minx := minx + deltax;
-      end else begin
-        minx := minx - deltax;
-      end;
-
-      if (cntMaxx < LimitOutSidePoints) then begin
-        maxx := maxx - deltax;
-      end else begin
-        maxx := maxx + deltax;
-      end;
-
-      deltax := deltax / 2;
-
-      if (cntMiny < LimitOutSidePoints) then begin
-        miny := miny + deltay;
-      end else begin
-        miny := miny - deltay;
-      end;
-
-      if (cntMaxy < LimitOutSidePoints) then begin
-        maxy := maxy - deltay;
-      end else begin
-        maxy := maxy + deltay;
-      end;
-
-      deltay := deltay / 2;
-    end;
-
-    if ((maxx - minx) > 1000) or
-       ((maxy - miny) > 1000) then
-      raise EMathError.Create('Flame area too large');
-
-    cp.center[0] := (minx + maxx) / 2;
-    cp.center[1] := (miny + maxy) / 2;
-    if ((maxx - minx) > 0.001) and ((maxy - miny) > 0.001) then
-      cp.pixels_per_unit := 0.7 * Min(cp.width / (maxx - minx), cp.height / (maxy - miny))
-    else
-      cp.pixels_per_unit := 10;
-
- // Calculate magn for UPRs
-    xLength := maxx - minx;
-    yLength := maxy - miny;
-    if xLength >= yLength then
-    begin
-      result := 1 / xLength * 2;
-    end
-    else
-    begin
-      result := 1 / yLength * 2;
-    end;
-
-  except on E: EMathError do
-    begin// default
-      cp.center[0] := 0;
-      cp.center[1] := 0;
-      cp.pixels_per_unit := 10;
-      raise Exception.Create('CalcUPRMagn: ' + e.Message);
     end;
   end;
 end;

@@ -10,7 +10,7 @@ object OptionsForm: TOptionsForm
   Font.Charset = ANSI_CHARSET
   Font.Color = clWindowText
   Font.Height = -11
-  Font.Name = 'Tahoma'
+  Font.Name = 'Segoe UI'
   Font.Style = []
   HelpFile = 'Apophysis 2.0.chm'
   Icon.Data = {
@@ -66,7 +66,7 @@ object OptionsForm: TOptionsForm
     Font.Charset = ANSI_CHARSET
     Font.Color = clWindowText
     Font.Height = -11
-    Font.Name = 'Tahoma'
+    Font.Name = 'Segoe UI'
     Font.Style = [fsBold]
     ParentFont = False
     Visible = False
@@ -85,39 +85,12 @@ object OptionsForm: TOptionsForm
       Width = 24
       Height = 24
       Hint = 'Browse...'
-      Flat = True
       Font.Charset = ANSI_CHARSET
       Font.Color = clWindowText
       Font.Height = -11
-      Font.Name = 'Arial'
+      Font.Name = 'Segoe UI'
       Font.Style = [fsBold]
-      Glyph.Data = {
-        36030000424D3603000000000000360000002800000010000000100000000100
-        18000000000000030000120B0000120B00000000000000000000FF00FFFF00FF
-        FF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00
-        FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF
-        00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FF75848F66808F
-        607987576E7B4E626F4456613948522E3A43252E351B222914191E0E12160E13
-        18FF00FFFF00FFFF00FF77879289A1AB6AB2D4008FCD008FCD008FCD048CC708
-        88BE0F82B4157CA91B779F1F7296224B5C87A2ABFF00FFFF00FF7A8A957EBED3
-        8AA4AE7EDCFF5FCFFF55CBFF4CC4FA41BCF537B3F02EAAEB24A0E5138CD42367
-        805E696DFF00FFFF00FF7D8E9879D2EC8BA4AD89C2CE71D8FF65D3FF5CCEFF51
-        C9FE49C1FA3FB9F534B0EE29A8E91085CD224B5B98B2BAFF00FF80919C81D7EF
-        7DC5E08CA6B080DDFE68D3FF67D4FF62D1FF58CDFF4EC7FC46BEF73BB6F231AC
-        EC2569817A95A1FF00FF83959F89DCF18CE2FF8DA8B18CBAC774D8FF67D4FF67
-        D4FF67D4FF5FD0FF54CDFF4BC5FC41BBF72EA2DB51677498B2BA869AA392E1F2
-        98E8FD80C4DE8EA7B081DEFD84E0FF84E0FF84E0FF84E0FF81DFFF7BDDFF74D8
-        FF6BD6FF56A9D18F9BA4889CA59AE6F39FEBFB98E8FE8BACB98BACB98AAAB788
-        A6B386A3AF839FAA819AA67F95A17C919D7A8E99798B957788938BA0A8A0EAF6
-        A6EEF99FEBFB98E8FE7ADAFF67D4FF67D4FF67D4FF67D4FF67D4FF67D4FF7788
-        93FF00FFFF00FFFF00FF8EA2ABA7EEF6ABF0F7A6EEF99FEBFB98E8FD71D4FB89
-        9EA78699A382949F7E909A7A8C97778893FF00FFFF00FFFF00FF8FA4ACA0D2DA
-        ABF0F7ABF0F7A6EEF99FEBFB8DA1AAB5CBD0FF00FFFF00FFFF00FFFF00FFFF00
-        FFFF00FFFF00FFFF00FFBDCED48FA4AC8FA4AC8FA4AC8FA4AC8FA4ACB5CBD0FF
-        00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FF
-        FF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00
-        FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF
-        00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FF}
+      Flat = True
       ParentFont = False
       ParentShowHint = False
       ShowHint = True
@@ -129,39 +102,12 @@ object OptionsForm: TOptionsForm
       Width = 24
       Height = 24
       Hint = 'Play'
-      Flat = True
       Font.Charset = ANSI_CHARSET
       Font.Color = clWindowText
       Font.Height = -11
-      Font.Name = 'Arial'
+      Font.Name = 'Segoe UI'
       Font.Style = [fsBold]
-      Glyph.Data = {
-        36030000424D3603000000000000360000002800000010000000100000000100
-        18000000000000030000120B0000120B00000000000000000000FF00FFFF00FF
-        FF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00
-        FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF
-        00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FF
-        FF00FFFF00FFFF00FFDEEAE0FF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00
-        FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FF096314DEEAE0FF
-        00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FF
-        FF00FFFF00FFFF00FF11681B04600FDEEAE0FF00FFFF00FFFF00FFFF00FFFF00
-        FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FF1A6F2420732C04
-        600FDEEAE0FF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FF
-        FF00FFFF00FFFF00FF23752E2F833D20732C04600FDEEAE0FF00FFFF00FFFF00
-        FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FF2E7C3750A25A2F
-        833D20732C04600FDEEAE0FF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FF
-        FF00FFFF00FFFF00FF3883415DB06850A25A2F833D20732C0B6618DEEAE0FF00
-        FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FF438A4C6BBF766B
-        BF7650A25A2F7639D6EDD9FF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FF
-        FF00FFFF00FFFF00FF4B90536BBF76A3DAB02F7639D6EDD9FF00FFFF00FFFF00
-        FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FF52945AA3DAB02F
-        7639D6EDD9FF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FF
-        FF00FFFF00FFFF00FF5898602F7639D6EDD9FF00FFFF00FFFF00FFFF00FFFF00
-        FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FF589860D6EDD9FF
-        00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FF
-        FF00FFFF00FFFF00FFD6EDD9FF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00
-        FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF
-        00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FF}
+      Flat = True
       ParentFont = False
       ParentShowHint = False
       ShowHint = True
@@ -213,55 +159,28 @@ object OptionsForm: TOptionsForm
         Height = 24
         Hint = 'Browse...'
         Anchors = [akTop, akRight]
-        Flat = True
         Font.Charset = ANSI_CHARSET
         Font.Color = clWindowText
         Font.Height = -11
-        Font.Name = 'Arial'
+        Font.Name = 'Segoe UI'
         Font.Style = [fsBold]
-        Glyph.Data = {
-          36030000424D3603000000000000360000002800000010000000100000000100
-          18000000000000030000120B0000120B00000000000000000000FF00FFFF00FF
-          FF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00
-          FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF
-          00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FF75848F66808F
-          607987576E7B4E626F4456613948522E3A43252E351B222914191E0E12160E13
-          18FF00FFFF00FFFF00FF77879289A1AB6AB2D4008FCD008FCD008FCD048CC708
-          88BE0F82B4157CA91B779F1F7296224B5C87A2ABFF00FFFF00FF7A8A957EBED3
-          8AA4AE7EDCFF5FCFFF55CBFF4CC4FA41BCF537B3F02EAAEB24A0E5138CD42367
-          805E696DFF00FFFF00FF7D8E9879D2EC8BA4AD89C2CE71D8FF65D3FF5CCEFF51
-          C9FE49C1FA3FB9F534B0EE29A8E91085CD224B5B98B2BAFF00FF80919C81D7EF
-          7DC5E08CA6B080DDFE68D3FF67D4FF62D1FF58CDFF4EC7FC46BEF73BB6F231AC
-          EC2569817A95A1FF00FF83959F89DCF18CE2FF8DA8B18CBAC774D8FF67D4FF67
-          D4FF67D4FF5FD0FF54CDFF4BC5FC41BBF72EA2DB51677498B2BA869AA392E1F2
-          98E8FD80C4DE8EA7B081DEFD84E0FF84E0FF84E0FF84E0FF81DFFF7BDDFF74D8
-          FF6BD6FF56A9D18F9BA4889CA59AE6F39FEBFB98E8FE8BACB98BACB98AAAB788
-          A6B386A3AF839FAA819AA67F95A17C919D7A8E99798B957788938BA0A8A0EAF6
-          A6EEF99FEBFB98E8FE7ADAFF67D4FF67D4FF67D4FF67D4FF67D4FF67D4FF7788
-          93FF00FFFF00FFFF00FF8EA2ABA7EEF6ABF0F7A6EEF99FEBFB98E8FD71D4FB89
-          9EA78699A382949F7E909A7A8C97778893FF00FFFF00FFFF00FF8FA4ACA0D2DA
-          ABF0F7ABF0F7A6EEF99FEBFB8DA1AAB5CBD0FF00FFFF00FFFF00FFFF00FFFF00
-          FFFF00FFFF00FFFF00FFBDCED48FA4AC8FA4AC8FA4AC8FA4AC8FA4ACB5CBD0FF
-          00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FF
-          FF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00
-          FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF
-          00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FF}
+        Flat = True
         ParentFont = False
         ParentShowHint = False
         ShowHint = True
         OnClick = SpeedButton1Click
       end
-      object pnlJPEGQuality: TPanel
+      object pnlJPEGQuality: TLabel
         Left = 8
         Top = 36
         Width = 105
         Height = 21
         Cursor = crArrow
-        BevelOuter = bvLowered
         Caption = 'JPEG Quality'
         ParentShowHint = False
         ShowHint = True
-        TabOrder = 10
+        AutoSize = False
+        Layout = tlCenter
       end
       object chkConfirmDel: TCheckBox
         Left = 236
@@ -329,17 +248,17 @@ object OptionsForm: TOptionsForm
         Caption = 'Show extended render statistics'
         TabOrder = 7
       end
-      object pnlMultithreading: TPanel
+      object pnlMultithreading: TLabel
         Left = 8
         Top = 92
         Width = 105
         Height = 21
         Cursor = crArrow
-        BevelOuter = bvLowered
         Caption = 'Multithreading'
         ParentShowHint = False
         ShowHint = True
-        TabOrder = 8
+        AutoSize = False
+        Layout = tlCenter
       end
       object cbNrTheads: TComboBox
         Left = 112
@@ -364,17 +283,17 @@ object OptionsForm: TOptionsForm
           '11'
           '12')
       end
-      object pnlPNGTransparency: TPanel
+      object pnlPNGTransparency: TLabel
         Left = 8
         Top = 64
         Width = 105
         Height = 21
         Cursor = crArrow
-        BevelOuter = bvLowered
         Caption = 'PNG Transparency'
         ParentShowHint = False
         ShowHint = True
-        TabOrder = 12
+        AutoSize = False
+        Layout = tlCenter
       end
       object grpGuidelines: TGroupBox
         Left = 8
@@ -399,9 +318,7 @@ object OptionsForm: TOptionsForm
           Width = 97
           Height = 21
           Cursor = crHandPoint
-          BevelInner = bvRaised
-          BevelOuter = bvLowered
-          BorderStyle = bsSingle
+          BevelOuter = bvNone
           Color = clBlack
           TabOrder = 1
           OnClick = pnlCenterLineClick
@@ -420,9 +337,7 @@ object OptionsForm: TOptionsForm
           Width = 97
           Height = 21
           Cursor = crHandPoint
-          BevelInner = bvRaised
-          BevelOuter = bvLowered
-          BorderStyle = bsSingle
+          BevelOuter = bvNone
           Color = clBlack
           TabOrder = 2
           OnClick = pnlThirdsLineClick
@@ -441,9 +356,7 @@ object OptionsForm: TOptionsForm
           Width = 97
           Height = 21
           Cursor = crHandPoint
-          BevelInner = bvRaised
-          BevelOuter = bvLowered
-          BorderStyle = bsSingle
+          BevelOuter = bvNone
           Color = clBlack
           TabOrder = 3
           OnClick = pnlGRLineClick
@@ -456,41 +369,41 @@ object OptionsForm: TOptionsForm
             OnMouseUp = shGRLineMouseUp
           end
         end
-        object pnlCenter: TPanel
+        object pnlCenter: TLabel
           Left = 8
           Top = 33
           Width = 105
           Height = 21
           Cursor = crArrow
-          BevelOuter = bvLowered
           Caption = 'Center'
           ParentShowHint = False
           ShowHint = True
-          TabOrder = 4
+          AutoSize = False
+          Layout = tlCenter
         end
-        object pnlThirds: TPanel
+        object pnlThirds: TLabel
           Left = 8
           Top = 57
           Width = 105
           Height = 21
           Cursor = crArrow
-          BevelOuter = bvLowered
           Caption = 'Thirds'
           ParentShowHint = False
           ShowHint = True
-          TabOrder = 5
+          AutoSize = False
+          Layout = tlCenter
         end
-        object pnlGoldenRatio: TPanel
+        object pnlGoldenRatio: TLabel
           Left = 8
           Top = 81
           Width = 105
           Height = 21
           Cursor = crArrow
-          BevelOuter = bvLowered
           Caption = 'Golden ratio'
           ParentShowHint = False
           ShowHint = True
-          TabOrder = 6
+          AutoSize = False
+          Layout = tlCenter
         end
       end
       object rgRotationMode: TRadioGroup
@@ -517,17 +430,17 @@ object OptionsForm: TOptionsForm
           'Preserve speed')
         TabOrder = 16
       end
-      object Panel46: TPanel
+      object Panel46: TLabel
         Left = 8
         Top = 8
         Width = 105
         Height = 21
         Cursor = crArrow
-        BevelOuter = bvLowered
         Caption = 'Language file'
         ParentShowHint = False
         ShowHint = True
-        TabOrder = 17
+        AutoSize = False
+        Layout = tlCenter
       end
       object txtLanguageFile: TComboBox
         Left = 112
@@ -664,53 +577,53 @@ object OptionsForm: TOptionsForm
         Height = 129
         Caption = 'Editor colors'
         TabOrder = 3
-        object pnlBackground: TPanel
+        object pnlBackground: TLabel
           Left = 8
           Top = 9
           Width = 105
           Height = 21
           Cursor = crArrow
-          BevelOuter = bvLowered
           Caption = 'Background'
           ParentShowHint = False
           ShowHint = True
-          TabOrder = 5
+          AutoSize = False
+          Layout = tlCenter
         end
-        object pnlReferenceC: TPanel
+        object pnlReferenceC: TLabel
           Left = 8
           Top = 33
           Width = 105
           Height = 21
           Cursor = crArrow
-          BevelOuter = bvLowered
           Caption = 'Reference'
           ParentShowHint = False
           ShowHint = True
-          TabOrder = 6
+          AutoSize = False
+          Layout = tlCenter
         end
-        object pnlHelpers: TPanel
+        object pnlHelpers: TLabel
           Left = 8
           Top = 57
           Width = 105
           Height = 21
           Cursor = crArrow
-          BevelOuter = bvLowered
           Caption = 'Helpers'
           ParentShowHint = False
           ShowHint = True
-          TabOrder = 7
+          AutoSize = False
+          Layout = tlCenter
         end
-        object pnlGrid: TPanel
+        object pnlGrid: TLabel
           Left = 8
           Top = 81
           Width = 105
           Height = 21
           Cursor = crArrow
-          BevelOuter = bvLowered
           Caption = 'Grid'
           ParentShowHint = False
           ShowHint = True
-          TabOrder = 8
+          AutoSize = False
+          Layout = tlCenter
         end
         object pnlBackColor: TPanel
           Left = 112
@@ -718,8 +631,7 @@ object OptionsForm: TOptionsForm
           Width = 97
           Height = 21
           Cursor = crHandPoint
-          BevelOuter = bvLowered
-          BorderStyle = bsSingle
+          BevelOuter = bvNone
           Color = clBlack
           TabOrder = 0
           OnClick = pnlBackColorClick
@@ -739,8 +651,7 @@ object OptionsForm: TOptionsForm
           Width = 97
           Height = 21
           Cursor = crHandPoint
-          BevelOuter = bvLowered
-          BorderStyle = bsSingle
+          BevelOuter = bvNone
           Color = clGray
           TabOrder = 1
           OnClick = pnlReferenceClick
@@ -760,8 +671,7 @@ object OptionsForm: TOptionsForm
           Width = 97
           Height = 21
           Cursor = crHandPoint
-          BevelOuter = bvLowered
-          BorderStyle = bsSingle
+          BevelOuter = bvNone
           Color = clGray
           TabOrder = 2
           OnClick = pnlHelpersColorClick
@@ -781,8 +691,7 @@ object OptionsForm: TOptionsForm
           Width = 49
           Height = 21
           Cursor = crHandPoint
-          BevelOuter = bvLowered
-          BorderStyle = bsSingle
+          BevelOuter = bvNone
           Color = clBlack
           TabOrder = 3
           OnClick = pnlGridColor1Click
@@ -802,8 +711,7 @@ object OptionsForm: TOptionsForm
           Width = 45
           Height = 21
           Cursor = crHandPoint
-          BevelOuter = bvLowered
-          BorderStyle = bsSingle
+          BevelOuter = bvNone
           Color = clBlack
           TabOrder = 4
           OnClick = pnlGridColor2Click
@@ -839,17 +747,17 @@ object OptionsForm: TOptionsForm
         TabOrder = 5
         OnClick = chkEnableEditorPreviewClick
       end
-      object Panel48: TPanel
+      object Panel48: TLabel
         Left = 16
         Top = 232
         Width = 105
         Height = 21
         Cursor = crArrow
-        BevelOuter = bvLowered
         Caption = 'Transparency'
         ParentShowHint = False
         ShowHint = True
-        TabOrder = 6
+        AutoSize = False
+        Layout = tlCenter
       end
       object tbEPTransparency: TTrackBar
         Left = 128
@@ -874,41 +782,41 @@ object OptionsForm: TOptionsForm
         Anchors = [akTop, akRight]
         Caption = 'Preview density'
         TabOrder = 1
-        object Panel8: TPanel
+        object Panel8: TLabel
           Left = 8
           Top = 9
           Width = 105
           Height = 21
           Cursor = crArrow
-          BevelOuter = bvLowered
           Caption = 'Low quality'
           ParentShowHint = False
           ShowHint = True
-          TabOrder = 3
+          AutoSize = False
+          Layout = tlCenter
         end
-        object Panel9: TPanel
+        object Panel9: TLabel
           Left = 8
           Top = 33
           Width = 105
           Height = 21
           Cursor = crArrow
-          BevelOuter = bvLowered
           Caption = 'Medium quality'
           ParentShowHint = False
           ShowHint = True
-          TabOrder = 4
+          AutoSize = False
+          Layout = tlCenter
         end
-        object Panel10: TPanel
+        object Panel10: TLabel
           Left = 8
           Top = 57
           Width = 105
           Height = 21
           Cursor = crArrow
-          BevelOuter = bvLowered
           Caption = 'High quality'
           ParentShowHint = False
           ShowHint = True
-          TabOrder = 5
+          AutoSize = False
+          Layout = tlCenter
         end
         object txtHighQuality: TEdit
           Left = 112
@@ -942,89 +850,89 @@ object OptionsForm: TOptionsForm
         Height = 205
         Caption = 'Rendering'
         TabOrder = 0
-        object Panel1: TPanel
+        object Panel1: TLabel
           Left = 8
           Top = 9
           Width = 105
           Height = 21
           Cursor = crArrow
-          BevelOuter = bvLowered
           Caption = 'Density'
           ParentShowHint = False
           ShowHint = True
-          TabOrder = 7
+          AutoSize = False
+          Layout = tlCenter
         end
-        object Panel2: TPanel
+        object Panel2: TLabel
           Left = 8
           Top = 33
           Width = 105
           Height = 21
           Cursor = crArrow
-          BevelOuter = bvLowered
           Caption = 'Gamma'
           ParentShowHint = False
           ShowHint = True
-          TabOrder = 8
+          AutoSize = False
+          Layout = tlCenter
         end
-        object Panel3: TPanel
+        object Panel3: TLabel
           Left = 8
           Top = 57
           Width = 105
           Height = 21
           Cursor = crArrow
-          BevelOuter = bvLowered
           Caption = 'Brightness'
           ParentShowHint = False
           ShowHint = True
-          TabOrder = 9
+          AutoSize = False
+          Layout = tlCenter
         end
-        object Panel4: TPanel
+        object Panel4: TLabel
           Left = 8
           Top = 81
           Width = 105
           Height = 21
           Cursor = crArrow
-          BevelOuter = bvLowered
           Caption = 'Vibrancy'
           ParentShowHint = False
           ShowHint = True
-          TabOrder = 10
+          AutoSize = False
+          Layout = tlCenter
         end
-        object Panel5: TPanel
+        object Panel5: TLabel
           Left = 8
           Top = 105
           Width = 105
           Height = 21
           Cursor = crArrow
-          BevelOuter = bvLowered
           Caption = 'Gamma threshold'
           ParentShowHint = False
           ShowHint = True
-          TabOrder = 11
+          AutoSize = False
+          Layout = tlCenter
         end
-        object Panel6: TPanel
+        object Panel6: TLabel
           Left = 8
           Top = 129
           Width = 105
           Height = 21
           Cursor = crArrow
-          BevelOuter = bvLowered
           Caption = 'Oversample'
           ParentShowHint = False
           ShowHint = True
-          TabOrder = 12
+          AutoSize = False
+          Layout = tlCenter
         end
-        object Panel7: TPanel
+        object Panel7: TLabel
           Left = 8
           Top = 153
           Width = 105
           Height = 21
           Cursor = crArrow
-          BevelOuter = bvLowered
           Caption = 'Filter radius'
           ParentShowHint = False
           ShowHint = True
-          TabOrder = 13
+          AutoSize = False
+          Layout = tlCenter
         end
         object txtGammaThreshold: TEdit
           Left = 112
@@ -1114,17 +1022,17 @@ object OptionsForm: TOptionsForm
           Caption = 'Extend preview buffer'
           TabOrder = 0
         end
-        object pnlExtension: TPanel
+        object pnlExtension: TLabel
           Left = 244
           Top = 1
           Width = 105
           Height = 21
           Cursor = crArrow
-          BevelOuter = bvLowered
           Caption = 'Buffer extension'
           ParentShowHint = False
           ShowHint = True
-          TabOrder = 3
+          AutoSize = False
+          Layout = tlCenter
         end
         object cbExtendPercent: TComboBox
           Left = 348
@@ -1182,29 +1090,29 @@ object OptionsForm: TOptionsForm
           Position = 6
           TabOrder = 3
         end
-        object Panel15: TPanel
+        object Panel15: TLabel
           Left = 8
           Top = 5
           Width = 105
           Height = 21
           Cursor = crArrow
-          BevelOuter = bvLowered
           Caption = 'Minimum'
           ParentShowHint = False
           ShowHint = True
-          TabOrder = 4
+          AutoSize = False
+          Layout = tlCenter
         end
-        object Panel16: TPanel
+        object Panel16: TLabel
           Left = 8
           Top = 29
           Width = 105
           Height = 21
           Cursor = crArrow
-          BevelOuter = bvLowered
           Caption = 'Maximum'
           ParentShowHint = False
           ShowHint = True
-          TabOrder = 5
+          AutoSize = False
+          Layout = tlCenter
         end
         object txtMaxXforms: TEdit
           Left = 112
@@ -1256,29 +1164,29 @@ object OptionsForm: TOptionsForm
           Caption = 'Keep background color'
           TabOrder = 3
         end
-        object Panel11: TPanel
+        object Panel11: TLabel
           Left = 8
           Top = 5
           Width = 105
           Height = 21
           Cursor = crArrow
-          BevelOuter = bvLowered
           Caption = 'Batch size'
           ParentShowHint = False
           ShowHint = True
-          TabOrder = 4
+          AutoSize = False
+          Layout = tlCenter
         end
-        object Panel12: TPanel
+        object Panel12: TLabel
           Left = 8
           Top = 29
           Width = 105
           Height = 21
           Cursor = crArrow
-          BevelOuter = bvLowered
           Caption = 'Title prefix'
           ParentShowHint = False
           ShowHint = True
-          TabOrder = 5
+          AutoSize = False
+          Layout = tlCenter
         end
         object txtBatchSize: TEdit
           Left = 112
@@ -1329,29 +1237,29 @@ object OptionsForm: TOptionsForm
           Position = 6
           TabOrder = 3
         end
-        object Panel13: TPanel
+        object Panel13: TLabel
           Left = 8
           Top = 5
           Width = 105
           Height = 21
           Cursor = crArrow
-          BevelOuter = bvLowered
           Caption = 'Minimum'
           ParentShowHint = False
           ShowHint = True
-          TabOrder = 4
+          AutoSize = False
+          Layout = tlCenter
         end
-        object Panel14: TPanel
+        object Panel14: TLabel
           Left = 8
           Top = 29
           Width = 105
           Height = 21
           Cursor = crArrow
-          BevelOuter = bvLowered
           Caption = 'Maximum'
           ParentShowHint = False
           ShowHint = True
-          TabOrder = 5
+          AutoSize = False
+          Layout = tlCenter
         end
         object txtMaxMutate: TEdit
           Left = 112
@@ -1404,41 +1312,41 @@ object OptionsForm: TOptionsForm
           TabOrder = 4
           Thousands = False
         end
-        object Panel17: TPanel
+        object Panel17: TLabel
           Left = 8
           Top = 5
           Width = 105
           Height = 21
           Cursor = crArrow
-          BevelOuter = bvLowered
           Caption = 'Type'
           ParentShowHint = False
           ShowHint = True
-          TabOrder = 5
+          AutoSize = False
+          Layout = tlCenter
         end
-        object Panel18: TPanel
+        object Panel18: TLabel
           Left = 8
           Top = 29
           Width = 105
           Height = 21
           Cursor = crArrow
-          BevelOuter = bvLowered
           Caption = 'Order'
           ParentShowHint = False
           ShowHint = True
-          TabOrder = 6
+          AutoSize = False
+          Layout = tlCenter
         end
-        object Panel19: TPanel
+        object Panel19: TLabel
           Left = 8
           Top = 53
           Width = 105
           Height = 21
           Cursor = crArrow
-          BevelOuter = bvLowered
           Caption = 'Limit'
           ParentShowHint = False
           ShowHint = True
-          TabOrder = 7
+          AutoSize = False
+          Layout = tlCenter
         end
         object txtSymNVars: TEdit
           Left = 112
@@ -1502,39 +1410,12 @@ object OptionsForm: TOptionsForm
           Width = 24
           Height = 24
           Hint = 'Browse...'
-          Flat = True
           Font.Charset = ANSI_CHARSET
           Font.Color = clWindowText
           Font.Height = -11
-          Font.Name = 'Arial'
+          Font.Name = 'Segoe UI'
           Font.Style = [fsBold]
-          Glyph.Data = {
-            36030000424D3603000000000000360000002800000010000000100000000100
-            18000000000000030000120B0000120B00000000000000000000FF00FFFF00FF
-            FF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00
-            FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF
-            00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FF75848F66808F
-            607987576E7B4E626F4456613948522E3A43252E351B222914191E0E12160E13
-            18FF00FFFF00FFFF00FF77879289A1AB6AB2D4008FCD008FCD008FCD048CC708
-            88BE0F82B4157CA91B779F1F7296224B5C87A2ABFF00FFFF00FF7A8A957EBED3
-            8AA4AE7EDCFF5FCFFF55CBFF4CC4FA41BCF537B3F02EAAEB24A0E5138CD42367
-            805E696DFF00FFFF00FF7D8E9879D2EC8BA4AD89C2CE71D8FF65D3FF5CCEFF51
-            C9FE49C1FA3FB9F534B0EE29A8E91085CD224B5B98B2BAFF00FF80919C81D7EF
-            7DC5E08CA6B080DDFE68D3FF67D4FF62D1FF58CDFF4EC7FC46BEF73BB6F231AC
-            EC2569817A95A1FF00FF83959F89DCF18CE2FF8DA8B18CBAC774D8FF67D4FF67
-            D4FF67D4FF5FD0FF54CDFF4BC5FC41BBF72EA2DB51677498B2BA869AA392E1F2
-            98E8FD80C4DE8EA7B081DEFD84E0FF84E0FF84E0FF84E0FF81DFFF7BDDFF74D8
-            FF6BD6FF56A9D18F9BA4889CA59AE6F39FEBFB98E8FE8BACB98BACB98AAAB788
-            A6B386A3AF839FAA819AA67F95A17C919D7A8E99798B957788938BA0A8A0EAF6
-            A6EEF99FEBFB98E8FE7ADAFF67D4FF67D4FF67D4FF67D4FF67D4FF67D4FF7788
-            93FF00FFFF00FFFF00FF8EA2ABA7EEF6ABF0F7A6EEF99FEBFB98E8FD71D4FB89
-            9EA78699A382949F7E909A7A8C97778893FF00FFFF00FFFF00FF8FA4ACA0D2DA
-            ABF0F7ABF0F7A6EEF99FEBFB8DA1AAB5CBD0FF00FFFF00FFFF00FFFF00FFFF00
-            FFFF00FFFF00FFFF00FFBDCED48FA4AC8FA4AC8FA4AC8FA4AC8FA4ACB5CBD0FF
-            00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FF
-            FF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00
-            FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF
-            00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FF}
+          Flat = True
           ParentFont = False
           ParentShowHint = False
           ShowHint = True
@@ -1595,29 +1476,29 @@ object OptionsForm: TOptionsForm
         Height = 79
         Caption = 'Smooth palette'
         TabOrder = 0
-        object Panel28: TPanel
+        object Panel28: TLabel
           Left = 8
           Top = 5
           Width = 105
           Height = 21
           Cursor = crArrow
-          BevelOuter = bvLowered
           Caption = 'Number of tries'
           ParentShowHint = False
           ShowHint = True
-          TabOrder = 2
+          AutoSize = False
+          Layout = tlCenter
         end
-        object Panel29: TPanel
+        object Panel29: TLabel
           Left = 8
           Top = 29
           Width = 105
           Height = 21
           Cursor = crArrow
-          BevelOuter = bvLowered
           Caption = 'Try length'
           ParentShowHint = False
           ShowHint = True
-          TabOrder = 3
+          AutoSize = False
+          Layout = tlCenter
         end
         object txtTryLength: TEdit
           Left = 112
@@ -1655,29 +1536,29 @@ object OptionsForm: TOptionsForm
           Max = 600
           TabOrder = 0
         end
-        object Panel20: TPanel
+        object Panel20: TLabel
           Left = 8
           Top = 29
           Width = 105
           Height = 21
           Cursor = crArrow
-          BevelOuter = bvLowered
           Caption = 'Maximum'
           ParentShowHint = False
           ShowHint = True
-          TabOrder = 2
+          AutoSize = False
+          Layout = tlCenter
         end
-        object Panel21: TPanel
+        object Panel21: TLabel
           Left = 8
           Top = 5
           Width = 105
           Height = 21
           Cursor = crArrow
-          BevelOuter = bvLowered
           Caption = 'Minimum'
           ParentShowHint = False
           ShowHint = True
-          TabOrder = 3
+          AutoSize = False
+          Layout = tlCenter
         end
         object udMaxHue: TUpDown
           Left = 185
@@ -1719,29 +1600,29 @@ object OptionsForm: TOptionsForm
         Anchors = [akTop, akRight]
         Caption = 'Saturation range'
         TabOrder = 2
-        object Panel22: TPanel
+        object Panel22: TLabel
           Left = 8
           Top = 5
           Width = 105
           Height = 21
           Cursor = crArrow
-          BevelOuter = bvLowered
           Caption = 'Minimum'
           ParentShowHint = False
           ShowHint = True
-          TabOrder = 0
+          AutoSize = False
+          Layout = tlCenter
         end
-        object Panel23: TPanel
+        object Panel23: TLabel
           Left = 8
           Top = 29
           Width = 105
           Height = 21
           Cursor = crArrow
-          BevelOuter = bvLowered
           Caption = 'Maximum'
           ParentShowHint = False
           ShowHint = True
-          TabOrder = 1
+          AutoSize = False
+          Layout = tlCenter
         end
         object udMinSat: TUpDown
           Left = 185
@@ -1790,29 +1671,29 @@ object OptionsForm: TOptionsForm
         Height = 81
         Caption = 'Luminance range'
         TabOrder = 3
-        object Panel24: TPanel
+        object Panel24: TLabel
           Left = 8
           Top = 29
           Width = 105
           Height = 21
           Cursor = crArrow
-          BevelOuter = bvLowered
           Caption = 'Maximum'
           ParentShowHint = False
           ShowHint = True
-          TabOrder = 0
+          AutoSize = False
+          Layout = tlCenter
         end
-        object Panel25: TPanel
+        object Panel25: TLabel
           Left = 8
           Top = 5
           Width = 105
           Height = 21
           Cursor = crArrow
-          BevelOuter = bvLowered
           Caption = 'Minimum'
           ParentShowHint = False
           ShowHint = True
-          TabOrder = 1
+          AutoSize = False
+          Layout = tlCenter
         end
         object udMinLum: TUpDown
           Left = 185
@@ -1864,29 +1745,29 @@ object OptionsForm: TOptionsForm
         Anchors = [akTop, akRight]
         Caption = 'Number of nodes'
         TabOrder = 4
-        object Panel26: TPanel
+        object Panel26: TLabel
           Left = 8
           Top = 5
           Width = 105
           Height = 21
           Cursor = crArrow
-          BevelOuter = bvLowered
           Caption = 'Minimum'
           ParentShowHint = False
           ShowHint = True
-          TabOrder = 0
+          AutoSize = False
+          Layout = tlCenter
         end
-        object Panel27: TPanel
+        object Panel27: TLabel
           Left = 8
           Top = 29
           Width = 105
           Height = 21
           Cursor = crArrow
-          BevelOuter = bvLowered
           Caption = 'Maximum'
           ParentShowHint = False
           ShowHint = True
-          TabOrder = 1
+          AutoSize = False
+          Layout = tlCenter
         end
         object udMinNodes: TUpDown
           Left = 185
@@ -1931,243 +1812,6 @@ object OptionsForm: TOptionsForm
           TabOrder = 5
           Text = '2'
           OnChange = txtMaxNodesChange
-        end
-      end
-    end
-    object TabSheet6: TTabSheet
-      Caption = 'UPR'
-      ImageIndex = 5
-      object chkAdjustDensity: TCheckBox
-        Left = 237
-        Top = 264
-        Width = 228
-        Height = 33
-        Anchors = [akTop, akRight]
-        Caption = 'Adjust sample density'
-        TabOrder = 5
-      end
-      object UPRPage: TPageControl
-        Left = 0
-        Top = 4
-        Width = 441
-        Height = 249
-        MultiLine = True
-        Style = tsButtons
-        TabOrder = 4
-      end
-      object GroupBox11: TGroupBox
-        Left = 237
-        Top = 184
-        Width = 228
-        Height = 81
-        Anchors = [akTop, akRight]
-        Caption = 'UPR size'
-        TabOrder = 1
-        object Panel37: TPanel
-          Left = 8
-          Top = 9
-          Width = 105
-          Height = 21
-          Cursor = crArrow
-          BevelOuter = bvLowered
-          Caption = 'Width'
-          ParentShowHint = False
-          ShowHint = True
-          TabOrder = 2
-        end
-        object Panel38: TPanel
-          Left = 8
-          Top = 33
-          Width = 105
-          Height = 21
-          Cursor = crArrow
-          BevelOuter = bvLowered
-          Caption = 'Height'
-          ParentShowHint = False
-          ShowHint = True
-          TabOrder = 3
-        end
-        object txtUPRHeight: TEdit
-          Left = 112
-          Top = 33
-          Width = 105
-          Height = 21
-          TabOrder = 1
-          Text = '480'
-        end
-        object txtUPRWidth: TEdit
-          Left = 112
-          Top = 9
-          Width = 105
-          Height = 21
-          TabOrder = 0
-          Text = '640'
-        end
-      end
-      object GroupBox9: TGroupBox
-        Left = 8
-        Top = 182
-        Width = 217
-        Height = 107
-        Caption = 'Parameter defaults'
-        TabOrder = 0
-        object Panel34: TPanel
-          Left = 8
-          Top = 9
-          Width = 105
-          Height = 21
-          Cursor = crArrow
-          BevelOuter = bvLowered
-          Caption = 'Sample density'
-          ParentShowHint = False
-          ShowHint = True
-          TabOrder = 3
-        end
-        object Panel35: TPanel
-          Left = 8
-          Top = 33
-          Width = 105
-          Height = 21
-          Cursor = crArrow
-          BevelOuter = bvLowered
-          Caption = 'Filter radius'
-          ParentShowHint = False
-          ShowHint = True
-          TabOrder = 4
-        end
-        object Panel36: TPanel
-          Left = 8
-          Top = 57
-          Width = 105
-          Height = 21
-          Cursor = crArrow
-          BevelOuter = bvLowered
-          Caption = 'Oversample'
-          ParentShowHint = False
-          ShowHint = True
-          TabOrder = 5
-        end
-        object txtUPROversample: TEdit
-          Left = 112
-          Top = 57
-          Width = 97
-          Height = 21
-          TabOrder = 2
-          Text = '3'
-        end
-        object txtUPRFilterRadius: TEdit
-          Left = 112
-          Top = 33
-          Width = 97
-          Height = 21
-          TabOrder = 1
-          Text = '0.7'
-        end
-        object txtFIterDensity: TEdit
-          Left = 112
-          Top = 9
-          Width = 97
-          Height = 21
-          TabOrder = 0
-          Text = '35'
-        end
-      end
-      object GroupBox4: TGroupBox
-        Left = 8
-        Top = 6
-        Width = 457
-        Height = 83
-        Anchors = [akLeft, akTop, akRight]
-        Caption = 'Coloring algorithm'
-        TabOrder = 2
-        object Panel30: TPanel
-          Left = 8
-          Top = 9
-          Width = 105
-          Height = 21
-          Cursor = crArrow
-          BevelOuter = bvLowered
-          Caption = 'Title'
-          ParentShowHint = False
-          ShowHint = True
-          TabOrder = 2
-        end
-        object Panel31: TPanel
-          Left = 8
-          Top = 33
-          Width = 105
-          Height = 21
-          Cursor = crArrow
-          BevelOuter = bvLowered
-          Caption = 'File name'
-          ParentShowHint = False
-          ShowHint = True
-          TabOrder = 3
-        end
-        object txtFCFile: TEdit
-          Left = 112
-          Top = 33
-          Width = 337
-          Height = 21
-          TabOrder = 1
-          Text = 'apophysis.ucl'
-        end
-        object txtFCIdent: TEdit
-          Left = 112
-          Top = 9
-          Width = 337
-          Height = 21
-          TabOrder = 0
-          Text = 'enr-flame-a'
-        end
-      end
-      object GroupBox5: TGroupBox
-        Left = 8
-        Top = 95
-        Width = 457
-        Height = 82
-        Anchors = [akLeft, akTop, akRight]
-        Caption = 'Fractal formula'
-        TabOrder = 3
-        object Panel32: TPanel
-          Left = 8
-          Top = 9
-          Width = 105
-          Height = 21
-          Cursor = crArrow
-          BevelOuter = bvLowered
-          Caption = 'Title'
-          ParentShowHint = False
-          ShowHint = True
-          TabOrder = 2
-        end
-        object Panel33: TPanel
-          Left = 8
-          Top = 33
-          Width = 105
-          Height = 21
-          Cursor = crArrow
-          BevelOuter = bvLowered
-          Caption = 'File name'
-          ParentShowHint = False
-          ShowHint = True
-          TabOrder = 3
-        end
-        object txtFFFile: TEdit
-          Left = 112
-          Top = 33
-          Width = 337
-          Height = 21
-          TabOrder = 1
-          Text = 'mt.ufm'
-        end
-        object txtFFIdent: TEdit
-          Left = 112
-          Top = 9
-          Width = 337
-          Height = 21
-          TabOrder = 0
-          Text = 'mt-pixel'
         end
       end
     end
@@ -2265,39 +1909,12 @@ object OptionsForm: TOptionsForm
         Height = 24
         Hint = 'Browse...'
         Anchors = [akTop, akRight]
-        Flat = True
         Font.Charset = ANSI_CHARSET
         Font.Color = clWindowText
         Font.Height = -11
-        Font.Name = 'Arial'
+        Font.Name = 'Segoe UI'
         Font.Style = [fsBold]
-        Glyph.Data = {
-          36030000424D3603000000000000360000002800000010000000100000000100
-          18000000000000030000120B0000120B00000000000000000000FF00FFFF00FF
-          FF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00
-          FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF
-          00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FF75848F66808F
-          607987576E7B4E626F4456613948522E3A43252E351B222914191E0E12160E13
-          18FF00FFFF00FFFF00FF77879289A1AB6AB2D4008FCD008FCD008FCD048CC708
-          88BE0F82B4157CA91B779F1F7296224B5C87A2ABFF00FFFF00FF7A8A957EBED3
-          8AA4AE7EDCFF5FCFFF55CBFF4CC4FA41BCF537B3F02EAAEB24A0E5138CD42367
-          805E696DFF00FFFF00FF7D8E9879D2EC8BA4AD89C2CE71D8FF65D3FF5CCEFF51
-          C9FE49C1FA3FB9F534B0EE29A8E91085CD224B5B98B2BAFF00FF80919C81D7EF
-          7DC5E08CA6B080DDFE68D3FF67D4FF62D1FF58CDFF4EC7FC46BEF73BB6F231AC
-          EC2569817A95A1FF00FF83959F89DCF18CE2FF8DA8B18CBAC774D8FF67D4FF67
-          D4FF67D4FF5FD0FF54CDFF4BC5FC41BBF72EA2DB51677498B2BA869AA392E1F2
-          98E8FD80C4DE8EA7B081DEFD84E0FF84E0FF84E0FF84E0FF81DFFF7BDDFF74D8
-          FF6BD6FF56A9D18F9BA4889CA59AE6F39FEBFB98E8FE8BACB98BACB98AAAB788
-          A6B386A3AF839FAA819AA67F95A17C919D7A8E99798B957788938BA0A8A0EAF6
-          A6EEF99FEBFB98E8FE7ADAFF67D4FF67D4FF67D4FF67D4FF67D4FF67D4FF7788
-          93FF00FFFF00FFFF00FF8EA2ABA7EEF6ABF0F7A6EEF99FEBFB98E8FD71D4FB89
-          9EA78699A382949F7E909A7A8C97778893FF00FFFF00FFFF00FF8FA4ACA0D2DA
-          ABF0F7ABF0F7A6EEF99FEBFB8DA1AAB5CBD0FF00FFFF00FFFF00FFFF00FFFF00
-          FFFF00FFFF00FFFF00FFBDCED48FA4AC8FA4AC8FA4AC8FA4AC8FA4ACB5CBD0FF
-          00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FF
-          FF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00
-          FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF
-          00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FF}
+        Flat = True
         ParentFont = False
         ParentShowHint = False
         ShowHint = True
@@ -2310,39 +1927,12 @@ object OptionsForm: TOptionsForm
         Height = 24
         Hint = 'Browse...'
         Anchors = [akTop, akRight]
-        Flat = True
         Font.Charset = ANSI_CHARSET
         Font.Color = clWindowText
         Font.Height = -11
-        Font.Name = 'Arial'
+        Font.Name = 'Segoe UI'
         Font.Style = [fsBold]
-        Glyph.Data = {
-          36030000424D3603000000000000360000002800000010000000100000000100
-          18000000000000030000120B0000120B00000000000000000000FF00FFFF00FF
-          FF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00
-          FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF
-          00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FF75848F66808F
-          607987576E7B4E626F4456613948522E3A43252E351B222914191E0E12160E13
-          18FF00FFFF00FFFF00FF77879289A1AB6AB2D4008FCD008FCD008FCD048CC708
-          88BE0F82B4157CA91B779F1F7296224B5C87A2ABFF00FFFF00FF7A8A957EBED3
-          8AA4AE7EDCFF5FCFFF55CBFF4CC4FA41BCF537B3F02EAAEB24A0E5138CD42367
-          805E696DFF00FFFF00FF7D8E9879D2EC8BA4AD89C2CE71D8FF65D3FF5CCEFF51
-          C9FE49C1FA3FB9F534B0EE29A8E91085CD224B5B98B2BAFF00FF80919C81D7EF
-          7DC5E08CA6B080DDFE68D3FF67D4FF62D1FF58CDFF4EC7FC46BEF73BB6F231AC
-          EC2569817A95A1FF00FF83959F89DCF18CE2FF8DA8B18CBAC774D8FF67D4FF67
-          D4FF67D4FF5FD0FF54CDFF4BC5FC41BBF72EA2DB51677498B2BA869AA392E1F2
-          98E8FD80C4DE8EA7B081DEFD84E0FF84E0FF84E0FF84E0FF81DFFF7BDDFF74D8
-          FF6BD6FF56A9D18F9BA4889CA59AE6F39FEBFB98E8FE8BACB98BACB98AAAB788
-          A6B386A3AF839FAA819AA67F95A17C919D7A8E99798B957788938BA0A8A0EAF6
-          A6EEF99FEBFB98E8FE7ADAFF67D4FF67D4FF67D4FF67D4FF67D4FF67D4FF7788
-          93FF00FFFF00FFFF00FF8EA2ABA7EEF6ABF0F7A6EEF99FEBFB98E8FD71D4FB89
-          9EA78699A382949F7E909A7A8C97778893FF00FFFF00FFFF00FF8FA4ACA0D2DA
-          ABF0F7ABF0F7A6EEF99FEBFB8DA1AAB5CBD0FF00FFFF00FFFF00FFFF00FFFF00
-          FFFF00FFFF00FFFF00FFBDCED48FA4AC8FA4AC8FA4AC8FA4AC8FA4ACB5CBD0FF
-          00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FF
-          FF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00
-          FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF
-          00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FF}
+        Flat = True
         ParentFont = False
         ParentShowHint = False
         ShowHint = True
@@ -2355,39 +1945,12 @@ object OptionsForm: TOptionsForm
         Height = 24
         Hint = 'Browse...'
         Anchors = [akTop, akRight]
-        Flat = True
         Font.Charset = ANSI_CHARSET
         Font.Color = clWindowText
         Font.Height = -11
-        Font.Name = 'Arial'
+        Font.Name = 'Segoe UI'
         Font.Style = [fsBold]
-        Glyph.Data = {
-          36030000424D3603000000000000360000002800000010000000100000000100
-          18000000000000030000120B0000120B00000000000000000000FF00FFFF00FF
-          FF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00
-          FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF
-          00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FF75848F66808F
-          607987576E7B4E626F4456613948522E3A43252E351B222914191E0E12160E13
-          18FF00FFFF00FFFF00FF77879289A1AB6AB2D4008FCD008FCD008FCD048CC708
-          88BE0F82B4157CA91B779F1F7296224B5C87A2ABFF00FFFF00FF7A8A957EBED3
-          8AA4AE7EDCFF5FCFFF55CBFF4CC4FA41BCF537B3F02EAAEB24A0E5138CD42367
-          805E696DFF00FFFF00FF7D8E9879D2EC8BA4AD89C2CE71D8FF65D3FF5CCEFF51
-          C9FE49C1FA3FB9F534B0EE29A8E91085CD224B5B98B2BAFF00FF80919C81D7EF
-          7DC5E08CA6B080DDFE68D3FF67D4FF62D1FF58CDFF4EC7FC46BEF73BB6F231AC
-          EC2569817A95A1FF00FF83959F89DCF18CE2FF8DA8B18CBAC774D8FF67D4FF67
-          D4FF67D4FF5FD0FF54CDFF4BC5FC41BBF72EA2DB51677498B2BA869AA392E1F2
-          98E8FD80C4DE8EA7B081DEFD84E0FF84E0FF84E0FF84E0FF81DFFF7BDDFF74D8
-          FF6BD6FF56A9D18F9BA4889CA59AE6F39FEBFB98E8FE8BACB98BACB98AAAB788
-          A6B386A3AF839FAA819AA67F95A17C919D7A8E99798B957788938BA0A8A0EAF6
-          A6EEF99FEBFB98E8FE7ADAFF67D4FF67D4FF67D4FF67D4FF67D4FF67D4FF7788
-          93FF00FFFF00FFFF00FF8EA2ABA7EEF6ABF0F7A6EEF99FEBFB98E8FD71D4FB89
-          9EA78699A382949F7E909A7A8C97778893FF00FFFF00FFFF00FF8FA4ACA0D2DA
-          ABF0F7ABF0F7A6EEF99FEBFB8DA1AAB5CBD0FF00FFFF00FFFF00FFFF00FFFF00
-          FFFF00FFFF00FFFF00FFBDCED48FA4AC8FA4AC8FA4AC8FA4AC8FA4ACB5CBD0FF
-          00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FF
-          FF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00
-          FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF
-          00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FF}
+        Flat = True
         ParentFont = False
         ParentShowHint = False
         ShowHint = True
@@ -2400,39 +1963,12 @@ object OptionsForm: TOptionsForm
         Height = 24
         Hint = 'Browse...'
         Anchors = [akTop, akRight]
-        Flat = True
         Font.Charset = ANSI_CHARSET
         Font.Color = clWindowText
         Font.Height = -11
-        Font.Name = 'Arial'
+        Font.Name = 'Segoe UI'
         Font.Style = [fsBold]
-        Glyph.Data = {
-          36030000424D3603000000000000360000002800000010000000100000000100
-          18000000000000030000120B0000120B00000000000000000000FF00FFFF00FF
-          FF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00
-          FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF
-          00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FF75848F66808F
-          607987576E7B4E626F4456613948522E3A43252E351B222914191E0E12160E13
-          18FF00FFFF00FFFF00FF77879289A1AB6AB2D4008FCD008FCD008FCD048CC708
-          88BE0F82B4157CA91B779F1F7296224B5C87A2ABFF00FFFF00FF7A8A957EBED3
-          8AA4AE7EDCFF5FCFFF55CBFF4CC4FA41BCF537B3F02EAAEB24A0E5138CD42367
-          805E696DFF00FFFF00FF7D8E9879D2EC8BA4AD89C2CE71D8FF65D3FF5CCEFF51
-          C9FE49C1FA3FB9F534B0EE29A8E91085CD224B5B98B2BAFF00FF80919C81D7EF
-          7DC5E08CA6B080DDFE68D3FF67D4FF62D1FF58CDFF4EC7FC46BEF73BB6F231AC
-          EC2569817A95A1FF00FF83959F89DCF18CE2FF8DA8B18CBAC774D8FF67D4FF67
-          D4FF67D4FF5FD0FF54CDFF4BC5FC41BBF72EA2DB51677498B2BA869AA392E1F2
-          98E8FD80C4DE8EA7B081DEFD84E0FF84E0FF84E0FF84E0FF81DFFF7BDDFF74D8
-          FF6BD6FF56A9D18F9BA4889CA59AE6F39FEBFB98E8FE8BACB98BACB98AAAB788
-          A6B386A3AF839FAA819AA67F95A17C919D7A8E99798B957788938BA0A8A0EAF6
-          A6EEF99FEBFB98E8FE7ADAFF67D4FF67D4FF67D4FF67D4FF67D4FF67D4FF7788
-          93FF00FFFF00FFFF00FF8EA2ABA7EEF6ABF0F7A6EEF99FEBFB98E8FD71D4FB89
-          9EA78699A382949F7E909A7A8C97778893FF00FFFF00FFFF00FF8FA4ACA0D2DA
-          ABF0F7ABF0F7A6EEF99FEBFB8DA1AAB5CBD0FF00FFFF00FFFF00FFFF00FFFF00
-          FFFF00FFFF00FFFF00FFBDCED48FA4AC8FA4AC8FA4AC8FA4AC8FA4ACB5CBD0FF
-          00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FF
-          FF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00
-          FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF
-          00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FF}
+        Flat = True
         ParentFont = False
         ParentShowHint = False
         ShowHint = True
@@ -2440,7 +1976,7 @@ object OptionsForm: TOptionsForm
       end
       object Label49: TLabel
         Left = 245
-        Top = 236
+        Top = 212
         Width = 37
         Height = 13
         Caption = 'minutes'
@@ -2451,39 +1987,12 @@ object OptionsForm: TOptionsForm
         Width = 24
         Height = 24
         Hint = 'Browse...'
-        Flat = True
         Font.Charset = ANSI_CHARSET
         Font.Color = clWindowText
         Font.Height = -11
-        Font.Name = 'Arial'
+        Font.Name = 'Segoe UI'
         Font.Style = [fsBold]
-        Glyph.Data = {
-          36030000424D3603000000000000360000002800000010000000100000000100
-          18000000000000030000120B0000120B00000000000000000000FF00FFFF00FF
-          FF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00
-          FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF
-          00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FF75848F66808F
-          607987576E7B4E626F4456613948522E3A43252E351B222914191E0E12160E13
-          18FF00FFFF00FFFF00FF77879289A1AB6AB2D4008FCD008FCD008FCD048CC708
-          88BE0F82B4157CA91B779F1F7296224B5C87A2ABFF00FFFF00FF7A8A957EBED3
-          8AA4AE7EDCFF5FCFFF55CBFF4CC4FA41BCF537B3F02EAAEB24A0E5138CD42367
-          805E696DFF00FFFF00FF7D8E9879D2EC8BA4AD89C2CE71D8FF65D3FF5CCEFF51
-          C9FE49C1FA3FB9F534B0EE29A8E91085CD224B5B98B2BAFF00FF80919C81D7EF
-          7DC5E08CA6B080DDFE68D3FF67D4FF62D1FF58CDFF4EC7FC46BEF73BB6F231AC
-          EC2569817A95A1FF00FF83959F89DCF18CE2FF8DA8B18CBAC774D8FF67D4FF67
-          D4FF67D4FF5FD0FF54CDFF4BC5FC41BBF72EA2DB51677498B2BA869AA392E1F2
-          98E8FD80C4DE8EA7B081DEFD84E0FF84E0FF84E0FF84E0FF81DFFF7BDDFF74D8
-          FF6BD6FF56A9D18F9BA4889CA59AE6F39FEBFB98E8FE8BACB98BACB98AAAB788
-          A6B386A3AF839FAA819AA67F95A17C919D7A8E99798B957788938BA0A8A0EAF6
-          A6EEF99FEBFB98E8FE7ADAFF67D4FF67D4FF67D4FF67D4FF67D4FF67D4FF7788
-          93FF00FFFF00FFFF00FF8EA2ABA7EEF6ABF0F7A6EEF99FEBFB98E8FD71D4FB89
-          9EA78699A382949F7E909A7A8C97778893FF00FFFF00FFFF00FF8FA4ACA0D2DA
-          ABF0F7ABF0F7A6EEF99FEBFB8DA1AAB5CBD0FF00FFFF00FFFF00FFFF00FFFF00
-          FFFF00FFFF00FFFF00FFBDCED48FA4AC8FA4AC8FA4AC8FA4AC8FA4ACB5CBD0FF
-          00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FF
-          FF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00
-          FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF
-          00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FF}
+        Flat = True
         ParentFont = False
         ParentShowHint = False
         ShowHint = True
@@ -2496,39 +2005,12 @@ object OptionsForm: TOptionsForm
         Height = 24
         Hint = 'Browse...'
         Anchors = [akTop, akRight]
-        Flat = True
         Font.Charset = ANSI_CHARSET
         Font.Color = clWindowText
         Font.Height = -11
-        Font.Name = 'Arial'
+        Font.Name = 'Segoe UI'
         Font.Style = [fsBold]
-        Glyph.Data = {
-          36030000424D3603000000000000360000002800000010000000100000000100
-          18000000000000030000120B0000120B00000000000000000000FF00FFFF00FF
-          FF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00
-          FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF
-          00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FF75848F66808F
-          607987576E7B4E626F4456613948522E3A43252E351B222914191E0E12160E13
-          18FF00FFFF00FFFF00FF77879289A1AB6AB2D4008FCD008FCD008FCD048CC708
-          88BE0F82B4157CA91B779F1F7296224B5C87A2ABFF00FFFF00FF7A8A957EBED3
-          8AA4AE7EDCFF5FCFFF55CBFF4CC4FA41BCF537B3F02EAAEB24A0E5138CD42367
-          805E696DFF00FFFF00FF7D8E9879D2EC8BA4AD89C2CE71D8FF65D3FF5CCEFF51
-          C9FE49C1FA3FB9F534B0EE29A8E91085CD224B5B98B2BAFF00FF80919C81D7EF
-          7DC5E08CA6B080DDFE68D3FF67D4FF62D1FF58CDFF4EC7FC46BEF73BB6F231AC
-          EC2569817A95A1FF00FF83959F89DCF18CE2FF8DA8B18CBAC774D8FF67D4FF67
-          D4FF67D4FF5FD0FF54CDFF4BC5FC41BBF72EA2DB51677498B2BA869AA392E1F2
-          98E8FD80C4DE8EA7B081DEFD84E0FF84E0FF84E0FF84E0FF81DFFF7BDDFF74D8
-          FF6BD6FF56A9D18F9BA4889CA59AE6F39FEBFB98E8FE8BACB98BACB98AAAB788
-          A6B386A3AF839FAA819AA67F95A17C919D7A8E99798B957788938BA0A8A0EAF6
-          A6EEF99FEBFB98E8FE7ADAFF67D4FF67D4FF67D4FF67D4FF67D4FF67D4FF7788
-          93FF00FFFF00FFFF00FF8EA2ABA7EEF6ABF0F7A6EEF99FEBFB98E8FD71D4FB89
-          9EA78699A382949F7E909A7A8C97778893FF00FFFF00FFFF00FF8FA4ACA0D2DA
-          ABF0F7ABF0F7A6EEF99FEBFB8DA1AAB5CBD0FF00FFFF00FFFF00FFFF00FFFF00
-          FFFF00FFFF00FFFF00FFBDCED48FA4AC8FA4AC8FA4AC8FA4AC8FA4ACB5CBD0FF
-          00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FF
-          FF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00
-          FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF
-          00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FFFF00FF}
+        Flat = True
         ParentFont = False
         ParentShowHint = False
         ShowHint = True
@@ -2543,17 +2025,17 @@ object OptionsForm: TOptionsForm
         TabOrder = 0
         OnClick = chkRememberLastOpenClick
       end
-      object Panel39: TPanel
+      object Panel39: TLabel
         Left = 8
         Top = 8
         Width = 129
         Height = 21
         Cursor = crArrow
-        BevelOuter = bvLowered
         Caption = 'Default parameters'
         ParentShowHint = False
         ShowHint = True
-        TabOrder = 1
+        AutoSize = False
+        Layout = tlCenter
       end
       object txtDefParameterFile: TEdit
         Left = 136
@@ -2566,17 +2048,17 @@ object OptionsForm: TOptionsForm
         ShowHint = False
         TabOrder = 2
       end
-      object Panel40: TPanel
+      object Panel40: TLabel
         Left = 8
         Top = 32
         Width = 129
         Height = 21
         Cursor = crArrow
-        BevelOuter = bvLowered
         Caption = 'Smooth palette file'
         ParentShowHint = False
         ShowHint = True
-        TabOrder = 4
+        AutoSize = False
+        Layout = tlCenter
       end
       object txtDefSmoothFile: TEdit
         Left = 136
@@ -2587,29 +2069,29 @@ object OptionsForm: TOptionsForm
         Anchors = [akLeft, akTop, akRight]
         TabOrder = 3
       end
-      object Panel42: TPanel
+      object Panel42: TLabel
         Left = 8
         Top = 56
         Width = 129
         Height = 21
         Cursor = crArrow
-        BevelOuter = bvLowered
         Caption = 'flam3'
         ParentShowHint = False
         ShowHint = True
-        TabOrder = 9
+        AutoSize = False
+        Layout = tlCenter
       end
-      object Panel43: TPanel
+      object Panel43: TLabel
         Left = 8
         Top = 80
         Width = 129
         Height = 21
         Cursor = crArrow
-        BevelOuter = bvLowered
         Caption = 'Help file'
         ParentShowHint = False
         ShowHint = True
-        TabOrder = 10
+        AutoSize = False
+        Layout = tlCenter
       end
       object txtRenderer: TEdit
         Left = 136
@@ -2642,17 +2124,17 @@ object OptionsForm: TOptionsForm
         TabOrder = 13
         OnClick = cbEnableAutosaveClick
       end
-      object Panel44: TPanel
+      object Panel44: TLabel
         Left = 24
         Top = 184
         Width = 113
         Height = 21
         Cursor = crArrow
-        BevelOuter = bvLowered
         Caption = 'File name'
         ParentShowHint = False
         ShowHint = True
-        TabOrder = 14
+        AutoSize = False
+        Layout = tlCenter
       end
       object txtDefaultSaveFile: TEdit
         Left = 136
@@ -2664,17 +2146,17 @@ object OptionsForm: TOptionsForm
         ShowHint = False
         TabOrder = 12
       end
-      object Panel45: TPanel
+      object Panel45: TLabel
         Left = 24
         Top = 208
         Width = 113
         Height = 21
         Cursor = crArrow
-        BevelOuter = bvLowered
         Caption = 'Save frequency'
         ParentShowHint = False
         ShowHint = True
-        TabOrder = 15
+        AutoSize = False
+        Layout = tlCenter
       end
       object cbFreq: TComboBox
         Left = 136
@@ -2691,17 +2173,17 @@ object OptionsForm: TOptionsForm
           '5'
           '10')
       end
-      object Panel50: TPanel
+      object Panel50: TLabel
         Left = 8
         Top = 104
         Width = 129
         Height = 21
         Cursor = crArrow
-        BevelOuter = bvLowered
         Caption = 'Plugin folder'
         ParentShowHint = False
         ShowHint = True
-        TabOrder = 16
+        AutoSize = False
+        Layout = tlCenter
       end
       object txtPluginFolder: TEdit
         Left = 136

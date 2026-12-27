@@ -33,7 +33,7 @@ type
     txtPresetName: TEdit;
     Button1: TButton;
     Button2: TButton;
-    pnlName: TPanel;
+    pnlName: TLabel;
     procedure FormCreate(Sender: TObject);
     procedure Button1Click(Sender: TObject);
   private

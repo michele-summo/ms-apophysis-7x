@@ -21,9 +21,11 @@ case $TARGET in
   *) echo "TARGET sconosciuto: $TARGET" >&2; exit 2;;
 esac
 mkdir -p "$O/units"
-# FPC non si accorge se e' cambiata solo la form, o il file delle lingue: si toglie l'unita' gia' compilata
-for f in "$S"/{Forms,System}/*.lfm "$S/Resources/languages.res"; do
-  u=${f##*/}; u=${u%.lfm}; [ "$u" = languages.res ] && u=Translation
+# WebP: su Linux si usa la libreria del sistema
+[ "$TARGET" = win64 ] && cp -u "$R/windows/libwebp/libwebp.dll" "$O/"
+# FPC non si accorge se e' cambiata solo la form, o il file delle lingue o delle icone: si toglie l'unita' gia' compilata
+for f in "$S"/{Forms,System}/*.lfm "$S/Resources/languages.res" "$S/Resources/icons.res"; do
+  u=${f##*/}; u=${u%.lfm}; [ "$u" = languages.res ] && u=Translation; [ "$u" = icons.res ] && u=Icons
   if [ -n "$(find "$O/units" -iname "$u.ppu" ! -newer "$f")" ]; then find "$O/units" -iname "$u.*" -delete; fi
 done
 opts=(-gl -Mdelphi -Sh -Sm -O2 -vew -l- -FU"$O/units" -FE"$O" -Fu"$S/*" -Fi"$S/*")

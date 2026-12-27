@@ -2,10 +2,10 @@
 unit testgui;
 {$mode delphi}{$H+}
 interface
-uses Classes, SysUtils, Math, TypInfo, Forms, Controls, StdCtrls, ComCtrls, Buttons, ExtCtrls, Menus, Graphics, LCLIntf, fpcunit, testregistry, ScanBuf,
+uses Classes, SysUtils, Math, ImgList, IntfGraphics, FPImage, TypInfo, Forms, Controls, StdCtrls, ComCtrls, Buttons, ExtCtrls, Menus, Graphics, LCLIntf, fpcunit, testregistry, ScanBuf,
   Main, Tracer, About, Adjust, Browser, Editor, FormExport, formPostProcess, FormRender, Fullscreen, ImageColoring,
   LoadTracker, Mutate, Options, Save, SavePreset, SplashForm, Template, Curves, Global, varGenericPlugin,
-  Translation, NoiseForm, ReactionForm, ColorReactions, ControlPoint, testengine, NoiseReduction, RenderingInterface, RenderingImplementation;
+  Translation, NoiseForm, ReactionForm, ColorReactions, ControlPoint, testengine, NoiseReduction, RenderingInterface, RenderingImplementation, Icons, ImageFormats;
 type
   TErrorSink = class procedure Handle(Sender: TObject; E: Exception); end;
   TFormCase = class(TTestCase)
@@ -28,6 +28,11 @@ type
     procedure NoiseAfterTheRender;
     procedure ReactionWindow;
     procedure GroupInTheEditor;
+    procedure IconsAreDrawn;
+    procedure AdjustTabsAreWhole;
+    procedure ColorsInAdjust;
+    procedure NewFlamesAreWide;
+    procedure RenderFormats;
   end;
 procedure CreateForms;
 procedure Pump(ms: Integer);
@@ -419,6 +424,119 @@ begin
   p := TPicture.Create;
   try p.LoadFromFile(f); AssertEquals(200, p.Width); AssertTrue(p.Height > 0); finally p.Free; DeleteFile(f); end;
   RenderForm.Close;
+end;
+
+// nessuna icona vuota, nessuna col vecchio fondo magenta, nessun numero che non esiste
+procedure TTestGui.IconsAreDrawn;
+var i, j, k, x, y, seen: Integer; f: TCustomForm; c: TComponent; list: TCustomImageList; b: TPortableNetworkGraphic; img: TLazIntfImage;
+  procedure Valid(l: TCustomImageList; index: Integer; needed: Boolean = False);
+  begin
+    if (l = nil) or (index < 0) then begin AssertFalse(f.Name + '.' + c.Name + ': senza icona', needed); exit; end;
+    AssertTrue(f.Name + '.' + c.Name + ': icona ' + IntToStr(index), index < l.Count);
+  end;
+begin
+  for k := 0 to 2 do begin
+    case k of 0: list := MainForm.Buttons; 1: list := EditForm.EditorTB; else list := AppIcons; end;
+    AssertTrue(list.Count >= 32);
+    for i := 0 to list.Count - 1 do begin
+      b := TPortableNetworkGraphic.Create; list.GetBitmap(i, b); img := b.CreateIntfImage; seen := 0;
+      for y := 0 to img.Height - 1 do for x := 0 to img.Width - 1 do
+        if img.Colors[x, y].Alpha > $8000 then begin
+          Inc(seen);
+          with img.Colors[x, y] do AssertFalse(Format('lista %d, icona %d: magenta', [k, i]), (Red > $F000) and (Green < $1000) and (Blue > $F000));
+        end;
+      AssertTrue(Format('lista %d, icona %d vuota', [k, i]), seen > 12); AssertTrue(Format('lista %d, icona %d piena', [k, i]), seen < img.Width * img.Height);
+      img.Free; b.Free;
+    end;
+  end;
+  for i := 0 to Screen.CustomFormCount - 1 do begin
+    f := Screen.CustomForms[i];
+    for j := 0 to f.ComponentCount - 1 do begin
+      c := f.Components[j];
+      if c is TSpeedButton then Valid(TSpeedButton(c).Images, TSpeedButton(c).ImageIndex, TSpeedButton(c).Caption = '')
+      else if (c is TToolButton) and (TToolButton(c).Style <> tbsSeparator) and (TToolButton(c).Style <> tbsDivider) and (TToolButton(c).Parent is TToolBar) then Valid(TToolBar(TToolButton(c).Parent).Images, TToolButton(c).ImageIndex)
+      else if (c is TMenuItem) and (TMenuItem(c).GetParentMenu <> nil) then Valid(TMenuItem(c).GetParentMenu.Images, TMenuItem(c).ImageIndex);
+    end;
+  end;
+end;
+
+// la striscia del gradiente si vede e in ogni scheda ci sta tutto
+procedure TTestGui.AdjustTabsAreWhole;
+var i, j, k: Integer; p: TTabSheet; c: TControl; r: TRect;
+begin
+  AdjustForm.UpdateDisplay; AdjustForm.Show; Pump(200);
+  AssertTrue('striscia del gradiente', AdjustForm.GradientPnl.Height >= 30);
+  for i := 0 to AdjustForm.PageControl.PageCount - 1 do begin
+    p := AdjustForm.PageControl.Pages[i]; AdjustForm.PageControl.ActivePage := p; Pump(100);
+    for k := 0 to p.ControlCount - 1 do begin
+      c := p.Controls[k]; if not c.Visible or (c is TBevel) then Continue;
+      AssertTrue(Format('%s.%s esce sotto: %d di %d', [p.Name, c.Name, c.BoundsRect.Bottom, p.ClientHeight]), c.BoundsRect.Bottom <= p.ClientHeight);
+      AssertTrue(Format('%s.%s esce a destra: %d di %d', [p.Name, c.Name, c.BoundsRect.Right, p.ClientWidth]), c.BoundsRect.Right <= p.ClientWidth);
+      for j := 0 to k - 1 do if p.Controls[j].Visible then
+        AssertFalse(Format('%s: %s copre %s', [p.Name, c.Name, p.Controls[j].Name]), IntersectRect(r, c.BoundsRect, p.Controls[j].BoundsRect) and (r.Right - r.Left > 2) and (r.Bottom - r.Top > 2));
+    end;
+    Photograph(AdjustForm, '-' + p.Name);
+  end;
+  AdjustForm.Close;
+end;
+
+// le reazioni dei colori dalla finestra Regolazioni
+procedure TTestGui.ColorsInAdjust;
+var saved: TControlPoint; pos: TScrollBar; n: Integer;
+begin
+  saved := MainCp.Clone;
+  try
+    LastError := ''; MainForm.StopThread; for n := 0 to MainCp.NumXForms - 1 do MainCp.xform[n].group := 0; MainCp.reactions := DefaultReactions;
+    AdjustForm.UpdateDisplay; AdjustForm.Show; AdjustForm.PageControl.ActivePage := AdjustForm.TabSheet7; Pump(200);
+    AssertEquals(MainCp.NumXForms, AdjustForm.cbReactTransform.Items.Count); AssertTrue(MainCp.NumXForms > 1);
+    AssertTrue('un gruppo solo: si spiega cosa fare', AdjustForm.lblReactInfo.Visible); AssertFalse(AdjustForm.cbReactMode.Visible);
+    AdjustForm.cbReactTransform.ItemIndex := 1; AdjustForm.cbReactTransformChange(nil); AdjustForm.cbReactGroup.ItemIndex := 1; AdjustForm.cbReactGroupChange(nil); Pump(100);
+    AssertEquals(1, MainCp.xform[1].group); AssertFalse(AdjustForm.lblReactInfo.Visible); AssertTrue(AdjustForm.cbReactMode.Visible); AssertEquals('B', AdjustForm.cbReactLayer.Text);
+    AdjustForm.cbReactMode.ItemIndex := Ord(rmScreen); AdjustForm.ReactionChange(AdjustForm.cbReactMode); Pump(50);
+    pos := AdjustForm.barReactStrength; AssertTrue(pos.Visible); pos.Position := 40; n := 40; AdjustForm.barReactScroll(pos, scEndScroll, n); Pump(100);
+    AssertTrue(MainCp.HasReactions); AssertEquals(40, MainCp.reactions.Groups[1].Params[rpStrength]); AssertTrue(MainCp.reactions.Groups[1].Mode = rmScreen);
+    AdjustForm.barReactSpeed.Position := 100; AdjustForm.barReactScroll(AdjustForm.barReactSpeed, scEndScroll, n); AssertEquals(10000, MainCp.reactions.Groups[1].Params[rpSpeed]);
+    Photograph(AdjustForm, '-colori'); AssertEquals('', LastError);
+  finally MainForm.StopThread; MainCp.Copy(saved, True); saved.Free; AdjustForm.Close; end;
+end;
+
+procedure TTestGui.NewFlamesAreWide;
+begin
+  AssertEquals(FULL_WIDTH * DEFAULT_HEIGHT, FULL_HEIGHT * DEFAULT_WIDTH); AssertEquals(16 * DEFAULT_HEIGHT, 9 * DEFAULT_WIDTH);
+  RenderForm.cp.Copy(MainCp); RenderForm.cp.Width := DEFAULT_WIDTH; RenderForm.cp.Height := DEFAULT_HEIGHT; RenderForm.Filename := GetTempDir + 'x.png'; RenderForm.Show; Pump(100);
+  AssertEquals('1920', RenderForm.cbWidth.Text); AssertEquals('1080', RenderForm.cbHeight.Text); RenderForm.Close;
+  RenderForm.cp.Width := 700; RenderForm.cp.Height := 500; RenderForm.Show; Pump(100);
+  AssertEquals('700', RenderForm.cbWidth.Text); AssertEquals('500', RenderForm.cbHeight.Text); RenderForm.Close;
+end;
+
+procedure TTestGui.RenderFormats;
+var f, sign: string; k: Integer; format: TImageFormat; t: QWord; s: TFileStream; sizes: array[0..5] of Int64; saveJpeg, saveWebP: Integer;
+const Order: array[0..5] of TImageFormat = (ifPNG, ifWebP, ifWebP, ifWebP, ifJPEG, ifBMP);
+begin
+  AssertTrue(WebPLibraryName, WebPAvailable); saveJpeg := JPEGQuality; saveWebP := WebPQuality;
+  for k := 0 to 5 do begin
+    format := Order[k]; f := GetTempDir + 'apotest-f' + IntToStr(GetProcessID); LastError := '';
+    RenderForm.cp.Copy(MainCp); RenderForm.Filename := f + '.png'; RenderForm.Show; Pump(100); RenderForm.PageCtrl.ActivePageIndex := 0;
+    RenderForm.txtFilename.Text := f + '.png'; RenderForm.cbFormat.ItemIndex := RenderForm.cbFormat.Items.IndexOf(ImageFormatNames[format]); RenderForm.FormatChange(nil);
+    f := f + ImageFormatExt[format]; AssertEquals(f, RenderForm.txtFilename.Text); DeleteFile(f);
+    AssertEquals(ImageFormatNames[format], format in [ifJPEG, ifWebP], RenderForm.barCompression.Visible);
+    if format in [ifJPEG, ifWebP] then begin
+      RenderForm.barCompression.Position := 10 + 60 * Ord(k = 2); RenderForm.CompressionChange(nil);
+      AssertTrue(RenderForm.lblCompression.Caption, System.Pos(IntToStr(10 + 60 * Ord(k = 2)) + '%', RenderForm.lblCompression.Caption) > 0);
+      Photograph(RenderForm, '-' + ImageFormatNames[format]);
+    end;
+    if k = 3 then begin RenderForm.chkLossless.Checked := True; RenderForm.CompressionChange(nil); AssertFalse(RenderForm.barCompression.Visible); end;
+    RenderForm.cbWidth.Text := '200'; RenderForm.cbHeight.Text := '150'; RenderForm.txtDensity.Text := '20'; Pump(50); RenderForm.btnRender.Click; t := GetTickCount64;
+    repeat Pump(100) until (FileExists(f) and not Assigned(RenderForm.Renderer)) or (GetTickCount64 - t > 20000);
+    AssertTrue(f, FileExists(f)); s := TFileStream.Create(f, fmOpenRead); SetLength(sign, 16); s.ReadBuffer(sign[1], 16); sizes[k] := s.Size; s.Free; DeleteFile(f);
+    case format of
+      ifPNG: AssertEquals('PNG', Copy(sign, 2, 3)); ifJPEG: AssertEquals(#$FF#$D8, Copy(sign, 1, 2)); ifBMP: AssertEquals('BM', Copy(sign, 1, 2));
+      ifWebP: begin AssertEquals('RIFF', Copy(sign, 1, 4)); AssertEquals('WEBP', Copy(sign, 9, 4)); AssertEquals(Ord(k = 3), Ord(sign[16] = 'L')); end;
+    end;
+    AssertTrue('la dimensione del file va detta', System.Pos(ExtractFileName(f), RenderForm.Output.Lines.Text) > 0); AssertEquals('', LastError);
+    if k = 3 then begin RenderForm.PageCtrl.ActivePageIndex := 0; RenderForm.chkLossless.Checked := False; RenderForm.CompressionChange(nil); end; RenderForm.Close;
+  end;
+  AssertTrue(IntToStr(sizes[2]) + ' ' + IntToStr(sizes[1]), sizes[2] < sizes[1]); AssertTrue(sizes[1] < sizes[5]); JPEGQuality := saveJpeg; WebPQuality := saveWebP;
 end;
 
 procedure RegisterGuiTests;

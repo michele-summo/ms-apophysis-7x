@@ -71,13 +71,18 @@ type
     Label6: TLabel;
     Label7: TLabel;
     btnGoTo: TSpeedButton;
-    pnlWidth: TPanel;
-    pnlHeight: TPanel;
-    pnlDensity: TPanel;
-    pnlFilter: TPanel;
-    pnlOversample: TPanel;
-    pnlLimit: TPanel;
-    pnlTarget: TPanel;
+    pnlWidth: TLabel;
+    pnlHeight: TLabel;
+    pnlDensity: TLabel;
+    pnlFilter: TLabel;
+    pnlOversample: TLabel;
+    pnlLimit: TLabel;
+    pnlTarget: TLabel;
+    pnlFormat: TLabel;
+    cbFormat: TComboBox;
+    chkLossless: TCheckBox;
+    lblCompression: TLabel;
+    barCompression: TScrollBar;
     btnSaveLog: TButton;
     chkBinary: TCheckBox;
     ProgressBar2: TProgressBar;
@@ -87,6 +92,8 @@ type
     GroupBox7: TGroupBox;
     lblNoise: TLabel;
     btnNoise: TButton;
+    procedure FormatChange(Sender: TObject);
+    procedure CompressionChange(Sender: TObject);
     procedure btnNoiseClick(Sender: TObject);
     procedure btnSaveLogClick(Sender: TObject);
     procedure cbMaxMemoryChange(Sender: TObject);
@@ -130,6 +137,11 @@ type
     procedure Save(const str:string);
     function IsLimitingMemory():boolean;
 
+  private
+    LoadingFormat: boolean;
+    procedure ShowFormat;
+    procedure ShowFileSize;
+
   public
     Renderer: TRenderThread;
     PhysicalMemory, ApproxMemory, TotalPhysicalMemory: int64;
@@ -155,7 +167,7 @@ var
 implementation
 
 uses
-  Main, Global, SavePreset, formPostProcess, PngImage, ImageMaker,Tracer;
+  Main, Global, SavePreset, formPostProcess, PngImage, ImageMaker,Tracer, Icons, ImageFormats, FormLayout;
 
 {$R *.lfm}
 
@@ -301,6 +313,62 @@ begin
   Renderer.SaveImage(FileName);
 end;
 
+// how much the compression has saved, compared to three bytes for each pixel
+procedure TRenderForm.ShowFileSize;
+var
+  size: int64;
+  f: TFileStream;
+begin
+  if not FileExists(FileName) then exit;
+  f := TFileStream.Create(FileName, fmOpenRead or fmShareDenyNone);
+  try
+    size := f.Size;
+  finally
+    f.Free;
+  end;
+  Output.Lines.Add('  ' + Format(TextByKey('render-status-log-filesize'), [ExtractFileName(FileName), Max(1, size div 1024),
+    Max(0, 100 * (1 - size / (3.0 * cp.Width * cp.Height)))]));
+end;
+
+// the format follows the extension of the file, and the other way round
+procedure TRenderForm.ShowFormat;
+var
+  f: TImageFormat;
+  quality: integer;
+begin
+  f := FormatOfFile(txtFilename.Text);
+  LoadingFormat := true;
+  cbFormat.ItemIndex := cbFormat.Items.IndexOfObject(TObject(PtrInt(Ord(f))));
+  chkLossless.Visible := f = ifWebP;
+  chkLossless.Checked := WebPLossless;
+  if f = ifWebP then quality := WebPQuality else quality := JPEGQuality;
+  barCompression.Visible := FormatHasQuality(f) and not ((f = ifWebP) and WebPLossless);
+  barCompression.Position := 100 - quality;
+  if (f = ifWebP) and not WebPAvailable then lblCompression.Caption := Format(TextByKey('render-format-nolibrary'), [WebPLibraryName])
+  else if barCompression.Visible then lblCompression.Caption := Format(TextByKey('render-format-compression'), [100 - quality, quality])
+  else if f = ifBMP then lblCompression.Caption := TextByKey('render-format-uncompressed')
+  else if f <> ifUnknown then lblCompression.Caption := TextByKey('render-format-losslessinfo')
+  else lblCompression.Caption := '';
+  LoadingFormat := false;
+end;
+
+procedure TRenderForm.FormatChange(Sender: TObject);
+begin
+  if LoadingFormat or (cbFormat.ItemIndex < 0) then exit;
+  renderFileFormat := PtrInt(cbFormat.Items.Objects[cbFormat.ItemIndex]);
+  txtFilename.Text := ChangeFileExt(txtFilename.Text, FormatExt(renderFileFormat));
+  ShowFormat;
+end;
+
+procedure TRenderForm.CompressionChange(Sender: TObject);
+begin
+  if LoadingFormat then exit;
+  WebPLossless := chkLossless.Checked;
+  if FormatOfFile(txtFilename.Text) = ifWebP then WebPQuality := 100 - barCompression.Position
+  else if FormatOfFile(txtFilename.Text) = ifJPEG then JPEGQuality := 100 - barCompression.Position;
+  ShowFormat;
+end;
+
 procedure TRenderForm.HandleThreadCompletion(var Message: TMessage);
 var
   tryAgain: boolean;
@@ -321,6 +389,7 @@ begin
     tryAgain := false;
     try
       Save(FileName);
+      ShowFileSize;
     except
       on e: Exception do begin
         Output.Lines.Add(TimeToStr(Now) + ' : ' + TextByKey('render-status-saveerror-log'));
@@ -437,6 +506,10 @@ end;
 
 procedure TRenderForm.FormCreate(Sender: TObject);
 begin
+  SetIcon(btnBrowse, 'open');
+  SetIcon(btnGoTo, 'folder-go');
+  SetIcon(btnSavePreset, 'save');
+  SetIcon(btnDeletePreset, 'delete');
   cbMaxMemory.Items.Add('2048');
   cbMaxMemory.Items.Add('3072');
   cbMaxMemory.Items.Add('4096');
@@ -471,12 +544,17 @@ begin
   cbMaxMemory.Items[0] := TextByKey('render-resourceusage-nolimit') ;
   Groupbox1.Caption := TextByKey('render-tab-output-title');
 
+  pnlFormat.Caption := TextByKey('render-format-title');
+  chkLossless.Caption := TextByKey('render-format-lossless');
+  cbFormat.Items.AddObject(ImageFormatNames[ifPNG], TObject(PtrInt(Ord(ifPNG))));
+  cbFormat.Items.AddObject(ImageFormatNames[ifWebP], TObject(PtrInt(Ord(ifWebP))));
+  cbFormat.Items.AddObject(ImageFormatNames[ifJPEG], TObject(PtrInt(Ord(ifJPEG))));
+  cbFormat.Items.AddObject(ImageFormatNames[ifBMP], TObject(PtrInt(Ord(ifBMP))));
+
   cp := TControlPoint.Create;
   cbMaxMemory.ItemIndex := 0;
   //cbBitsPerSample.ItemIndex := 0;
   BitsPerSample := 0;
-  MainForm.Buttons.GetBitmap(2, btnSavePreset.Glyph);
-  MainForm.Buttons.GetBitmap(9, btnDeletePreset.Glyph);
   bRenderAll := false;
   ListPresets;
 end;
@@ -573,6 +651,16 @@ begin
   if FileExists(t) then
     if Application.MessageBox(PChar(Format(TextByKey('render-status-fileexists-message1'), [t]) + #13#10 + TextByKey('render-status-fileexists-message2')),
       'Apophysis', 52) = ID_NO then exit;
+  if (FormatOfFile(t) = ifWebP) and not WebPAvailable then
+  begin
+    Application.MessageBox(PChar(Format(TextByKey('render-format-nolibrary'), [WebPLibraryName])), 'Apophysis', 16);
+    exit;
+  end;
+  if (FormatOfFile(t) = ifWebP) and (Max(ImageWidth, ImageHeight) > WEBP_MAX_SIDE) then
+  begin
+    Application.MessageBox(PChar(Format(TextByKey('render-format-toolarge'), [WEBP_MAX_SIDE])), 'Apophysis', 16);
+    exit;
+  end;
   if not DirectoryExists(ExtractFileDir(t)) then
   begin
     Application.MessageBox(PChar(TextByKey('render-status-pathdoesnotexist')), 'Apophyis', 16);
@@ -715,7 +803,7 @@ begin
         cp.spatial_oversample := Oversample;
         cp.spatial_filter_radius := Filter_Radius;
         cp.AdjustScale(ImageWidth, ImageHeight);
-        cp.Transparency := (PNGTransparency <> 0) and (UpperCase(ExtractFileExt(FileName)) = '.PNG');
+        cp.Transparency := (PNGTransparency <> 0) and FormatHasAlpha(FormatOfFile(FileName));
         renderPath := ExtractFilePath(Filename);
         if chkSave.checked then
           MainForm.SaveXMLFlame(cp, ExtractFileName(FileName), renderPath + 'renders7X.flame');
@@ -799,7 +887,7 @@ begin
       cp.spatial_oversample := Oversample;
       cp.spatial_filter_radius := Filter_Radius;
       cp.AdjustScale(ImageWidth, ImageHeight);
-      cp.Transparency := (PNGTransparency <> 0) and (UpperCase(ExtractFileExt(FileName)) = '.PNG');
+      cp.Transparency := (PNGTransparency <> 0) and FormatHasAlpha(FormatOfFile(FileName));
       renderPath := ExtractFilePath(Filename);
       if chkSave.checked then
         MainForm.SaveXMLFlame(cp, ExtractFileName(FileName), renderPath + 'renders7X.flame');
@@ -849,6 +937,7 @@ procedure TRenderForm.FormShow(Sender: TObject);
 var
   Registry: TRegistry;
 begin
+  KeepInside(self);
   { Read position from registry }
   Registry := TRegistry.Create;
   try
@@ -866,16 +955,20 @@ begin
   end;
 
   SaveDialog.FileName := Filename;
-  case renderFileFormat of
-    1: txtFilename.Text := ChangeFileExt(SaveDialog.Filename, '.bmp');
-    2: txtFilename.Text := ChangeFileExt(SaveDialog.Filename, '.png');
-    3: txtFilename.Text := ChangeFileExt(SaveDialog.Filename, '.jpg');
-  end;
+  txtFilename.Text := ChangeFileExt(SaveDialog.Filename, FormatExt(renderFileFormat));
+  ShowFormat;
   txtOversample.Text := IntToStr(renderOversample);
   ShowNoise;
   txtFilterRadius.Text := FloatToStr(renderFilterRadius);
-  cbWidth.Text := IntToStr(cp.Width);
-  cbHeight.Text := IntToStr(cp.Height);
+  // the size of a new flame is for working on the screen: the final image is in Full HD
+  if (cp.Width = DEFAULT_WIDTH) and (cp.Height = DEFAULT_HEIGHT) then begin
+    cbWidth.Text := IntToStr(FULL_WIDTH);
+    cbHeight.Text := IntToStr(FULL_HEIGHT);
+  end
+  else begin
+    cbWidth.Text := IntToStr(cp.Width);
+    cbHeight.Text := IntToStr(cp.Height);
+  end;
   ImageWidth := StrToInt(cbWidth.Text);
   ImageHeight := StrToInt(cbHeight.Text);
   sample_density := renderDensity;
@@ -942,6 +1035,7 @@ procedure TRenderForm.txtFilenameChange(Sender: TObject);
 var
   ext : string;
 begin
+  ShowFormat;
   filename := txtFilename.text;
   ext := LowerCase(ExtractFileExt(filename));
 end;
@@ -999,13 +1093,9 @@ end;
 
 procedure TRenderForm.FormClose(Sender: TObject; var Action: TCloseAction);
 var
-  Ext: string;
   Registry: TRegistry;
 begin
-  Ext := ExtractFileExt(txtFileName.Text);
-  if Ext = '.bmp' then renderFileFormat := 1;
-  if Ext = '.png' then renderFileFormat := 2;
-  if (Ext = '.jpg') or (Ext = '.jpeg') then renderFileFormat := 3;
+  if FormatOfFile(txtFileName.Text) <> ifUnknown then renderFileFormat := Ord(FormatOfFile(txtFileName.Text));
   renderFilterRadius := Filter_Radius;
   renderWidth := ImageWidth;
   renderHeight := ImageHeight;
@@ -1108,30 +1198,24 @@ var
   sl:TStringList;
 begin
   SaveDialog.Filename := Filename;
-  case renderFileFormat of
-    1: SaveDialog.DefaultExt := 'bmp';
-    2: SaveDialog.DefaultExt := 'png';
-    3: SaveDialog.DefaultExt := 'jpg';
-  end;
-  SaveDialog.filterIndex := renderFileFormat;
-  SaveDialog.Filter := Format('%s|*.bmp;*.dib;*.jpg;*.jpeg|%s|*.bmp;*.dib|%s|*.jpg;*.jpeg|%s|*.png|%s|*.*',
-        [TextByKey('common-filter-allimages'), TextByKey('common-filter-bitmap'),
-         TextByKey('common-filter-jpeg'), TextByKey('common-filter-png'),
+  SaveDialog.DefaultExt := Copy(FormatExt(renderFileFormat), 2, 10);
+  SaveDialog.Filter := Format('%s|*.png;*.webp;*.jpg;*.jpeg;*.bmp;*.dib|%s|*.png|%s|*.webp|%s|*.jpg;*.jpeg|%s|*.bmp;*.dib|%s|*.*',
+        [TextByKey('common-filter-allimages'), TextByKey('common-filter-png'), TextByKey('common-filter-webp'),
+         TextByKey('common-filter-jpeg'), TextByKey('common-filter-bitmap'),
          TextByKey('common-filter-allfiles')]);
  if OpenSaveFileDialog(RenderForm, SaveDialog.DefaultExt, SaveDialog.Filter, SaveDialog.InitialDir, TextByKey('common-browse'), fn, false, true, false, false) then
   //if SaveDialog.Execute then
   begin
     SaveDialog.FileName := fn;
     ext := LowerCase(ExtractFileExt(fn));
-    if (ext = '.bmp') then renderFileFormat := 1;
-    if (ext = '.png') then renderFileFormat := 2;
-    if ((ext = '.jpg') or (ext = '.jpeg')) then renderFileFormat := 3;
+    if FormatOfFile(fn) <> ifUnknown then renderFileFormat := Ord(FormatOfFile(fn));
     {case SaveDialog.FilterIndex of
       1: txtFilename.Text := ChangeFileExt(SaveDialog.Filename, '.bmp');
       2: txtFilename.Text := ChangeFileExt(SaveDialog.Filename, '.png');
       3: txtFilename.Text := ChangeFileExt(SaveDialog.Filename, '.jpg');
     end;  }
     txtFileName.Text := ChangeFileExt(fn, ext);
+    ShowFormat;
     //renderFileFormat := SaveDialog.FilterIndex;
     renderPath := ExtractFilePath(SaveDialog.Filename);
 

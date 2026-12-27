@@ -12,7 +12,7 @@ object MutateForm: TMutateForm
   Font.Charset = DEFAULT_CHARSET
   Font.Color = clWindowText
   Font.Height = -11
-  Font.Name = 'MS Sans Serif'
+  Font.Name = 'Segoe UI'
   Font.Style = []
   Icon.Data = {
     0000010001001010000001002000680400001600000028000000100000002000
@@ -79,7 +79,7 @@ object MutateForm: TMutateForm
         Top = 168
         Width = 108
         Height = 80
-        BevelOuter = bvLowered
+        BevelOuter = bvNone
         Caption = 'PrevPnl3'
         Color = clBlack
         TabOrder = 0
@@ -99,7 +99,7 @@ object MutateForm: TMutateForm
         Top = 168
         Width = 108
         Height = 80
-        BevelOuter = bvLowered
+        BevelOuter = bvNone
         Caption = 'PrevPnl3'
         Color = clBlack
         TabOrder = 1
@@ -119,7 +119,7 @@ object MutateForm: TMutateForm
         Top = 84
         Width = 108
         Height = 80
-        BevelOuter = bvLowered
+        BevelOuter = bvNone
         Caption = 'PrevPnl3'
         Color = clBlack
         TabOrder = 2
@@ -140,7 +140,7 @@ object MutateForm: TMutateForm
         Width = 108
         Height = 80
         HelpContext = 2003
-        BevelOuter = bvLowered
+        BevelOuter = bvNone
         Caption = 'PrevPnl3'
         Color = clBlack
         TabOrder = 3
@@ -160,7 +160,7 @@ object MutateForm: TMutateForm
         Top = 84
         Width = 108
         Height = 80
-        BevelOuter = bvLowered
+        BevelOuter = bvNone
         Caption = 'PrevPnl3'
         Color = clBlack
         TabOrder = 4
@@ -180,7 +180,7 @@ object MutateForm: TMutateForm
         Top = 0
         Width = 108
         Height = 80
-        BevelOuter = bvLowered
+        BevelOuter = bvNone
         Caption = 'PrevPnl3'
         Color = clBlack
         TabOrder = 5
@@ -200,7 +200,7 @@ object MutateForm: TMutateForm
         Top = 0
         Width = 108
         Height = 80
-        BevelOuter = bvLowered
+        BevelOuter = bvNone
         Caption = 'PrevPnl3'
         Color = clBlack
         TabOrder = 6
@@ -220,7 +220,7 @@ object MutateForm: TMutateForm
         Top = 0
         Width = 108
         Height = 80
-        BevelOuter = bvLowered
+        BevelOuter = bvNone
         Caption = 'PrevPnl3'
         Color = clBlack
         TabOrder = 7
@@ -240,7 +240,7 @@ object MutateForm: TMutateForm
         Top = 168
         Width = 108
         Height = 80
-        BevelOuter = bvLowered
+        BevelOuter = bvNone
         Caption = 'PrevPnl3'
         Color = clBlack
         TabOrder = 8
@@ -319,17 +319,17 @@ object MutateForm: TMutateForm
       TabOrder = 2
       OnClick = chkSameNumClick
     end
-    object pnlSpeed: TPanel
+    object pnlSpeed: TLabel
       Left = 12
       Top = 5
       Width = 101
       Height = 21
       Cursor = crArrow
-      BevelOuter = bvLowered
       Caption = 'Speed'
       ParentShowHint = False
       ShowHint = True
-      TabOrder = 3
+      AutoSize = False
+      Layout = tlCenter
     end
     object txtTime: TEdit
       Left = 328
@@ -341,17 +341,17 @@ object MutateForm: TMutateForm
       TabOrder = 4
       Text = '0'
     end
-    object pnlTrend: TPanel
+    object pnlTrend: TLabel
       Left = 12
       Top = 33
       Width = 101
       Height = 21
       Cursor = crArrow
-      BevelOuter = bvLowered
       Caption = 'Trend'
       ParentShowHint = False
       ShowHint = True
-      TabOrder = 5
+      AutoSize = False
+      Layout = tlCenter
     end
   end
   object Timer: TTimer

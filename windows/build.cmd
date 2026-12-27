@@ -29,6 +29,7 @@ if "%~1"=="" (
 ) else (
   call :compile "%~1" || exit /b 1
 )
+copy /y "%~dp0libwebp\libwebp.dll" "%O%" >nul
 echo Fatto: %O%
 exit /b 0
 

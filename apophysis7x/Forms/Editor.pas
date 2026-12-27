@@ -140,7 +140,7 @@ type
     btnLoadVVAR: TButton;
     VEVars: TValueListEditor;
     chkCollapseVariations: TCheckBox;
-    bClear: TBitBtn;
+    bClear: TButton;
     TabSheet4: TTabSheet;
     vleVariables: TValueListEditor;
     chkCollapseVariables: TCheckBox;
@@ -149,10 +149,10 @@ type
     optFrom: TRadioButton;
     optTo: TRadioButton;
     txtP: TEdit;
-    pnlWeight: TPanel;
-    Panel1: TPanel;
+    pnlWeight: TLabel;
+    Panel1: TLabel;
     txtName: TEdit;
-    Panel2: TPanel;
+    Panel2: TLabel;
     PrevPnl: TPanel;
     PreviewImage: TImage;
     GroupBox5: TGroupBox;
@@ -208,7 +208,7 @@ type
     chkAutoZscale: TCheckBox;
     ScrollBox2: TScrollBox;
     GroupBox1: TGroupBox;
-    pnlSymmetry: TPanel;
+    pnlSymmetry: TLabel;
     pnlXFormColor: TPanel;
     shColor: TShape;
     txtXFormColor: TEdit;
@@ -216,13 +216,13 @@ type
     ColorBar: TPanel;
     ColorBarPicture: TImage;
     scrlXFormColor: TScrollBar;
-    pnlOpacity: TPanel;
+    pnlOpacity: TLabel;
     txtOpacity: TEdit;
     lblGroup: TLabel;
     cbGroup: TComboBox;
     btnReactions: TButton;
     chkXformSolo: TCheckBox;
-    pnlDC: TPanel;
+    pnlDC: TLabel;
     txtDC: TEdit;
     GroupBox2: TGroupBox;
     Label1: TLabel;
@@ -239,9 +239,6 @@ type
     Label4: TLabel;
     txtSearchBox: TEdit;
     ToolButton5: TToolButton;
-    ToolButton12: TToolButton;
-    ToolButton13: TToolButton;
-    ToolButton14: TToolButton;
     SpeedButton1: TSpeedButton;
     GroupBox3: TGroupBox;
     btnResetPivot: TSpeedButton;
@@ -250,7 +247,6 @@ type
     editPivotY: TEdit;
     editPivotX: TEdit;
     mnuLinkPrexformClick: TMenuItem;
-    procedure ToolButton12Click(Sender: TObject);
     procedure btnResetSearchClick(Sender: TObject);
     procedure txtSearchBoxKeyPress(Sender: TObject; var Key: Char);
     procedure txtSearchBoxChange(Sender: TObject);
@@ -567,7 +563,7 @@ function ScaleTrianglePoint(t: TTriangle; x, y, scale: double): TTriangle;
 implementation
 
 uses
-  Main, Global, Adjust, Mutate, XFormMan, ScanBuf, ColorReactions;
+  Main, Global, Adjust, Mutate, XFormMan, ScanBuf, ColorReactions, Icons, FormLayout;
 
 {$R *.lfm}
 
@@ -1865,6 +1861,17 @@ var
   i: integer;
   vn: string;
 begin
+  FillIcons(EditorTB, EditorIcons);
+  SetIcon(btTrgRotateLeft90, 'rotate-ccw');
+  SetIcon(btTrgRotateRight90, 'rotate-cw');
+  SetIcon(btTrgScaleDown, 'shrink');
+  SetIcon(btTrgScaleUp, 'grow');
+  SetIcon(btTrgMoveDown, 'arrow-down');
+  SetIcon(btTrgMoveLeft, 'arrow-left');
+  SetIcon(btTrgMoveRight, 'arrow-right');
+  SetIcon(btTrgMoveUp, 'arrow-up');
+  SetIcon(btTrgRotateLeft, 'undo');
+  SetIcon(btTrgRotateRight, 'redo');
   mnuELowQuality.Caption := TextByKey('common-lowquality');
 	mnuEMediumQuality.Caption := TextByKey('common-mediumquality');
 	mnuEHighQuality.Caption := TextByKey('common-highquality');
@@ -2746,6 +2753,7 @@ procedure TEditForm.FormShow(Sender: TObject);
 var
   Registry: TRegistry;
 begin
+  KeepInside(self);
   Registry := TRegistry.Create;
   try
     Registry.RootKey := HKEY_CURRENT_USER;
@@ -6042,11 +6050,6 @@ begin
     c := TValueListEditor(c).Editor;
   end;
   if c is TCustomEdit then TCustomEdit(c).SelText := str;
-end;
-
-procedure TEditForm.ToolButton12Click(Sender: TObject);
-begin
-  KeyInput('3.141592');
 end;
 
 end.

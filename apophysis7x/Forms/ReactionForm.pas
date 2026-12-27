@@ -111,7 +111,7 @@ function SliderToSpeed(position: integer): integer;
 implementation
 
 uses
-  Math, Global, XFormMan, Translation;
+  Math, Global, XFormMan, Translation, FormLayout;
 
 {$R *.lfm}
 
@@ -614,7 +614,7 @@ var
   r: TRect;
   line, cut, x, y: integer;
 begin
-  View.Canvas.Brush.Color := clAppWorkSpace;
+  View.Canvas.Brush.Color := PICTURE_BACK;
   View.Canvas.FillRect(0, 0, View.Width, View.Height);
   if (FCP = nil) or (FResult.Width = 0) then exit;
   r := Picture;

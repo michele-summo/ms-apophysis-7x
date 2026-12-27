@@ -597,11 +597,11 @@ begin
   Add('common-filter-flamefiles', 'Apophysis Flame Library (*.flame;*.xml)');
   Add('common-filter-gradientfiles', 'Gradient files (*.gradient;*.ugr)');
   Add('common-filter-fractintfiles', 'Fractint maps (*.map)');
-  Add('common-filter-uprfiles', 'UltraFractal parameters (*.upr)');
-  Add('common-filter-allimages', 'All images (*.bmp;*.dib;*.jpg;*.jpeg)');
+  Add('common-filter-allimages', 'All images (*.png;*.webp;*.jpg;*.jpeg;*.bmp;*.dib)');
   Add('common-filter-bitmap', 'Windows Bitmap (*.bmp;*.dib)');
   Add('common-filter-jpeg', 'JPEG (*.jpg;*.jpeg)');
   Add('common-filter-png', 'Portable Network Graphics (*.png)');
+  Add('common-filter-webp', 'WebP (*.webp)');
   Add('common-filter-allfiles', 'All files (*.*)');
   Add('splash-loadingui', 'Loading user interface...');
   Add('splash-loadingsettings', 'Loading settings...');
@@ -623,6 +623,7 @@ begin
   Add('adjustment-tab-camera-rotation', 'Rotation');
   Add('adjustment-tab-rendering-title', 'Rendering');
   Add('adjustment-tab-rendering-istransparent', 'Transparent');
+  Add('adjustment-tab-rendering-invertluminance', 'Invert luminance');
   Add('adjustment-tab-gradient-title', 'Gradient');
   Add('adjustment-tab-gradient-moderotate', 'Rotate');
   Add('adjustment-tab-gradient-modehue', 'Hue');
@@ -635,6 +636,10 @@ begin
   Add('adjustment-tab-gradient-reset', 'Reset');
   Add('adjustment-tab-gradient-modehint', 'Click for menu');
   Add('adjustment-tab-gradient-presethint', 'Click to choose random preset');
+  Add('adjustment-tab-reactions-title', 'Adjust colors');
+  Add('adjustment-tab-reactions-transform', 'Transform');
+  Add('adjustment-tab-reactions-mode', 'Group reaction');
+  Add('adjustment-tab-reactions-window', 'With preview...');
   Add('adjustment-tab-size-title', 'Image size');
   Add('adjustment-tab-size-preset', 'Empty preset');
   Add('adjustment-tab-size-resizemain', 'Resize main window');
@@ -779,6 +784,13 @@ begin
   Add('render-common-gotofolder', 'Open target folder...');
   Add('render-tab-settings-title', 'Settings');
   Add('render-tab-output-title', 'Output');
+  Add('render-format-title', 'Format');
+  Add('render-format-compression', 'Compression: %d%% (quality %d)');
+  Add('render-format-lossless', 'Lossless');
+  Add('render-format-losslessinfo', 'Compressed without any loss');
+  Add('render-format-uncompressed', 'Not compressed: very large file');
+  Add('render-format-nolibrary', 'WebP needs the library %s, which was not found');
+  Add('render-format-toolarge', 'WebP images cannot have sides longer than %d pixels: choose another format');
   Add('render-resourceusage-title', 'Resource usage');
   Add('render-resourceusage-infotext', 'The render process will use %u MB of %u MB available physical memory');
   Add('render-resourceusage-infotext2', 'Apophysis will try to use %u processor cores (%u available) - change this in the options');
@@ -816,6 +828,7 @@ begin
   Add('render-status-shuttingdownrender', 'Shutting down previous render...');
   Add('render-status-log-title', 'Rendering "%s"');
   Add('render-status-log-size', 'Size: %dx%d');
+  Add('render-status-log-filesize', 'File %s: %d KB, %.1f%% smaller than the uncompressed picture');
   Add('render-status-log-quality', 'Quality: %g');
   Add('render-status-log-oversampling', 'Oversample: %d, Filter: %g');
   Add('render-status-log-bufferdepth', 'Buffer depth: %s');
@@ -924,13 +937,6 @@ begin
   Add('options-tab-gradient-lumbetween', 'Luminance range ');
   Add('options-tab-gradient-numtries', 'Number of tries ');
   Add('options-tab-gradient-trylength', 'Try length ');
-  Add('options-tab-upr-title', 'UltraFractal ');
-  Add('options-tab-upr-paramdefaults', 'Parameter defaults ');
-  Add('options-tab-upr-coloralgorithm', 'Coloring algorithm ');
-  Add('options-tab-upr-uprsize', 'Image size ');
-  Add('options-tab-upr-formula', 'Formula ');
-  Add('options-tab-upr-identifier', 'Identifier ');
-  Add('options-tab-upr-adjustdensity', 'Adjust sample density ');
   Add('options-tab-environment-title', 'Environment');
   Add('options-tab-environment-defaultparams', 'Default parameters ');
   Add('options-tab-environment-smoothpalette', 'Smooth palette ');
@@ -945,7 +951,6 @@ begin
   Add('save-type-parameters', 'Save Parameters');
   Add('save-type-allparameters', 'Save All Parameters');
   Add('save-type-gradient', 'Save Gradient');
-  Add('save-type-exportupr', 'Export UPR');
   Add('save-status-notitle', 'No item name given.');
   Add('save-status-invalidfilename', 'Invalid file name.');
   Add('save-status-alreadyexists', '"%s" in "%s" already exists. Do you want to replace it?');
@@ -965,7 +970,6 @@ begin
   Add('main-menu-file-saveallparams', 'Save all parameters...');
   Add('main-menu-file-smoothpalette', 'Smooth palette...');
   Add('main-menu-file-gradientbrowser', 'Gradient browser...');
-  Add('main-menu-file-exportupr', 'Export UPR...');
   Add('main-menu-file-exportflame', 'Export to flam3...');
   Add('main-menu-file-importgimp', 'Import GIMP parameters...');
   Add('main-menu-file-submitsheep', 'Submit sheep');
@@ -973,7 +977,6 @@ begin
   Add('main-menu-file-exit', 'Exit');
   Add('main-menu-edit-title', 'Edit');
   Add('main-menu-edit-saveundo', 'Save undo stack...');
-  Add('main-menu-edit-copyasupr', 'Copy as UPR');
   Add('main-menu-view-title', 'View');
   Add('main-menu-view-fullscreen', 'Full screen');
   Add('main-menu-view-editor', 'Editor');
@@ -1104,7 +1107,6 @@ begin
   Add('text-hint-redo', 'Redo last action');
   Add('text-hint-saveundo', 'Save undo list to a parameter file');
   Add('text-hint-copy', 'Copy |Copies a flame to the clipboard');
-  Add('text-hint-copyupr', 'Copy a UPR to the clipboard');
   Add('text-hint-fullscreen', 'Show the flame in fullscreen mode');
   Add('text-hint-editor', 'Show the Transform Editor');
   Add('text-hint-adjust', 'Show the Adjust window');
