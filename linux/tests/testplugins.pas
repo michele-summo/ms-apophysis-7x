@@ -9,6 +9,7 @@ type
     procedure EveryLibraryIsLoaded;
     procedure NamesAreUnique;
     procedure PluginsLoadWhenUsed;
+    procedure PluginsLoadFromAnotherThread;
     procedure RandomPluginsLoadAtStart;
     procedure CatalogDescribesEveryPlugin;
     procedure UnusableFileIsReportedOnce;
@@ -62,6 +63,31 @@ begin
     AssertEquals('una volta sola', 1, LoadedPluginCount);
     p.x := 0.1; p.y := 0.2; p.z := 0; p.c := 0; cp.xform[0].NextPoint(p);
   finally cp.Free; end;
+end;
+
+// L'anteprima carica i plugin nel suo thread, dove la memoria sta oltre i primi 4 GB
+type
+  TUser = class(TThread)
+    Problem: string;
+    procedure Execute; override;
+  end;
+
+procedure TUser.Execute;
+var cp: TControlPoint;
+begin
+  try
+    cp := TControlPoint.Create;
+    try cp.xform[0].density := 1; cp.xform[0].SetVariation(NumBuiltinVars + 1, 1); cp.Prepare; cp.xform[0].Prepare;
+    finally cp.Free; end;
+  except on e: Exception do Problem := e.ClassName + ': ' + e.Message; end;
+end;
+
+procedure TTestPluginSet.PluginsLoadFromAnotherThread;
+var u: TUser; before: Integer;
+begin
+  before := LoadedPluginCount; u := TUser.Create(True);
+  try u.Start; u.WaitFor; AssertEquals('', u.Problem); AssertEquals('caricato', before + 1, LoadedPluginCount);
+  finally u.Free; end;
 end;
 
 procedure TTestPluginSet.RandomPluginsLoadAtStart;

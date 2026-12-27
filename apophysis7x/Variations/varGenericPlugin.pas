@@ -39,7 +39,7 @@ unit varGenericPlugin;
 interface
 
 uses
-  BaseVariation,  XFormMan,  Settings,
+  dynlibs, BaseVariation,  XFormMan,  Settings,
   Classes,  //TStrings/TStringList
   SysUtils, //FindFirst/FindNext/FindClose
   Forms;  //MessageBox
@@ -49,7 +49,7 @@ type
 
   TPluginData = record
     Instance: Integer;
-    PluginHandle: THandle;
+    PluginHandle: TLibHandle;   // THandle has only 32 bits on Linux
     PluginClass: TPluginVariationClass;
 
     PluginVarGetName:           function: PAnsiChar; cdecl;
