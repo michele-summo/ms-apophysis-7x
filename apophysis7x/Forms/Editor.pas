@@ -30,11 +30,11 @@ unit Editor;
 interface
 
 uses
-  Windows, Messages, SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
+  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
   ExtCtrls, StdCtrls, ComCtrls, Math, Menus, ToolWin, Registry,
   Grids, ValEdit, Buttons, ImgList, Types,  StrUtils , Curves,
   ControlPoint, XForm, cmap, CustomDrawControl,
-  RenderingInterface, Translation, RenderThread, System.ImageList;
+  RenderingInterface, Translation, RenderThread;
 
 type
   TEditForm = class(TForm)
@@ -562,9 +562,9 @@ function ScaleTrianglePoint(t: TTriangle; x, y, scale: double): TTriangle;
 implementation
 
 uses
-  Main, Global, Adjust, Mutate, XformMan;
+  Main, Global, Adjust, Mutate, XFormMan, ScanBuf;
 
-{$R *.DFM}
+{$R *.lfm}
 
 { Triangle transformations }
 
@@ -1368,7 +1368,6 @@ var
   txx, txy, tyx, tyy: double;
   str, vvstr: string;
 
-  bf: TBlendFunction;
   RenderCP : TControlPoint;
   Renderer : TRenderer;
   bm : TBitmap;
@@ -1430,25 +1429,18 @@ begin
         Render.SetCP(RenderCp);
         Render.Render;
 
-        bf.BlendOp := AC_SRC_OVER;
-        bf.BlendFlags := 0;
-        bf.SourceConstantAlpha := 255 - EditorPreviewTransparency;
-        bf.AlphaFormat := 0;
         bm := TBitmap.Create;
         bm.Width := p0;
         bm.Height := p1;
         bm.Assign(Render.GetImage);
 
         //Windows.BitBlt(Handle, 0, 0,
-        Windows.AlphaBlend(Handle, 0, 0,
-         TriangleView.Width, TriangleView.Height,
-          bm.Canvas.Handle, 0, 0,
-          //$CC0020);
-          bm.Width, bm.Height, bf);
+        // il fondo e' gia' riempito con EditorBkgColor: si sfuma verso quel colore
+        BlendBitmap(bm, EditorBkgColor, 255 - EditorPreviewTransparency);
+        StretchDraw(Rect(0, 0, TriangleView.Width, TriangleView.Height), bm);
 
         RenderCp.Destroy;
         try
-          bm.Dormant;
           bm.FreeImage;
         finally
           bm.Free;
@@ -2743,7 +2735,7 @@ begin
   Registry := TRegistry.Create;
   try
     Registry.RootKey := HKEY_CURRENT_USER;
-    if Registry.OpenKey('Software\' + APP_NAME + '\Forms\Editor', False) then
+    if Registry.OpenKey('Software\' + APP_REGKEY + '\Forms\Editor', False) then
     begin
     { Size and position }
       if Registry.ValueExists('Left') then
@@ -3070,7 +3062,7 @@ begin
   try
     Registry.RootKey := HKEY_CURRENT_USER;
     { Defaults }
-    if Registry.OpenKey('\Software\' + APP_NAME + '\Forms\Editor', True) then
+    if Registry.OpenKey('\Software\' + APP_REGKEY + '\Forms\Editor', True) then
     begin
       { Options }
 //      Registry.WriteBool('UseFlameBackground', UseFlameBackground);
@@ -3935,6 +3927,7 @@ end;
 
 procedure TEditForm.UpdateColorBar;
 var
+  sb: TScanBuffer;
   BitMap:TBitmap;
   Row:pRGBTripleArray;
   i:integer;
@@ -3944,7 +3937,8 @@ begin
     Bitmap.PixelFormat := pf24bit;
     BitMap.Width := 256;
     BitMap.Height := 1;
-    Row := Bitmap.Scanline[0];
+    sb := TScanBuffer.Create(Bitmap.Width, Bitmap.Height);
+    Row := sb[0];
     for i := 0 to 255 do
       with Row[i] do
       begin
@@ -3953,6 +3947,7 @@ begin
         rgbtBlue  := MainCP.cmap[i][2];
       end;
 
+    sb.Commit(Bitmap); sb.Free;
     EditForm.ColorBarPicture.Picture.Graphic := Bitmap;
     EditForm.ColorBarPicture.Refresh;
   finally
@@ -6010,22 +6005,15 @@ end;
 
 procedure TEditForm.KeyInput(str:string);
 var
-  Inp: TInput;
-  I: Integer;
+  c: TWinControl;
 begin
-  for I := 1 to Length(Str) do
+  c := ActiveControl;
+  if c is TCustomGrid then
   begin
-    Inp.Itype := INPUT_KEYBOARD;
-    Inp.ki.wVk := Ord(UpCase(Str[i]));
-    Inp.ki.dwFlags := 0;
-    SendInput(1, Inp, SizeOf(Inp));
-    Inp.Itype := INPUT_KEYBOARD;
-    Inp.ki.wVk := Ord(UpCase(Str[i]));
-    Inp.ki.dwFlags := KEYEVENTF_KEYUP;
-    SendInput(1, Inp, SizeOf(Inp));
-    Application.ProcessMessages;
-    Sleep(1);
-  end; 
+    TValueListEditor(c).EditorMode := True;
+    c := TValueListEditor(c).Editor;
+  end;
+  if c is TCustomEdit then TCustomEdit(c).SelText := str;
 end;
 
 procedure TEditForm.ToolButton12Click(Sender: TObject);

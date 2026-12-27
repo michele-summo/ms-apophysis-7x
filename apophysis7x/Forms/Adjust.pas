@@ -25,9 +25,9 @@ unit Adjust;
 interface
 
 uses
-  Windows, Messages, SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
-  StdCtrls, ExtCtrls, ComCtrls, Buttons, Menus, AppEvnts, CurvesControl,
-  ControlPoint, Cmap, RenderingInterface, Translation;
+  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
+  StdCtrls, ExtCtrls, ComCtrls, Buttons, Menus, CurvesControl,
+  ControlPoint, cmap, RenderingInterface, Translation;
 
 const
   WM_UPDATE_PARAMS = WM_APP + 5439;
@@ -104,7 +104,7 @@ type
     mnuBlur: TMenuItem;
     mnuFrequency: TMenuItem;
     SaveDialog: TSaveDialog;
-    ApplicationEvents: TApplicationEvents;
+    ApplicationEvents: TApplicationProperties;
     TabSheet4: TTabSheet;
     btnPreset1: TButton;
     btnPreset2: TButton;
@@ -395,9 +395,9 @@ implementation
 //uses Main, Global, Registry, Mutate, Editor, Save, Browser;
 uses
   RndFlame, Main, cmapdata, Math, Browser, Editor, Global,
-  Save, Mutate, ClipBrd, GradientHlpr, Registry, Curves;
+  Save, Mutate, ClipBrd, GradientHlpr, Registry, Curves, ScanBuf;
 
-{$R *.DFM}
+{$R *.lfm}
 
 procedure TAdjustForm.SetCurvesCp(ccp: TControlPoint);
 begin
@@ -506,6 +506,7 @@ end;
 
 procedure TAdjustForm.DrawPreview;
 var
+  sb: TScanBuffer;
   i: integer;
   Row: pRGBTripleArray;
   BitMap: TBitMap;
@@ -534,7 +535,8 @@ begin
     Bitmap.PixelFormat := pf24bit;
     BitMap.Width := 256;
     BitMap.Height := 1;
-    Row := Bitmap.Scanline[0];
+    sb := TScanBuffer.Create(Bitmap.Width, Bitmap.Height);
+    Row := sb[0];
     for i := 0 to 255 do
       with Row[i] do
       begin
@@ -543,6 +545,7 @@ begin
         rgbtBlue  := cp.cmap[i][2];
       end;
 
+    sb.Commit(Bitmap); sb.Free;
     GradientImage.Picture.Graphic := Bitmap;
     GradientImage.Refresh;
   finally
@@ -669,7 +672,7 @@ begin
       end;
   end;
 
-  Sendmessage(cmbPalette.Handle, CB_SETDROPPEDWIDTH , cmbPalette.width * 2, 0);
+  cmbPalette.ItemWidth := cmbPalette.width * 2;
   SetCurvesCp(MainCp);
 end;
 
@@ -682,7 +685,7 @@ begin
   Registry := TRegistry.Create;
   try
     Registry.RootKey := HKEY_CURRENT_USER;
-    if Registry.OpenKey('\Software\' + APP_NAME + '\Forms\Adjust', True) then
+    if Registry.OpenKey('\Software\' + APP_REGKEY + '\Forms\Adjust', True) then
     begin
       Registry.WriteInteger('Top', AdjustForm.Top);
       Registry.WriteInteger('Left', AdjustForm.Left);
@@ -713,7 +716,7 @@ begin
   Registry := TRegistry.Create;
   try
     Registry.RootKey := HKEY_CURRENT_USER;
-    if Registry.OpenKey('Software\' + APP_NAME + '\Forms\Adjust', False) then
+    if Registry.OpenKey('Software\' + APP_REGKEY + '\Forms\Adjust', False) then
     begin
       if Registry.ValueExists('Left') then
         AdjustForm.Left := Registry.ReadInteger('Left');
@@ -726,7 +729,7 @@ begin
       Registry.CloseKey;
     end;
 
-    if Registry.OpenKey('Software\' + APP_NAME + '\ImageSizePresets', False) then
+    if Registry.OpenKey('Software\' + APP_REGKEY + '\ImageSizePresets', False) then
     begin
       for i:=1 to 3 do begin
         strx:='Preset'+IntToStr(i)+'Left';
@@ -1656,6 +1659,7 @@ end;
 procedure TAdjustForm.cmbPaletteDrawItem(Control: TWinControl;
   Index: Integer; Rect: TRect; State: TOwnerDrawState);
 var
+  sb: TScanBuffer;
   i, j: integer;
   Row: pRGBTripleArray;
   Bitmap: TBitmap;
@@ -1671,9 +1675,10 @@ begin
   BitMap.Width := 256;
   BitMap.Height := 100;
 
+    sb := TScanBuffer.Create(Bitmap.Width, Bitmap.Height);
   for j := 0 to Bitmap.Height - 1 do
   begin
-    Row := Bitmap.Scanline[j];
+    Row := sb[j];
     for i := 0 to Bitmap.Width - 1 do
     begin
       with Row[i] do
@@ -1684,6 +1689,7 @@ begin
       end
     end
   end;
+    sb.Commit(Bitmap); sb.Free;
   with Control as TComboBox do
   begin
     Canvas.Rectangle(Rect);
@@ -1963,7 +1969,7 @@ begin
     else exit;
 
     Registry.RootKey := HKEY_CURRENT_USER;
-    if Registry.OpenKey('\Software\' + APP_NAME + '\ImageSizePresets', True) then
+    if Registry.OpenKey('\Software\' + APP_REGKEY + '\ImageSizePresets', True) then
     begin
       Registry.WriteInteger('Preset'+IntToStr(n)+'Left', Preset[n].Left);
       Registry.WriteInteger('Preset'+IntToStr(n)+'Top', Preset[n].Top);

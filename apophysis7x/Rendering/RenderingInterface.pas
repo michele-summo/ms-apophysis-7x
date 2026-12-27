@@ -25,8 +25,9 @@ unit RenderingInterface;
 interface
 
 uses
-  Windows, Graphics, Classes, RenderingCommon,
-  Controlpoint, ImageMaker, PngImage, Translation;
+  NoiseReduction,
+  LCLIntf, LCLType, WinCompat, Graphics, Classes, RenderingCommon,
+  ControlPoint, ImageMaker, PngImage, Translation;
 
 ///////////////////////////////////////////////////////////////////////////////
 //
@@ -50,11 +51,8 @@ type
     Green,
     Blue:
 
-    {$ifdef Apo7X64}
     double
-    {$else}
-    single
-    {$endif};
+    ;
   end;
   PColorMapColor = ^TColorMapColor;
   TColorMapArray = array[0..255] of TColorMapColor;
@@ -100,6 +98,11 @@ type
 
     BucketWidth, BucketHeight: int64;
     BucketSize: int64;
+    SampledSize: int64;         // buckets without the margin: the number of points depends on them
+    FMargin: integer;           // buckets around the picture, for the noise reduction
+    FNoise: TNoiseSettings;
+    FReserve: integer;
+    FKeepBuckets, FBucketsReduced: boolean;
 
     sample_density: extended;
     oversample: integer;
@@ -109,6 +112,7 @@ type
     FCP: TControlPoint;
     FStop: integer;//boolean;
     FHibernated: boolean;
+    FPaused: boolean;
 
     FImageMaker: TImageMaker;
 
@@ -153,6 +157,8 @@ type
 
     procedure Trace(const str: string);
     procedure TimeTrace(const str: string);
+    procedure Develop(YOffset: integer = 0);
+    procedure CalcMargin;
   public
     constructor Create; virtual;
     destructor Destroy; override;
@@ -198,6 +204,15 @@ type
         read FNumSlices;
     property Slice: integer
         read FSlice;
+    property Noise: TNoiseSettings
+        read FNoise
+       write FNoise;
+    // for who will change the noise settings after the rendering: pixels to calculate around the picture...
+    property ReserveMargin: integer
+       write FReserve;
+    // ...and true to keep the counters as they were (the adaptive density needs a second buffer)
+    property KeepBuckets: boolean
+       write FKeepBuckets;
     property NumThreads: integer
         read FNumThreads
        write FNumThreads;
@@ -313,8 +328,12 @@ procedure TBaseRenderer.CalcBufferSizeMM;
 begin
   oversample := fcp.spatial_oversample;
   gutter_width := (FImageMaker.GetFilterSize - oversample) div 2;
+  CalcMargin;
   BucketHeight := oversample * image_height + 2 * gutter_width;
   Bucketwidth := oversample * image_width + 2 * gutter_width;
+  SampledSize := BucketWidth * BucketHeight;
+  inc(BucketWidth, 2 * FMargin);
+  inc(BucketHeight, 2 * FMargin);
   BucketSize := BucketWidth * BucketHeight;
 end;
 procedure TBaseRenderer.RenderMM;
@@ -389,6 +408,7 @@ begin
     fcp.center[1] := center_base + fcp.height * slice / (fcp.pixels_per_unit * zoom_scale);
     CreateCameraMM;
     ClearBuckets;
+    FBucketsReduced := false;
     fcp.actual_density := 0;
 
     t := Now;
@@ -397,8 +417,7 @@ begin
 
     if FStop = 0 then begin
       TimeTrace(TextByKey('common-trace-creating-simple'));
-      FImageMaker.OnProgress := FOnProgress;
-      FImageMaker.CreateImage(Slice * fcp.height);
+      Develop(Slice * fcp.height);
     end;
   end;
 
@@ -533,6 +552,7 @@ end;
 ///////////////////////////////////////////////////////////////////////////////
 procedure TBaseRenderer.Pause;
 begin
+  FPaused := true;
   PauseTime := Now;
 
   TimeTrace(TextByKey('common-trace-pausing'));
@@ -542,6 +562,7 @@ procedure TBaseRenderer.UnPause;
 var
   tNow: TDateTime;
 begin
+  FPaused := false;
   tNow := Now;
   RenderTime := RenderTime + (tNow - PauseTime);
 
@@ -598,8 +619,7 @@ function TBaseRenderer.GetImage: TBitmap;
 begin
   if FStop > 0 then begin
     assert(false);
-    FImageMaker.OnProgress := FOnProgress;
-    FImageMaker.CreateImage;
+    Develop;
   end;
   Result := FImageMaker.GetImage;
 end;
@@ -608,8 +628,7 @@ procedure TBaseRenderer.GetImageAndDelete(target:tBitmap);
 begin
   if FStop > 0 then begin
     assert(false);
-    FImageMaker.OnProgress := FOnProgress;
-    FImageMaker.CreateImage;
+    Develop;
   end;
   FImageMaker.GetImageAndDelete(target);
 end;
@@ -643,8 +662,7 @@ begin
   FImageMaker.SetCP(FCP);
   FImageMaker.Init;
 
-  FImageMaker.OnProgress := FOnProgress;
-  FImageMaker.CreateImage;
+  Develop;
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -652,8 +670,7 @@ procedure TBaseRenderer.SaveImage(const FileName: String);
 begin
   if FStop > 0 then begin
     TimeTrace(Format(TextByKey('common-trace-creating-detailed'), [fcp.actual_density]));
-    FImageMaker.OnProgress := FOnProgress;
-    FImageMaker.CreateImage;
+    Develop;
   end;
   TimeTrace(TextByKey('common-trace-saving'));
   FImageMaker.SaveImage(FileName);
@@ -689,10 +706,10 @@ begin
 
   corner_x := fcp.center[0] - fcp.Width / ppux / 2.0;
   corner_y := fcp.center[1] - fcp.Height / ppuy / 2.0;
-  t0 := gutter_width / (oversample * ppux);
-  t1 := gutter_width / (oversample * ppuy);
-  t2 := (2 * max_gutter_width - gutter_width) / (oversample * ppux);
-  t3 := (2 * max_gutter_width - gutter_width) / (oversample * ppuy);
+  t0 := (gutter_width + FMargin) / (oversample * ppux);
+  t1 := (gutter_width + FMargin) / (oversample * ppuy);
+  t2 := (2 * max_gutter_width - gutter_width + FMargin) / (oversample * ppux);
+  t3 := (2 * max_gutter_width - gutter_width + FMargin) / (oversample * ppuy);
 
   camX0 := corner_x - t0;
   camY0 := corner_y - t1 + shift;
@@ -735,8 +752,8 @@ begin
   ppuy := fcp.pixels_per_unit * scale;
   // todo field stuff
   shift := 0;
-  t0 := gutter_width / (oversample * ppux);
-  t1 := gutter_width / (oversample * ppuy);
+  t0 := (gutter_width + FMargin) / (oversample * ppux);
+  t1 := (gutter_width + FMargin) / (oversample * ppuy);
   corner_x := fcp.center[0] - image_width / ppux / 2.0;
   corner_y := fcp.center[1] - image_height / ppuy / 2.0;
 
@@ -775,6 +792,10 @@ begin
   gutter_width := (FImageMaker.GetFilterSize - oversample) div 2;
   BucketWidth := oversample * fcp.Width + 2 * max_gutter_width;
   BucketHeight := oversample * fcp.Height + 2 * max_gutter_width;
+  CalcMargin;
+  SampledSize := BucketWidth * BucketHeight;
+  inc(BucketWidth, 2 * FMargin);
+  inc(BucketHeight, 2 * FMargin);
   BucketSize := BucketWidth * BucketHeight;
 end;
 
@@ -808,7 +829,40 @@ begin
   end;
 
   // share the buffer with imagemaker
-  FImageMaker.SetBucketData(GetBucketsPtr, BucketWidth, BucketHeight, 64);
+  FImageMaker.SetBucketData(GetBucketsPtr, BucketWidth, BucketHeight, 64, FMargin);
+end;
+
+procedure TBaseRenderer.CalcMargin;
+begin
+  FMargin := Max(FNoise.Margin(oversample), FReserve * oversample);
+  FBucketsReduced := false;
+end;
+
+// From the counters to the picture, with the noise reduction
+procedure TBaseRenderer.Develop(YOffset: integer);
+var
+  work: TBucketArray;
+  i: integer;
+begin
+  work := Buckets;
+  if FNoise.Active then TimeTrace(TextByKey('common-trace-reducingnoise'));
+  if FNoise.OnBuckets and not FBucketsReduced then begin
+    if FKeepBuckets then begin
+      work := nil;
+      SetLength(work, Length(Buckets));
+      for i := 0 to High(work) do work[i] := Copy(Buckets[i]);
+    end
+    else
+      FBucketsReduced := true;
+    ReduceBuckets(work, BucketWidth, BucketHeight, FNoise, oversample, FNumThreads);
+  end;
+  FImageMaker.SetBucketData(work, BucketWidth, BucketHeight, 64, FMargin);
+  FImageMaker.Reduced := FBucketsReduced or (work <> Buckets);
+  FImageMaker.Noise := FNoise;
+  FImageMaker.Threads := FNumThreads;
+  FImageMaker.OnProgress := FOnProgress;
+  FImageMaker.CreateImage(YOffset);
+  if work <> Buckets then FImageMaker.SetBucketData(GetBucketsPtr, BucketWidth, BucketHeight, 64, FMargin);
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -817,7 +871,7 @@ begin
   FCP.actual_density := FCP.sample_density * FRenderer.FBatch / FRenderer.FNumBatches;
   imgmkr.SetCP(FCP);
   imgmkr.Init;
-  imgmkr.SetBucketData(FRenderer.GetBucketsPtr, FRenderer.BucketWidth, FRenderer.BucketHeight, 64);
+  imgmkr.SetBucketData(FRenderer.GetBucketsPtr, FRenderer.BucketWidth, FRenderer.BucketHeight, 64, FRenderer.FMargin);
   imgmkr.CreateImage;
 end;
 
@@ -860,8 +914,7 @@ begin
     end;
 
     Operation(opSampling);
-    FImageMaker.OnProgress := FOnProgress;
-    FImageMaker.CreateImage;
+    Develop;
   end;
 end;
 
@@ -894,7 +947,7 @@ begin
   //////////////// <SetPixels>
   Randomize;
 
-  NSamples := Round(sample_density * NrSlices * bucketSize / (oversample * oversample));
+  NSamples := Round(sample_density * NrSlices * SampledSize / (oversample * oversample));
   FNumBatches := Round(nsamples / (fcp.nbatches * SUB_BATCH_SIZE));
   if FNumBatches = 0 then FNumBatches := 1;
   FMinBatches := Round(FNumBatches * FMinDensity / fcp.sample_density);
@@ -928,8 +981,7 @@ begin
       TimeTrace(Format(TextByKey('common-trace-creating-detailed'), [fcp.actual_density]));
 
     //Operation(opSampling);
-    FImageMaker.OnProgress := FOnProgress;
-    FImageMaker.CreateImage;
+    Develop;
   end;
 
 end;

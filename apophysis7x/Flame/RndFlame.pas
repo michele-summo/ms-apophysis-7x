@@ -25,7 +25,7 @@ unit RndFlame;
 interface
 
 uses
-  ControlPoint, Xform;
+  ControlPoint, XForm;
 
 function RandomFlame(SourceCP: TControlPoint= nil; algorithm: integer = 0): TControlPoint;
 

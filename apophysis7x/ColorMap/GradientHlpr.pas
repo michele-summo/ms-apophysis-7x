@@ -26,7 +26,7 @@ unit GradientHlpr;
 interface
 
 uses
-  windows, Graphics, Cmap;
+  LCLIntf, LCLType, WinCompat, Graphics, cmap;
 
 const
   PixelCountMax = 32768;

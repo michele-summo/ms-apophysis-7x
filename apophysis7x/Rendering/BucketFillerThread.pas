@@ -26,7 +26,7 @@ unit BucketFillerThread;
 interface
 
 uses
-  Classes, Windows, ControlPoint, RenderingInterface, XForm;
+  Classes, LCLIntf, LCLType, WinCompat, ControlPoint, RenderingInterface, XForm;
 
 type
   TBucketFillerThread = class(TThread)
@@ -40,7 +40,8 @@ type
     batchcounter: Pinteger;
 
     ColorMap: TColorMapArray;
-    CriticalSection: TRTLCriticalSection;
+    CriticalSection: ^TRTLCriticalSection; // condivisa con il renderer: una copia non proteggerebbe nulla
+    Paused: boolean;                       // su Linux un thread non puo' sospenderne un altro
 
     AddPointsProc: procedure (const points: TPointsArray) of object;
 
@@ -86,17 +87,19 @@ begin
 
   bc := 0;
   while (not Terminated) and (bc < Nrbatches) do begin
+    while Paused and not Terminated do Sleep(50);
+    if Terminated then Break;
     fcp.iterateXYC(SUB_BATCH_SIZE, points);
 
     try
-      EnterCriticalSection(CriticalSection);
+      EnterCriticalSection(CriticalSection^);
 
       AddPointsProc(Points);
 
       Inc(batchcounter^);
       bc := batchcounter^
     finally
-      LeaveCriticalSection(CriticalSection);
+      LeaveCriticalSection(CriticalSection^);
     end;
   end;
   //RenderForm.Output.Lines.Add(' . . . > Filler thread #' + IntToStr(ThreadID) + ' Finished');

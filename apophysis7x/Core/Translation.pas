@@ -46,10 +46,10 @@ procedure ListLanguages;
 var
   searchResult: TSearchRec;
 begin
-  if FindFirst(ExtractFilePath(Application.ExeName) + 'Languages\*.xml', faAnyFile, searchResult) = 0 then
+  if FindFirst(ExtractFilePath(Application.ExeName) + 'Languages' + PathDelim + '*.xml', faAnyFile, searchResult) = 0 then
   begin
     repeat
-      AvailableLanguages.Add(ExtractFilePath(Application.ExeName) + 'Languages\' + searchResult.Name);
+      AvailableLanguages.Add(ExtractFilePath(Application.ExeName) + 'Languages' + PathDelim + searchResult.Name);
     until (FindNext(searchResult) <> 0);
     SysUtils.FindClose(searchResult);
   end;
@@ -145,6 +145,35 @@ begin
 	Add('common-trace-stopping', 'Stopping render');
 	Add('common-trace-saving', 'Saving image...');
 	Add('common-trace-creating-simple', 'Creating image...');
+	Add('common-trace-reducingnoise', 'Reducing noise...');
+	Add('noise-title', 'Noise reduction');
+	Add('noise-summary', '%s, strength %d, radius %d');
+	Add('noise-summary-speckles', 'isolated points %d');
+	Add('noise-open', 'Settings and preview...');
+	Add('noise-method', 'Algorithm');
+	Add('noise-method-none', 'None');
+	Add('noise-method-adaptive', 'Adaptive density');
+	Add('noise-method-nlm', 'Non-local means');
+	Add('noise-method-adaptivenlm', 'Adaptive density + non-local means');
+	Add('noise-method-bilateral', 'Bilateral');
+	Add('noise-method-median', 'Median');
+	Add('noise-hint-none', 'The picture is left as it is, except for the isolated points.');
+	Add('noise-hint-adaptive', 'Spreads the points where they are few. The best start for flames: it keeps lines and brightness.');
+	Add('noise-hint-nlm', 'Averages the parts of the picture that look alike. Good for fine, regular textures.');
+	Add('noise-hint-adaptivenlm', 'Both, one after the other. The smoothest and the slowest.');
+	Add('noise-hint-bilateral', 'Averages near pixels with similar colours. Good for soft surfaces with sharp edges.');
+	Add('noise-hint-median', 'The middle value of the near pixels. Removes grain, but rounds the thin lines.');
+	Add('noise-strength', 'Strength');
+	Add('noise-radius', 'Radius (pixels)');
+	Add('noise-speckles', 'Remove isolated points');
+	Add('noise-detail', 'Original detail kept (%)');
+	Add('noise-zoom', 'Zoom');
+	Add('noise-zoom-fit', 'Fit');
+	Add('noise-compare', 'Original on the left (drag the line)');
+	Add('noise-reset', 'Defaults');
+	Add('noise-preview-info', 'Preview %dx%d, quality %g: the same grain, pixel by pixel, as the final render.');
+	Add('noise-final-info', 'Finished render, %dx%d.');
+	Add('noise-failed', 'The preview could not be rendered.');
 	Add('common-trace-creating-detailed', 'Creating image with quality: %f...');
 	Add('common-trace-rendering-oneslice', 'Rendering...');
 	Add('common-trace-rendering-multipleslices', 'Rendering slice %d of %d...');
@@ -422,7 +451,7 @@ begin
 	Add('mutation-maintainsymmetry', 'Maintain symmetry');
 	Add('mutation-previous', 'Previous');
   Add('options-title', 'Settings ');
-	Add('options-restartnotice', 'You must restart Apophysis 7x to make your changes have effect');
+	Add('options-restartnotice', 'You must restart Apophysis MS to make your changes have effect');
 	Add('options-tab-general-title', 'General ');
   Add('options-tab-general-language', 'Language file');
 	Add('options-tab-general-multithreading', 'Multithreading ');
@@ -617,7 +646,7 @@ begin
 	Add('main-menu-help-title', '?');
 	Add('main-menu-help-contents', 'Contents');
 	Add('main-menu-help-aboutalgorithm', 'About fractal flames...');
-	Add('main-menu-help-aboutapophysis', 'About Apophysis 7x...');
+	Add('main-menu-help-aboutapophysis', 'About Apophysis MS...');
 	Add('main-toolbar-listviewmode-classic', 'Classic view');
 	Add('main-toolbar-listviewmode-icons', 'Thumbnail view');
 	Add('main-toolbar-togglealpha', 'Show transparency');

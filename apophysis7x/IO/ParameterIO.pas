@@ -510,7 +510,7 @@ begin
 //  if cp1.cmapindex >= 0 then pal := pal + 'gradient="' + IntToStr(cp1.cmapindex) + '" ';
 
   try
-    parameters := 'version="Apophysis 7X" ';
+    parameters := 'version="Apophysis MS" ';
     if cp1.time <> 0 then
       parameters := parameters + format('time="%g" ', [cp1.time]);
 

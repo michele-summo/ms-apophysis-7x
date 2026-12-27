@@ -1,0 +1,291 @@
+{ Test dell'interfaccia: le finestre si aprono e l'anteprima viene calcolata e mostrata. }
+unit testgui;
+{$mode delphi}{$H+}
+interface
+uses Classes, SysUtils, Forms, Controls, ExtCtrls, Menus, Graphics, LCLIntf, fpcunit, testregistry, ScanBuf,
+  Main, Tracer, About, Adjust, Browser, Editor, FormExport, formPostProcess, FormRender, Fullscreen, ImageColoring,
+  LoadTracker, Mutate, Options, Save, SavePreset, SplashForm, Template, Curves, Global, varGenericPlugin,
+  NoiseForm, NoiseReduction, RenderingInterface, RenderingImplementation;
+type
+  TErrorSink = class procedure Handle(Sender: TObject; E: Exception); end;
+  TFormCase = class(TTestCase)
+  private FForm: TForm;
+  protected procedure RunTest; override;
+  public constructor CreateFor(f: TForm);
+  end;
+  TTestGui = class(TTestCase)
+  private procedure WaitLit(const what: string);
+  published
+    procedure SplashProgress;
+    procedure NameIsApophysisMS;
+    procedure PreviewIsDrawn;
+    procedure SelectingAnotherFlameRedraws;
+    procedure MenusOpenWorkingTools;
+    procedure FullscreenRenders;
+    procedure RenderToFile;
+    procedure NoisePreview;
+    procedure NoiseAfterTheRender;
+  end;
+procedure CreateForms;
+procedure Pump(ms: Integer);
+procedure RegisterGuiTests;
+implementation
+var LastError: string; Sink: TErrorSink;
+
+procedure TErrorSink.Handle(Sender: TObject; E: Exception);
+begin
+  LastError := LastError + E.ClassName + ': ' + E.Message + ' ' + BackTraceStrFunc(ExceptAddr) + LineEnding;
+  DumpExceptionBackTrace(StdErr);
+end;
+
+procedure Pump(ms: Integer);
+var t: QWord;
+begin
+  t := GetTickCount64;
+  repeat Application.ProcessMessages; CheckSynchronize; SysUtils.Sleep(5) until GetTickCount64 - t >= QWord(ms);
+end;
+
+// con APO_SHOTS=cartella salva le immagini delle finestre provate
+procedure Photograph(f: TForm; const suffix: string = '');
+var b: TBitmap; p: TPortableNetworkGraphic;
+begin
+  if GetEnvironmentVariable('APO_SHOTS') = '' then exit;
+  Pump(300); b := f.GetFormImage; p := TPortableNetworkGraphic.Create;
+  try p.Assign(b); p.SaveToFile(IncludeTrailingPathDelimiter(GetEnvironmentVariable('APO_SHOTS')) + f.ClassName + suffix + '.png'); finally p.Free; b.Free; end;
+end;
+
+procedure CreateForms;
+begin
+  Application.OnException := Sink.Handle;
+  Application.ShowMainForm := False;
+  SplashWindow := TSplashWindow.Create(Application);
+  Application.CreateForm(TMainForm, MainForm);
+  // la finestra principale apre questo file al posto delle 100 fractali casuali
+  RememberLastOpenFile := True; LastOpenFile := GetEnvironmentVariable('APO_FLAME'); LastOpenFileEntry := 1;
+  Application.CreateForm(TTraceForm, TraceForm);
+  Application.CreateForm(TAboutForm, AboutForm);
+  Application.CreateForm(TAdjustForm, AdjustForm);
+  Application.CreateForm(TGradientBrowser, GradientBrowser);
+  Application.CreateForm(TEditForm, EditForm);
+  Application.CreateForm(TExportDialog, ExportDialog);
+  Application.CreateForm(TfrmPostProcess, frmPostProcess);
+  Application.CreateForm(TRenderForm, RenderForm);
+  Application.CreateForm(TFullscreenForm, FullscreenForm);
+  Application.CreateForm(TfrmImageColoring, frmImageColoring);
+  Application.CreateForm(TLoadForm, LoadForm);
+  Application.CreateForm(TMutateForm, MutateForm);
+  Application.CreateForm(TOptionsForm, OptionsForm);
+  Application.CreateForm(TSaveForm, SaveForm);
+  Application.CreateForm(TSavePresetForm, SavePresetForm);
+  Application.CreateForm(TTemplateForm, TemplateForm);
+  Application.CreateForm(TCurvesForm, CurvesForm);
+end;
+
+constructor TFormCase.CreateFor(f: TForm);
+begin inherited CreateWith('RunTest', f.ClassName); FForm := f; TestName := f.ClassName; end;
+
+procedure TFormCase.RunTest;
+begin
+  LastError := '';
+  FForm.Show; Pump(250);
+  AssertEquals('errori all''apertura', '', LastError);
+  AssertTrue('finestra non visibile', FForm.Visible);
+  Photograph(FForm);
+  if FForm <> MainForm then FForm.Close; Pump(50);
+  AssertEquals('errori alla chiusura', '', LastError);
+end;
+
+// pixel colorati di un'immagine (i segni bianchi o grigi non contano)
+function Colored(g: TGraphic): Integer;
+var s: TScanBuffer; x, y: Integer;
+begin
+  Result := 0;
+  if not (g is TCustomBitmap) or g.Empty then Exit;
+  s := TScanBuffer.CreateFrom(TCustomBitmap(g));
+  try for y := 0 to s.Height - 1 do for x := 0 to s.Width - 1 do
+    if Abs(Integer(PByte(s[y])[x * 3]) - Integer(PByte(s[y])[x * 3 + 2])) > 8 then Inc(Result);
+  finally s.Free; end;
+end;
+
+procedure SaveShot(f: TForm; const n: string);
+var b: TBitmap; dir: string;
+begin
+  dir := GetEnvironmentVariable('APO_SHOTS'); if dir = '' then Exit;
+  b := f.GetFormImage;
+  try b.SaveToFile(IncludeTrailingPathDelimiter(dir) + n + '.bmp'); finally b.Free; end;
+end;
+
+procedure TTestGui.WaitLit(const what: string);
+var t: QWord; n: Integer;
+begin
+  LastError := ''; t := GetTickCount64;
+  repeat
+    Pump(200); n := Colored(MainForm.Image.Picture.Graphic);
+    if n > 500 then Break;
+  until GetTickCount64 - t > 15000;
+  AssertEquals('', LastError);
+  AssertTrue(what + ': anteprima vuota', n > 500);
+end;
+
+procedure TTestGui.SplashProgress;
+var s: TSplashWindow;
+begin
+  s := TSplashWindow.Create(nil);
+  try
+    s.SetInfo('prova', 50); AssertEquals('prova', s.lblInfo.Caption); AssertEquals(s.shpTrack.Width div 2, s.shpBar.Width);
+    s.SetProgress(250); AssertEquals(s.shpTrack.Width, s.shpBar.Width);
+    s.SetProgress(-3); AssertEquals(0, s.shpBar.Width);
+    s.SetInfo('altro'); AssertEquals(0, s.shpBar.Width);
+  finally s.Free; end;
+end;
+
+// il vecchio nome non deve comparire in nessun testo visibile (il link ai crediti e' ammesso)
+procedure TTestGui.NameIsApophysisMS;
+  procedure Check(const where, s: string);
+  begin
+    if Pos('sourceforge', s) > 0 then Exit;
+    AssertTrue(where + ': ' + s, (Pos('apophysis 7', LowerCase(s)) = 0) and (Pos('unofficial', LowerCase(s)) = 0));
+  end;
+var i, j: Integer; f: TCustomForm; c: TComponent;
+begin
+  AssertEquals('Apophysis MS', APP_NAME);
+  AssertTrue(MainForm.Caption, Pos('Apophysis MS', MainForm.Caption) = 1);
+  AssertTrue('firma nei file .flame', Pos('version="Apophysis MS', MainForm.RetrieveXML(MainCp)) > 0);
+  for i := 0 to Screen.CustomFormCount - 1 do begin
+    f := Screen.CustomForms[i]; Check(f.ClassName, f.Caption);
+    for j := 0 to f.ComponentCount - 1 do begin
+      c := f.Components[j];
+      if c is TControl then begin Check(f.ClassName + '.' + c.Name, TControl(c).Caption); Check(f.ClassName + '.' + c.Name, TControl(c).Hint); end;
+      if c is TMenuItem then Check(f.ClassName + '.' + c.Name, TMenuItem(c).Caption);
+    end;
+  end;
+end;
+
+procedure TTestGui.PreviewIsDrawn;
+begin
+  AssertTrue('nessuna fractale in elenco', MainForm.ListView1.Items.Count >= 2);
+  WaitLit(MainCp.name);
+end;
+
+procedure TTestGui.SelectingAnotherFlameRedraws;
+var first: string;
+begin
+  first := MainCp.name;
+  MainForm.ListView1.Selected := MainForm.ListView1.Items[1]; Pump(100);
+  AssertTrue('selezione ignorata', MainCp.name <> first);
+  WaitLit(MainCp.name);
+end;
+
+procedure TTestGui.MenusOpenWorkingTools;
+var i: Integer; c: TComponent;
+begin
+  LastError := '';
+  MainForm.mnuMutateClick(nil); Pump(600);
+  for i := 0 to 8 do begin
+    c := MutateForm.FindComponent('Image' + IntToStr(i)); AssertTrue(c is TImage);
+    if Colored(TImage(c).Picture.Graphic) > 50 then Continue;
+    AssertTrue('la prima mutazione deve mostrare la fractale di partenza', i > 0);
+  end;
+  SaveShot(MutateForm, 'menu-mutate'); MutateForm.Close;
+  MainForm.mnuAdjustClick(nil); Pump(600);
+  AssertTrue('anteprima di Adjust vuota', Colored(AdjustForm.PreviewImage.Picture.Graphic) > 50);
+  SaveShot(AdjustForm, 'menu-adjust');
+  MainForm.mnuGradClick(nil); Pump(200);
+  AssertTrue('sfumatura vuota', Colored(AdjustForm.GradientImage.Picture.Graphic) > 50);
+  SaveShot(AdjustForm, 'menu-gradient'); AdjustForm.Close;
+  MainForm.mnuEditorClick(nil); Pump(400);
+  AssertTrue('anteprima dell''editor vuota', Colored(EditForm.PreviewImage.Picture.Graphic) > 50);
+  EditForm.Close; Pump(50);
+  AssertEquals('', LastError);
+end;
+
+procedure TTestGui.FullscreenRenders;
+var t: QWord;
+begin
+  LastError := ''; MainForm.mnuFullScreenClick(nil); t := GetTickCount64;
+  repeat Pump(200) until (Colored(FullscreenForm.Image.Picture.Graphic) > 500) or (GetTickCount64 - t > 15000);
+  SaveShot(FullscreenForm, 'fullscreen');
+  AssertTrue('schermo intero vuoto', Colored(FullscreenForm.Image.Picture.Graphic) > 500);
+  FullscreenForm.Close; Pump(100); AssertEquals('', LastError);
+end;
+
+function SameBitmap(a, b: TBitmap): Boolean;
+var p, q: TScanBuffer; y: Integer;
+begin
+  p := TScanBuffer.CreateFrom(a); q := TScanBuffer.CreateFrom(b);
+  try
+    Result := (p.Width = q.Width) and (p.Height = q.Height);
+    for y := 0 to p.Height - 1 do if Result then Result := CompareMem(p[y], q[y], p.Width * 3);
+  finally p.Free; q.Free; end;
+end;
+
+procedure TTestGui.NoisePreview;
+var w: TNoiseWindow; t: QWord; n: TNoiseSettings; b: TBitmap; m: Integer;
+begin
+  n := DefaultNoise; w := TNoiseWindow.Create(Application); b := TBitmap.Create;
+  try
+    w.Noise := n; MainCp.sample_density := 5; w.StartPreview(MainCp, 320, 240); w.Show; t := GetTickCount64;
+    repeat Pump(50) until (w.Ready <> nil) or (GetTickCount64 - t > 20000);
+    AssertTrue('anteprima non calcolata', w.Ready <> nil);
+    Pump(400); AssertTrue('senza algoritmo resta l''originale', SameBitmap(w.Original, w.Reduced));
+    for m := 1 to w.cbMethod.Items.Count - 1 do begin
+      b.Assign(w.Reduced);
+      w.cbMethod.ItemIndex := m; w.SettingsChange(w.cbMethod); Pump(500);
+      AssertFalse(w.cbMethod.Items[m] + ': l''anteprima non cambia', SameBitmap(b, w.Reduced));
+      AssertFalse(w.cbMethod.Items[m] + ': descrizione', w.lblHint.Caption = '');
+    end;
+    w.cbMethod.ItemIndex := 1; w.tbStrength.Position := 70; w.tbRadius.Position := 12; w.tbSpeckles.Position := 30; Pump(500);
+    AssertEquals(70, w.Noise.Strength); AssertEquals(12, w.Noise.Radius); AssertEquals(30, w.Noise.Speckles);
+    AssertTrue(Pos('12', NoiseSummary(w.Noise)) > 0);
+    for m := 0 to 3 do begin w.cbZoom.ItemIndex := m; w.ZoomChange(nil); Pump(60); end;
+    w.btnReset.Click; Pump(400); AssertEquals(DefaultNoise.Radius, w.Noise.Radius); AssertTrue(w.Noise.Method = nmAdaptive);
+    Photograph(w);
+    AssertEquals(LastError, '', LastError);
+  finally b.Free; w.Free; end;
+  // chiusa durante il calcolo
+  w := TNoiseWindow.Create(Application); MainCp.sample_density := 2000; w.StartPreview(MainCp, 320, 240); w.Show; Pump(200); w.Close; w.Free;
+  MainCp.sample_density := 5;
+end;
+
+procedure TTestGui.NoiseAfterTheRender;
+var r: TBaseRenderer; w: TNoiseWindow; n: TNoiseSettings;
+begin
+  r := TRenderWorkerST.Create; w := nil;
+  try
+    r.KeepBuckets := True; r.ReserveMargin := 40; MainCp.sample_density := 5; r.SetCP(MainCp); r.Render;
+    n := DefaultNoise; n.Method := nmNonLocal; w := TNoiseWindow.Create(Application); w.Noise := n; w.UseRenderer(r, MainCp); w.Show; Pump(1500);
+    AssertFalse('riduzione non applicata', SameBitmap(w.Original, w.Reduced));
+    AssertEquals(LastError, '', LastError);
+  finally w.Free; r.Free; end;
+end;
+
+procedure TTestGui.RenderToFile;
+var f: string; t: QWord; p: TPicture;
+begin
+  f := GetTempDir + 'apotest-' + IntToStr(GetProcessID) + '.png'; DeleteFile(f); LastError := '';
+  RenderForm.cp.Copy(MainCp); RenderForm.Filename := f; RenderForm.Show; Pump(100);
+  RenderForm.txtFilename.Text := f; RenderForm.cbWidth.Text := '200'; RenderForm.cbHeight.Text := '150';
+  RenderForm.txtDensity.Text := '20'; Pump(50);
+  RenderForm.PageCtrl.ActivePageIndex := 0; Photograph(RenderForm, '-settings');
+  RenderForm.btnRender.Click; t := GetTickCount64;
+  repeat Pump(100) until (FileExists(f) and not Assigned(RenderForm.Renderer)) or (GetTickCount64 - t > 20000);
+  AssertEquals('', LastError); AssertTrue('file non creato', FileExists(f));
+  p := TPicture.Create;
+  try p.LoadFromFile(f); AssertEquals(200, p.Width); AssertTrue(p.Height > 0); finally p.Free; DeleteFile(f); end;
+  RenderForm.Close;
+end;
+
+procedure RegisterGuiTests;
+var s: TTestSuite; i: Integer;
+begin
+  s := TTestSuite.Create('Interfaccia');
+  s.AddTest(TFormCase.CreateFor(MainForm));
+  s.AddTestSuiteFromClass(TTestGui);
+  for i := 0 to Screen.CustomFormCount - 1 do
+    if (Screen.CustomForms[i] is TForm) and (Screen.CustomForms[i] <> MainForm) and not (Screen.CustomForms[i] is TSplashWindow) then
+      s.AddTest(TFormCase.CreateFor(TForm(Screen.CustomForms[i])));
+  GetTestRegistry.AddTest(s);
+end;
+initialization
+  Sink := TErrorSink.Create;
+end.

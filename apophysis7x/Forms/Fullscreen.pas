@@ -25,7 +25,7 @@ unit Fullscreen;
 interface
 
 uses
-  Windows, Messages, SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
+  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
   Menus, ExtCtrls, ControlPoint, RenderThread, Translation;
 
 type
@@ -82,7 +82,7 @@ uses
   Main, Math, Global,
   Tracer;
 
-{$R *.DFM}
+{$R *.lfm}
 
 procedure Trace1(const str: string);
 begin
@@ -201,6 +201,7 @@ end;
 
 procedure TFullscreenForm.OnProgress(prog: double);
 begin
+  if not assigned(Renderer) then exit;
   prog := (Renderer.Slice + Prog) / Renderer.NrSlices;
   Canvas.Lock;
  try
@@ -224,21 +225,11 @@ begin
 end;
 
 procedure TFullscreenForm.hideTaskbar;
-var wndHandle: THandle;
-  wndClass: array[0..50] of Char;
 begin
-  StrPCopy(@wndClass[0], 'Shell_TrayWnd');
-  wndHandle := FindWindow(@wndClass[0], nil);
-  ShowWindow(wndHandle, SW_HIDE);
 end;
 
 procedure TFullscreenForm.showTaskbar;
-var wndHandle: THandle;
-  wndClass: array[0..50] of Char;
 begin
-  StrPCopy(@wndClass[0], 'Shell_TrayWnd');
-  wndHandle := FindWindow(@wndClass[0], nil);
-  ShowWindow(wndHandle, SW_RESTORE);
 end;
 
 procedure TFullscreenForm.FormShow(Sender: TObject);
@@ -284,7 +275,7 @@ begin
   Trace1('');
   ShowTaskbar;
 
-  ActiveForm.SetFocus;
+  if assigned(ActiveForm) and ActiveForm.CanFocus then ActiveForm.SetFocus;
 end;
 
 procedure TFullscreenForm.FormCreate(Sender: TObject);

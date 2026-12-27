@@ -26,8 +26,8 @@ unit Global;
 interface
 
 uses
-  Windows, SysUtils, Classes, SyncObjs, Controls, Graphics, Math,
-  cmap, ControlPoint, Xform, CommDlg;
+  LCLIntf, LCLType, WinCompat, SysUtils, Classes, SyncObjs, Controls, Graphics, Math,
+  cmap, ControlPoint, XForm, Dialogs, NoiseReduction;
 
 type
   EFormatInvalid = class(Exception);
@@ -62,12 +62,10 @@ function GetEnvVarValue(const VarName: string): string;
 
 
 const
-  APP_NAME: string = 'Apophysis 7x';
-  {$ifdef Apo7X64}
+  APP_NAME: string = 'Apophysis MS';
+  APP_VERSION: string = '1.0';
+  APP_REGKEY: string = 'Apophysis 7x'; // settings key: unchanged, so that existing settings are kept
   APP_BUILD: string = '64 bit';
-  {$else}
-  APP_BUILD: string = '32 bit';
-  {$endif}
   MAX_TRANSFORMS: integer = 100;
   prefilter_white: integer = 1024;
   eps: double = 1E-10;
@@ -85,11 +83,8 @@ const
 
 const
   SingleBuffer : boolean =
-  {$ifdef Apo7X64}
     false
-  {$else}
-    true
-  {$endif};
+  ;
   
 var
   MainSeed: integer;
@@ -154,6 +149,7 @@ var
   { Render }
 
   renderDensity, renderFilterRadius: double;
+  renderNoise: TNoiseSettings;
   renderOversample, renderWidth, renderHeight: integer;
   renderBitsPerSample: integer;
   renderPath: string;
@@ -223,9 +219,6 @@ var
   //ReferenceMode: integer;
   BatchSize: Integer;
   Compatibility: integer; //0 = original, 1 = Drave's
-  Favorites: TStringList;
-  Script: string;
-  ScriptPath: string;
   SheepServer, SheepNick, SheepURL, SheepPW, flam3Path, helpPath: string;
   ExportBatches, ExportOversample, ExportWidth, ExportHeight, ExportFileFormat: Integer;
   ExportFilter, ExportDensity: Double;
@@ -235,7 +228,6 @@ var
   OpenFileType: TFileType;
 //  ResizeOnLoad: Boolean;
   ShowProgress: Boolean;
-  defLibrary: string;
   LimitVibrancy: Boolean;
   DefaultPalette: TColorMap;
 
@@ -254,22 +246,16 @@ function Round6(x: double): double;
 implementation
 
 function GetEnvVarValue(const VarName: string): string;
-var
-  BufSize: Integer;  // buffer size required for value
 begin
-  // Get required buffer size (inc. terminal #0)
-  BufSize := GetEnvironmentVariable(
-    PChar(VarName), nil, 0);
-  if BufSize > 0 then
-  begin
-    // Read env var value into result string
-    SetLength(Result, BufSize - 1);
-    GetEnvironmentVariable(PChar(VarName),
-      PChar(Result), BufSize);
-  end
+  {$ifndef MSWINDOWS}
+  // equivalenti Linux delle cartelle utente di Windows
+  if VarName = 'USERPROFILE' then
+    Result := ExcludeTrailingPathDelimiter(GetUserDir)
+  else if VarName = 'APPDATA' then
+    Result := ExcludeTrailingPathDelimiter(GetUserDir) + '/.config'
   else
-    // No such environment variable
-    Result := '';
+  {$endif}
+    Result := SysUtils.GetEnvironmentVariable(VarName);
 end;
 
 procedure LoadThumbnailPlaceholder(ThumbnailSize : integer);
@@ -283,7 +269,7 @@ begin
   placeholder := TBitmap.Create;
   placeholderIcon := TBitmap.Create;
 
-  placeholderIcon.Handle := LoadBitmap(hInstance, 'THUMB_PLACEHOLDER');
+  placeholderIcon.LoadFromResourceName(hInstance, 'THUMB_PLACEHOLDER');
   placeholder.PixelFormat := pf32bit;
   placeholder.HandleType := bmDIB;
   placeholder.Width := ThumbnailSize;
@@ -621,68 +607,24 @@ function OpenSaveFileDialog(Parent: TWinControl;
                             OverwritePrompt,
                             NoChangeDir,
                             DoOpen: Boolean): Boolean;
-// uses commdlg
 var
-  ofn: TOpenFileName;
-  szFile: array[0..260] of Char;
-  fa, fa2: TStringList;
-  h,i,j,k,c : integer;
-  cs, s : string;
+  dlg: TOpenDialog;
 begin
-  Result := False;
-  FillChar(ofn, SizeOf(TOpenFileName), 0);
-  with ofn do
-  begin
-    lStructSize := SizeOf(TOpenFileName);
-    hwndOwner := Parent.Handle;
-    lpstrFile := szFile;
-    nMaxFile := SizeOf(szFile);
-    if (Title <> '') then
-      lpstrTitle := PChar(Title);
-    if (InitialDir <> '') then
-      lpstrInitialDir := PChar(InitialDir);
-    StrPCopy(lpstrFile, FileName);
-    lpstrFilter := PChar(ReplaceStr(Filter, '|', #0)+#0#0);
-    fa := splitFilter(Filter, '|');
-
-    k := 0;
-    c := (fa.Count div 2);
-    for i := 0 to c - 1 do begin
-      j := 2 * i + 1;
-      cs := LowerCase(fa.Strings[j]);
-      fa2 := splitFilter(cs, ';');
-      for h := 0 to fa2.Count - 1 do begin
-        cs := fa2.Strings[h];
-        s := '*.' + LowerCase(DefExt);
-        if (cs = s) then k := i;
-      end;
-    end;
-
-    nFilterIndex := k + 1;
-    if DefExt <> '' then
-      lpstrDefExt := PChar(DefExt);
+  if DoOpen then dlg := TOpenDialog.Create(Parent) else dlg := TSaveDialog.Create(Parent);
+  try
+    dlg.Filter := Filter;
+    dlg.DefaultExt := DefExt;
+    dlg.InitialDir := InitialDir;
+    if Title <> '' then dlg.Title := Title;
+    dlg.FileName := FileName;
+    if MustExist then dlg.Options := dlg.Options + [ofFileMustExist];
+    if OverwritePrompt then dlg.Options := dlg.Options + [ofOverwritePrompt];
+    if NoChangeDir then dlg.Options := dlg.Options + [ofNoChangeDir];
+    Result := dlg.Execute;
+    if Result then FileName := dlg.FileName;
+  finally
+    dlg.Free;
   end;
-
-  if MustExist then ofn.Flags := ofn.Flags or OFN_FILEMUSTEXIST;
-  if OverwritePrompt then ofn.Flags := ofn.Flags or OFN_OVERWRITEPROMPT;
-  if NoChangeDir then ofn.Flags := ofn.Flags or OFN_NOCHANGEDIR;
-
-  if DoOpen then
-  begin
-    if GetOpenFileName(ofn) then
-    begin
-      Result := True;
-      FileName := StrPas(szFile);
-    end;
-  end
-  else
-  begin
-    if GetSaveFileName(ofn) then
-    begin
-      Result := True;
-      FileName := StrPas(szFile);
-    end;
-  end
 end; // function OpenSaveFileDialog
 
 end.

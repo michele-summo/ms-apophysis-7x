@@ -25,7 +25,7 @@ unit Base64;
 
 interface
 uses
-  Windows, Sysutils;
+  LCLIntf, LCLType, WinCompat, Sysutils;
 
 type TBinArray = Array of  Byte;
 

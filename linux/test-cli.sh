@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Prova la riga di comando. Uso: linux/test-cli.sh [comando...]   (default: ApophysisMS e aporender di linux/build)
+# Gira senza schermo e con una home temporanea. Per Windows: linux/test-cli.sh wine linux/build/win64/aporender.exe
+set -u
+D=$(cd "$(dirname "$0")" && pwd); F=$D/tests/due.flame; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+bad=0; n=0
+ok() { n=$((n+1)); if ! eval "$2"; then bad=$((bad+1)); echo "FALLITO $1"; sed 's/^/    /' "$T/out" | head -5; fi; }
+run() { env -u WAYLAND_DISPLAY HOME="${KEEPHOME:-$T}" timeout 40 "${CMD[@]}" "$@" > "$T/out" 2> "$T/err"; rc=$?; tr -d '\r' < "$T/out" > "$T/o"; mv "$T/o" "$T/out"; cat "$T/err" >> "$T/all"; }
+size() { magick identify -format '%wx%h' "$1" 2>/dev/null; }
+lit() { [ "$(magick "$1" -alpha off -colorspace Gray -format '%[fx:mean>0.002?1:0]' info: 2>/dev/null)" = 1 ]; }
+# grana: differenza media fra pixel vicini, per mille
+grain() { magick "$1" -alpha off -colorspace Gray \( +clone -roll +1+0 \) -compose difference -composite -format '%[fx:int(mean*100000)]' info:; }
+suite() {
+  cp "$F" "$T/due.flame"; cd "$T"
+  run --version;                                  ok versione     '[ $rc = 0 ] && grep -q "^Apophysis MS 1\.0" out'
+  run --help;                                     ok aiuto        '[ $rc = 0 ] && grep -q -- --output out'
+  run --info due.flame;                           ok info         '[ $rc = 0 ] && [ $(wc -l < out) = 2 ] && grep -q Beta out'
+  run --plugins;                                  ok plugin       '[ $rc = 0 ] && [ $(wc -l < out) -ge 1 ]'
+  run due.flame -o a.png -w 200 -q 5;             ok png          '[ $rc = 0 ] && [ "$(size a.png)" = 200x150 ] && lit a.png'
+  run -n Beta due.flame --output=b.jpg --width=100 --height=100 -q 3 --quiet
+                                                  ok jpg-nome     '[ $rc = 0 ] && [ "$(size b.jpg)" = 100x100 ] && lit b.jpg && [ ! -s out ]'
+  run due.flame -i 2 -o c.bmp -H 60 -q 3 -s 2 -f 0.6 -j 1; ok bmp-indice '[ $rc = 0 ] && [ "$(size c.bmp)" = 80x60 ] && lit c.bmp'
+  run due.flame -a -o t.png -w 80 -q 3 -t;        ok tutte-trasparenti '[ $rc = 0 ] && [ "$(magick t-001.png -format "%[fx:mean.a<1]" info:)" = 1 ] && [ -s t-002.png ]'
+  run due.flame -o n0.png -w 160 -q 3;            ok senza-rumore '[ $rc = 0 ]'
+  for m in adaptive nlm adaptive+nlm bilateral median; do
+    run due.flame -o n.png -w 160 -q 3 --noise $m --noise-strength 70 --noise-radius 6 --speckles 40
+                                                  ok "rumore-$m" '[ $rc = 0 ] && lit n.png && [ "$(grain n.png)" -lt "$(grain n0.png)" ]'
+  done
+  run due.flame -o x.png --noise boh;             ok rumore-ignoto '[ $rc = 2 ]'
+  run due.flame -o x.png --noise-radius 5;        ok rumore-senza-metodo '[ $rc = 2 ]'
+  run due.flame -o x.png --noise nlm --noise-strength 101; ok rumore-limite '[ $rc = 2 ]'
+  # piu' copie insieme non si disturbano (impostazioni ed elenco dei plugin sono in comune)
+  p=(); for i in 1 2 3 4; do env -u WAYLAND_DISPLAY HOME="${KEEPHOME:-$T}" timeout 60 "${CMD[@]}" due.flame -o m$i.png -w 80 -q 2 --quiet >/dev/null 2>&1 & p+=($!); done
+  rc=0; for i in "${p[@]}"; do wait $i || rc=1; done; ok insieme '[ $rc = 0 ] && [ -s m1.png ] && [ -s m2.png ] && [ -s m3.png ] && [ -s m4.png ]'
+  # senza opzioni ApophysisMS apre la finestra: qui si prova solo aporender
+  case ${CMD[*]} in *aporender*) run due.flame; ok senza-uscita '[ $rc = 2 ]';; esac
+  run due.flame -o x.gif;                         ok formato      '[ $rc = 2 ]'
+  run --boh due.flame -o x.png;                   ok opzione      '[ $rc = 2 ] && [ ! -e x.png ]'
+  run due.flame -w abc -o x.png;                  ok numero       '[ $rc = 2 ]'
+  run due.flame -o;                               ok valore-mancante '[ $rc = 2 ]'
+  run manca.flame -o x.png;                       ok file-assente '[ $rc = 1 ]'
+  run due.flame -i 9 -o x.png;                    ok indice       '[ $rc = 1 ]'
+  run due.flame -n Gamma -o x.png;                ok nome         '[ $rc = 1 ]'
+  run due.flame -o manca/x.png;                   ok cartella     '[ $rc = 1 ]'
+  cd - >/dev/null; rm -f "$T"/*.png "$T"/*.jpg "$T"/*.bmp
+}
+if [ $# -gt 0 ]; then a=("$@"); l=$((${#a[@]}-1)); a[l]=$(realpath "${a[l]}"); CMD=("${a[@]}"); suite
+else for p in ApophysisMS aporender; do CMD=("$D/build/$p"); suite; done; fi
+echo "prove della riga di comando: $n, fallite: $bad"; [ $bad = 0 ]

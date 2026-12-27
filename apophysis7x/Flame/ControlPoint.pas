@@ -28,8 +28,8 @@ interface
 //{$define VAR_STR}
 
 uses
-  Classes, Windows, Cmap, XForm, XFormMan, Binary,
-  SysUtils, math, ZLib, Bezier;
+  Classes, LCLIntf, LCLType, WinCompat, cmap, XForm, XFormMan, Binary,
+  SysUtils, math, Bezier;
 
 const
   SUB_BATCH_SIZE = 10000;
@@ -173,9 +173,9 @@ type
   public
     xdata : string;
 
-    procedure SaveToStringlist(sl: TStringlist);
+    procedure SaveToStringlist(sl: TStringlist; WithXForms: boolean = true);
     procedure SaveToFile(Filename: string);
-    procedure SaveToBinary(const handle: File);
+    procedure SaveToBinary(var handle: File);
 
     procedure ParseString(aString: string);
     procedure ParseStringList(sl: TStringlist);
@@ -244,7 +244,7 @@ function CalcBinaryFlameSize(cp: TControlPoint): integer;
 
 implementation
 
-uses global, Generics.Collections;
+uses Global, Generics.Collections;
 
 var
   var_distrib: array of integer;
@@ -560,6 +560,7 @@ begin
   p.x := 2 * random - 1;
   p.y := 2 * random - 1;
   p.c := random;
+  p.z := 0;
 
   try
     xf := xform[0];//random(NumXForms)];
@@ -1887,7 +1888,7 @@ begin
   sl.Free;
 end;
 
-procedure TControlPoint.SaveToStringlist(sl: TStringlist);
+procedure TControlPoint.SaveToStringlist(sl: TStringlist; WithXForms: boolean = true);
 var
   i, j, k: Integer;
   s: string;
@@ -1955,6 +1956,7 @@ begin
   end;
   sl.Add(format('plugins %s', [str]));   *)
 
+  if WithXForms then
   for i := 0 to Min(NumXForms+1, NXFORMS) do
     with xform[i] do begin
       //if density = 0 then continue; - FinalXform has weight=0
@@ -1962,14 +1964,14 @@ begin
       sl.add(format('xform %d density %g color %g symmetry %g', [i, density, color, symmetry]));
       s := 'vars';
       for j := 0 to NRVAR - 1 do begin
-        s := format('%s %g', [s, GetVariation(j)]);
+        s := s + format(' %g', [GetVariation(j)]);
       end;
       sl.add(s);
       s := 'variables';
       for j:= 0 to GetNrVariableNames-1 do begin
 {$ifndef VAR_STR}
         GetVariable(GetVariableNameAt(j), v);
-        s := format('%s %g', [s, v]);
+        s := s + format(' %g', [v]);
 {$else}
         s := s + ' ' + GetVariableStr(GetVariableNameAt(j));
 {$endif}
@@ -2000,7 +2002,7 @@ begin
   FormatSettings.DecimalSeparator := OldDecimalSperator;
 end;
 
-procedure WriteDoubles(const handle: File; data: array of double);
+procedure WriteDoubles(var handle: File; data: array of double);
 var
   block: TBlock;
   i: integer;
@@ -2011,7 +2013,7 @@ begin
     BlockWrite(handle, block, 1);
   end;
 end;
-procedure WriteString(const handle: File; data: string);
+procedure WriteString(var handle: File; data: string);
 var
   k, l, size, chunks: Integer;
   raw : THibRawString;
@@ -2079,7 +2081,7 @@ begin
     Min(cp.NumXForms+1, NXFORMS);  *)
 end;
 
-procedure TControlPoint.SaveToBinary(const handle: File);
+procedure TControlPoint.SaveToBinary(var handle: File);
 var
   i, j, nvariations, nvariables, nchaos: Integer;
   v: double;
@@ -2231,7 +2233,7 @@ var
   sl: TStringList;
 begin
   sl := TStringList.Create;
-  SaveToStringlist(sl);
+  SaveToStringlist(sl, false);     // the xforms are assigned below
   Result := TControlPoint.Create;
   Result.ParseStringlist(sl);
   Result.Fangle := FAngle;
@@ -2262,7 +2264,7 @@ begin
   for i := 0 to used_plugins.Count-1 do
     Result.used_plugins.Add(used_plugins[i]);
 
-  for i := 0 to NXFORMS - 1 do
+  for i := 0 to NXFORMS do
     Result.xform[i].assign(xform[i]);
 
   sl.Free;
@@ -2281,7 +2283,7 @@ begin
   sl := TStringList.Create;
 
   // --Z-- this is quite a weird and unoptimal way to copy things:
-  cp1.SaveToStringlist(sl);
+  cp1.SaveToStringlist(sl, false); // the xforms are assigned below
   ParseStringlist(sl);
 
   Fangle := cp1.FAngle;

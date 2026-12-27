@@ -1,0 +1,256 @@
+{ Test del motore: copia, lettura e scrittura delle fractali, rendering. }
+unit testengine;
+{$mode delphi}{$H+}
+interface
+uses Classes, SysUtils, Graphics, fpcunit, testregistry, testutils,
+  ControlPoint, XForm, XFormMan, cmap, Global, RenderingCommon, RenderingInterface, RenderingImplementation, RndFlame,
+  Main, ScanBuf, BucketFillerThread;
+type
+  TTestEngine = class(TTestCase)
+  private
+    function Sample: TControlPoint;
+    function Dump(cp: TControlPoint): string;
+    function Shot(cp: TControlPoint; threads: Integer): TScanBuffer;
+    procedure CheckLit(s: TScanBuffer; minShare: Double);
+  published
+    procedure CopyIsComplete;
+    procedure CloneIsComplete;
+    procedure CopyIsIndependent;
+    procedure CopyKeepsFinalXform;
+    procedure XmlRoundTrip;
+    procedure XmlWrappedLinesAreAccepted;
+    procedure XmlReadsAllFields;
+    procedure RandomFlamesAreValid;
+    procedure RenderSingleThread;
+    procedure RenderIgnoresLeftoverMemory;
+    procedure RenderMultiThreadMatchesSingle;
+    procedure RenderUsesPalette;
+  end;
+function ParseFlame(const xml: string): TControlPoint;
+function FLAME_TEXT: string;      // da completare con Palette
+function Palette(r, g, b: Integer): string;
+implementation
+
+// confronta riga per riga, cosi' il messaggio mostra solo la prima differenza
+procedure CheckSameText(const a, b: string);
+var x, y: TStringList; i: Integer;
+begin
+  x := TStringList.Create; y := TStringList.Create;
+  try
+    x.Text := a; y.Text := b;
+    TAssert.AssertEquals('numero di righe', x.Count, y.Count);
+    for i := 0 to x.Count - 1 do TAssert.AssertEquals('riga ' + IntToStr(i), x[i], y[i]);
+  finally x.Free; y.Free; end;
+end;
+
+const
+  FLAME = '<flame name="prova" version="t" size="160 120" center="0.1 -0.2" scale="40" angle="0.3" oversample="1" ' +
+    'filter="0.4" quality="30" background="0 0 0" brightness="6" gamma="3" vibrancy="0.8" gamma_threshold="0.02" ' +
+    'cam_pitch="0.2" cam_yaw="0.1" cam_perspective="0.05" cam_zpos="0.3" new_linear="1">'#10 +
+    '<xform weight="0.7" color="0.25" symmetry="0.3" linear="0.4" julian="0.6" julian_power="3" julian_dist="-1" ' +
+    'coefs="0.5123456789 0.1 -0.1 0.5 0.3 0.2" post="1 0.1 0 1 0.05 0" chaos="1 0.5" opacity="0.9" name="Uno"/>'#10 +
+    '<xform weight="1.3" color="0.75" spherical="0.5" linear="0.2" coefs="0.7 0 0 0.7 -0.4 0.1"/>'#10 +
+    '<finalxform enabled="1" color="0.1" symmetry="1" bubble="0.9" coefs="1 0 0 1 0 0"/>'#10'%s</flame>';
+
+function FLAME_TEXT: string; begin Result := FLAME; end;
+
+function ParseFlame(const xml: string): TControlPoint;
+begin
+  Result := TControlPoint.Create;
+  MainForm.ParseXML(Result, xml, True);
+end;
+
+function Palette(r, g, b: Integer): string;
+var i: Integer;
+begin
+  Result := '';
+  for i := 0 to 255 do Result := Result + Format('<color index="%d" rgb="%d %d %d"/>'#10, [i, r * i div 255, g * i div 255, b * i div 255]);
+end;
+
+function TTestEngine.Sample: TControlPoint;
+begin Result := ParseFlame(Format(FLAME, [Palette(255, 200, 100)])); end;
+
+function TTestEngine.Dump(cp: TControlPoint): string;
+var l: TStringList; i: Integer;
+begin
+  l := TStringList.Create;
+  try
+    cp.SaveToStringlist(l);
+    for i := 0 to 255 do l.Add(Format('c %d %d %d', [cp.cmap[i][0], cp.cmap[i][1], cp.cmap[i][2]]));
+    for i := 0 to cp.NumXForms do begin
+      l.Add(cp.xform[i].TransformName);
+      l.Add(Format('%.15g %.15g', [cp.xform[i].c[0, 0], cp.xform[i].c[2, 1]]));
+    end;
+    Result := l.Text;
+  finally l.Free; end;
+end;
+
+procedure TTestEngine.CopyIsComplete;
+var a, b: TControlPoint;
+begin
+  a := Sample; b := TControlPoint.Create;
+  try b.Copy(a); CheckSameText(Dump(a), Dump(b)); finally a.Free; b.Free; end;
+end;
+
+procedure TTestEngine.CloneIsComplete;
+var a, b: TControlPoint;
+begin
+  a := Sample; b := a.Clone;
+  try CheckSameText(Dump(a), Dump(b)); finally a.Free; b.Free; end;
+end;
+
+procedure TTestEngine.CopyIsIndependent;
+var a, b: TControlPoint; before: string; v: Double;
+begin
+  a := Sample; b := a.Clone;
+  try
+    before := Dump(a);
+    b.xform[0].c[0, 0] := 9; b.xform[0].SetVariation(0, 7); v := 5; b.xform[0].SetVariable('julian_power', v);
+    b.cmap[3][1] := 1; b.brightness := 99;
+    CheckSameText(before, Dump(a));
+  finally a.Free; b.Free; end;
+end;
+
+procedure TTestEngine.CopyKeepsFinalXform;
+var a, b, c: TControlPoint;
+begin
+  a := Sample; b := TControlPoint.Create; b.Copy(a); c := a.Clone;
+  try
+    AssertTrue(a.finalXformEnabled); AssertTrue(b.finalXformEnabled); AssertTrue(c.finalXformEnabled);
+    AssertEquals(0.9, b.xform[2].GetVariation(GetVariationIndex('bubble')), 1e-9);
+    AssertEquals(0.9, c.xform[2].GetVariation(GetVariationIndex('bubble')), 1e-9);
+  finally a.Free; b.Free; c.Free; end;
+end;
+
+procedure TTestEngine.XmlRoundTrip;
+var a, b: TControlPoint;
+begin
+  a := Sample; b := ParseFlame(MainForm.RetrieveXML(a));
+  try
+    AssertEquals(a.NumXForms, b.NumXForms); AssertEquals(a.name, b.name);
+    AssertEquals(a.Width, b.Width); AssertEquals(a.Height, b.Height);
+    AssertEquals(a.brightness, b.brightness, 1e-6); AssertEquals(a.xform[0].density, b.xform[0].density, 1e-6);
+    AssertEquals(a.xform[0].c[2, 0], b.xform[0].c[2, 0], 1e-5);
+    AssertEquals(a.xform[1].GetVariation(GetVariationIndex('spherical')), b.xform[1].GetVariation(GetVariationIndex('spherical')), 1e-6);
+    AssertEquals(a.xform[0].GetVariableStr('julian_dist'), b.xform[0].GetVariableStr('julian_dist'));
+    AssertEquals(Integer(a.cmap[200][1]), Integer(b.cmap[200][1]));
+  finally a.Free; b.Free; end;
+end;
+
+procedure TTestEngine.XmlWrappedLinesAreAccepted;
+var a, b: TControlPoint;
+begin
+  RandSeed := 7; a := Sample;      // i parametri non scritti nel file sono casuali
+  RandSeed := 7; b := ParseFlame(StringReplace(Format(FLAME, [Palette(255, 200, 100)]), '160 120', '160'#10'120', []));
+  try CheckSameText(Dump(a), Dump(b)); finally a.Free; b.Free; end;
+end;
+
+procedure TTestEngine.XmlReadsAllFields;
+var a: TControlPoint; v: Double;
+begin
+  a := Sample;
+  try
+    AssertEquals(2, a.NumXForms); AssertEquals('prova', a.name); AssertEquals(160, a.Width);
+    AssertEquals(0.1, a.center[0], 1e-9); AssertEquals(-0.2, a.center[1], 1e-9); AssertEquals(0.3, a.FAngle, 1e-9);
+    AssertEquals(0.2, a.cameraPitch, 1e-9); AssertEquals(0.3, a.cameraZpos, 1e-9); AssertEquals(0.02, a.gamma_threshold, 1e-9);
+    AssertEquals(0.5123456789, a.xform[0].c[0, 0], 1e-12); AssertEquals(0.5, a.xform[0].modWeights[1], 1e-9);
+    AssertEquals(0.9, a.xform[0].transOpacity, 1e-9); AssertEquals('Uno', a.xform[0].TransformName);
+    a.xform[0].GetVariable('julian_power', v); AssertEquals(3.0, v, 1e-9);
+  finally a.Free; end;
+end;
+
+procedure TTestEngine.RandomFlamesAreValid;
+var i: Integer; a: TControlPoint;
+begin
+  for i := 1 to 5 do begin
+    RandSeed := i; a := RandomFlame(nil, 0);
+    try AssertTrue(a.NumXForms >= 1); AssertTrue(a.NumXForms <= NXFORMS); AssertTrue(Pos('<xform', MainForm.RetrieveXML(a)) > 0);
+    finally a.Free; end;
+  end;
+end;
+
+function TTestEngine.Shot(cp: TControlPoint; threads: Integer): TScanBuffer;
+var r: TBaseRenderer;
+begin
+  if threads > 1 then begin r := TRenderWorkerMT.Create; r.NumThreads := threads; end else r := TRenderWorkerST.Create;
+  try r.SetCP(cp); r.Render; Result := TScanBuffer.CreateFrom(r.GetImage); finally r.Free; end;
+end;
+
+procedure TTestEngine.CheckLit(s: TScanBuffer; minShare: Double);
+var x, y, n: Integer; p: PByte;
+begin
+  n := 0;
+  for y := 0 to s.Height - 1 do begin
+    p := s[y];
+    for x := 0 to s.Width - 1 do begin if p[0] + p[1] + p[2] > 24 then Inc(n); Inc(p, 3); end;
+  end;
+  AssertTrue(Format('pixel accesi: %d su %d', [n, s.Width * s.Height]), n >= minShare * s.Width * s.Height);
+end;
+
+procedure TTestEngine.RenderSingleThread;
+var a: TControlPoint; s: TScanBuffer;
+begin
+  a := Sample; s := Shot(a, 1);
+  try AssertEquals(160, s.Width); AssertEquals(120, s.Height); CheckLit(s, 0.05); finally a.Free; s.Free; end;
+end;
+
+function BlockSum(s: TScanBuffer; x0, y0: Integer): Int64;
+var x, y: Integer;
+begin
+  Result := 0;
+  for y := y0 to y0 + 7 do for x := x0 * 3 to x0 * 3 + 23 do Result := Result + PByte(s[y])[x];
+end;
+
+// riempie lo stack di valori non validi: le variabili locali non inizializzate dei calcoli li ereditano
+procedure DirtyStack;
+var a: array[0..32767] of Double; i: Integer; s: Double;
+begin
+  FillChar(a, SizeOf(a), $FF); s := 0;
+  for i := 0 to High(a) do if PInt64(@a[i])^ = 0 then s := s + 1;
+  if s > 0 then WriteLn(s:0:0);
+end;
+
+type TDirtyRenderer = class(TRenderWorkerST) protected procedure SetPixels; override; end;
+procedure TDirtyRenderer.SetPixels; begin DirtyStack; inherited; end;
+
+procedure TTestEngine.RenderIgnoresLeftoverMemory;
+var r: TDirtyRenderer; cp: TControlPoint; s: TScanBuffer;
+begin
+  cp := Sample; r := TDirtyRenderer.Create;
+  try
+    r.SetCP(cp); r.Render; s := TScanBuffer.CreateFrom(r.GetImage);
+    try CheckLit(s, 0.02); finally s.Free; end;
+  finally r.Free; cp.Free; end;
+end;
+
+procedure TTestEngine.RenderMultiThreadMatchesSingle;
+var a: TControlPoint; s, m: TScanBuffer; x, y: Integer; d, tot: Int64;
+begin
+  // il risultato e' statistico: si confronta la luminosita' media di blocchi 8x8
+  a := Sample; a.sample_density := 200; s := Shot(a, 1); m := Shot(a, 3);
+  try
+    CheckLit(m, 0.05); d := 0; tot := 0;
+    for y := 0 to 14 do for x := 0 to 19 do begin
+      d := d + Abs(BlockSum(s, x * 8, y * 8) - BlockSum(m, x * 8, y * 8)); tot := tot + BlockSum(s, x * 8, y * 8);
+    end;
+    AssertTrue(Format('differenza %.1f%%', [100 * d / tot]), d < tot * 0.05);
+  finally a.Free; s.Free; m.Free; end;
+end;
+
+procedure TTestEngine.RenderUsesPalette;
+var a: TControlPoint; s: TScanBuffer; x, y: Integer; r, g, b: Int64; p: PByte;
+begin
+  a := ParseFlame(StringReplace(Format(FLAME, [Palette(0, 0, 255)]), 'vibrancy="0.8"', 'vibrancy="1"', []));
+  s := Shot(a, 1); r := 0; g := 0; b := 0;
+  try
+    for y := 0 to s.Height - 1 do begin
+      p := s[y];
+      for x := 0 to s.Width - 1 do begin b := b + p[0]; g := g + p[1]; r := r + p[2]; Inc(p, 3); end;
+    end;
+    AssertTrue('la palette blu deve dare un''immagine blu', (b > 0) and (r < b div 10) and (g < b div 10));
+  finally a.Free; s.Free; end;
+end;
+
+initialization
+  RegisterTest('Motore', TTestEngine.Suite);
+end.

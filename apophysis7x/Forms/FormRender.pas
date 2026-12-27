@@ -25,10 +25,9 @@ unit FormRender;
 interface
 
 uses
-  Windows, Messages, SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
+  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
   StdCtrls, ComCtrls, Math, Buttons, Registry, ExtCtrls, MMSystem, Windows7, 
-  ControlPoint, RenderThread, cmap, RenderingCommon, RenderingInterface,
-  ShellAPI, Translation, ActiveX, ComObj;
+  ControlPoint, RenderThread, cmap, RenderingCommon, RenderingInterface, Translation, NoiseReduction, NoiseForm;
 
 type
   TRenderForm = class(TForm)
@@ -85,6 +84,10 @@ type
     PBMem: TProgressBar;
     chkSaveIncompleteRenders: TCheckBox;
     lblCPUCores: TLabel;
+    GroupBox7: TGroupBox;
+    lblNoise: TLabel;
+    btnNoise: TButton;
+    procedure btnNoiseClick(Sender: TObject);
     procedure btnSaveLogClick(Sender: TObject);
     procedure cbMaxMemoryChange(Sender: TObject);
     procedure FormCreate(Sender: TObject);
@@ -115,6 +118,8 @@ type
     ApproxSamples: int64;
 
     procedure DoPostProcess;
+    procedure ShowNoise;
+    procedure PrepareNoise;
 
     procedure HandleThreadCompletion(var Message: TMessage);
       message WM_THREAD_COMPLETE;
@@ -152,7 +157,7 @@ implementation
 uses
   Main, Global, SavePreset, formPostProcess, PngImage, ImageMaker,Tracer;
 
-{$R *.DFM}
+{$R *.lfm}
 
 function TRenderForm.IsLimitingMemory():boolean;
 begin
@@ -168,6 +173,7 @@ begin
   txtDensity.Enabled := true;
   txtFilterRadius.enabled := true;
   txtOversample.Enabled := true;
+  btnNoise.Enabled := true;
   //chkLimitMem.Enabled := true;
   cbMaxMemory.enabled := true;
   //cbBitsPerSample.Enabled := true;
@@ -250,6 +256,9 @@ begin
     ApproxMemory := int64(ImageHeight) * int64(ImageWidth) * sqr(Oversample) * 16 div 1048576
   else
     ApproxMemory := int64(ImageHeight) * int64(ImageWidth) * sqr(Oversample) * 32 div 1048576;
+  // pixels for the filters, second copy of the counters for the post-processing
+  if renderNoise.OnPixels then inc(ApproxMemory, int64(ImageHeight) * ImageWidth * 64 div 1048576);
+  if chkPostProcess.Checked and not IsLimitingMemory and renderNoise.OnBuckets then inc(ApproxMemory, ApproxMemory);
   
 
 //  lblPhysical.Caption := Format('%u', [PhysicalMemory]) + ' Mb';
@@ -379,6 +388,7 @@ procedure TRenderForm.OnProgress(prog: double);
 var
   Elapsed, Remaining, dt: TDateTime;
 begin
+  if not assigned(Renderer) then exit;
   Elapsed := Now - StartTime;
   dt := Elapsed - oldElapsed;
   if (prog = 1.0) then begin
@@ -419,16 +429,13 @@ begin
   end;
   StatusBar.Panels[2].text := Format(TextByKey('render-status-slicestatus'), [(Renderer.Slice + 1), (Renderer.nrSlices)]);
     //'Slice ' + IntToStr(Renderer.Slice + 1) + ' of ' + IntToStr(Renderer.nrSlices);
-  Application.ProcessMessages;
 end;
 
 procedure TRenderForm.FormCreate(Sender: TObject);
 begin
-{$ifdef Apo7X64}
   cbMaxMemory.Items.Add('2048');
   cbMaxMemory.Items.Add('3072');
   cbMaxMemory.Items.Add('4096');
-{$endif}
 
   pnlWidth.Caption := TextByKey('common-width');
 	pnlHeight.Caption := TextByKey('common-height');
@@ -440,6 +447,8 @@ begin
 	pnlFilter.Caption := TextByKey('common-filterradius');
 	pnlDensity.Caption := TextByKey('common-density');
 	pnlOversample.Caption := TextByKey('common-oversample');
+	GroupBox7.Caption := TextByKey('noise-title');
+	btnNoise.Caption := TextByKey('noise-open');
 	btnRender.Caption := TextByKey('common-start');
 	btnPause.Caption := TextByKey('common-pause');
 	btnCancel.Caption := TextByKey('common-close');
@@ -605,6 +614,7 @@ begin
   txtDensity.Enabled := false;
   txtFilterRadius.enabled := false;
   txtOversample.Enabled := false;
+  btnNoise.Enabled := false;
   //chkLimitMem.Enabled := true;
   cbMaxMemory.Enabled := false;
   //cbBitsPerSample.Enabled := false;
@@ -733,6 +743,7 @@ begin
         Renderer.SetCP(cp);
         Renderer.Priority := tpLower;
         Renderer.NrThreads := NrTreads;
+        PrepareNoise;
         Renderer.Output := Output.Lines;
         Renderer.Resume;
         if bRenderAll then Renderer.WaitFor;
@@ -815,6 +826,7 @@ begin
       Renderer.SetCP(cp);
       Renderer.Priority := tpLower;
       Renderer.NrThreads := NrTreads;
+      PrepareNoise;
 
       Renderer.Output := Output.Lines;
       Renderer.Resume;
@@ -837,7 +849,7 @@ begin
   Registry := TRegistry.Create;
   try
     Registry.RootKey := HKEY_CURRENT_USER;
-    if Registry.OpenKey('Software\' + APP_NAME + '\Forms\Render', False) then
+    if Registry.OpenKey('Software\' + APP_REGKEY + '\Forms\Render', False) then
     begin
       if Registry.ValueExists('Left') then
         self.Left := Registry.ReadInteger('Left');
@@ -856,6 +868,7 @@ begin
     3: txtFilename.Text := ChangeFileExt(SaveDialog.Filename, '.jpg');
   end;
   txtOversample.Text := IntToStr(renderOversample);
+  ShowNoise;
   txtFilterRadius.Text := FloatToStr(renderFilterRadius);
   cbWidth.Text := IntToStr(cp.Width);
   cbHeight.Text := IntToStr(cp.Height);
@@ -999,7 +1012,7 @@ begin
   Registry := TRegistry.Create;
   try
     Registry.RootKey := HKEY_CURRENT_USER;
-    if Registry.OpenKey('\Software\' + APP_NAME + '\Forms\Render', True) then
+    if Registry.OpenKey('\Software\' + APP_REGKEY + '\Forms\Render', True) then
     begin
       Registry.WriteInteger('Top', Top);
       Registry.WriteInteger('Left', Left);
@@ -1220,6 +1233,41 @@ begin
   Ratio := ImageWidth / ImageHeight;
 end;
 
+procedure TRenderForm.PrepareNoise;
+begin
+  Renderer.Noise := renderNoise;
+  if chkPostProcess.Checked and not IsLimitingMemory then begin
+    // the settings can be changed there
+    Renderer.ReserveMargin := 2 * MAX_NOISE_RADIUS;
+    Renderer.KeepBuckets := true;
+  end;
+end;
+
+procedure TRenderForm.ShowNoise;
+begin
+  lblNoise.Caption := NoiseSummary(renderNoise);
+end;
+
+procedure TRenderForm.btnNoiseClick(Sender: TObject);
+var
+  sample: TControlPoint;
+begin
+  if (cp = nil) or Assigned(Renderer) then exit;
+  sample := cp.Clone;
+  try
+    sample.AdjustScale(ImageWidth, ImageHeight);
+    sample.sample_density := Sample_Density;
+    sample.spatial_oversample := Oversample;
+    sample.spatial_filter_radius := Filter_Radius;
+    if EditNoise(renderNoise, sample) then begin
+      ShowNoise;
+      ShowMemoryStatus;
+    end;
+  finally
+    sample.Free;
+  end;
+end;
+
 procedure TRenderForm.DoPostProcess;
 begin
   frmPostProcess.cp := cp;
@@ -1229,46 +1277,13 @@ begin
   frmPostProcess.Show;
 end;
 
-function TRenderForm.WindowsExit(RebootParam: Longword = EWX_POWEROFF or EWX_FORCE): Boolean;
-var
-   TTokenHd: THandle;
-   TTokenPvg: TTokenPrivileges;
-   cbtpPrevious: DWORD;
-   rTTokenPvg: TTokenPrivileges;
-   pcbtpPreviousRequired: DWORD;
-   tpResult: Boolean;
-const
-   SE_SHUTDOWN_NAME = 'SeShutdownPrivilege';
+function TRenderForm.WindowsExit(RebootParam: Longword): Boolean;
 begin
-  if ((GetWinVersion = wvWinNT) or
-      (GetWinVersion = wvWin2000) or
-      (GetWinVersion = wvWinXP) or
-      (GetWinVersion = wvWinVista) or
-      (GetWinVersion = wvWin7) or
-      (GetWinVersion = wvWinFutureFromOuterSpace)) then
-  begin
-    tpResult := OpenProcessToken(GetCurrentProcess(),
-      TOKEN_ADJUST_PRIVILEGES or TOKEN_QUERY,
-      TTokenHd);
-    if tpResult then
-    begin
-      tpResult := LookupPrivilegeValue(nil,
-                                       SE_SHUTDOWN_NAME,
-                                       TTokenPvg.Privileges[0].Luid);
-      TTokenPvg.PrivilegeCount := 1;
-      TTokenPvg.Privileges[0].Attributes := SE_PRIVILEGE_ENABLED;
-      cbtpPrevious := SizeOf(rTTokenPvg);
-      pcbtpPreviousRequired := 0;
-      if tpResult then
-        Windows.AdjustTokenPrivileges(TTokenHd,
-                                      False,
-                                      TTokenPvg,
-                                      cbtpPrevious,
-                                      rTTokenPvg,
-                                      pcbtpPreviousRequired);
-    end;
-  end;
-  Result := ExitWindowsEx(RebootParam, 0);
+  {$ifdef MSWINDOWS}
+  Result := SysUtils.ExecuteProcess(SysUtils.GetEnvironmentVariable('SystemRoot') + '\System32\shutdown.exe', ['/s', '/t', '0']) = 0;
+  {$else}
+  Result := SysUtils.ExecuteProcess('/usr/bin/systemctl', ['poweroff']) = 0;
+  {$endif}
 end;
 
 procedure TRenderForm.chkSaveIncompleteRendersClick(Sender: TObject);

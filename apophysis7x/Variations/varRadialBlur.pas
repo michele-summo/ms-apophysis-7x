@@ -32,10 +32,6 @@ const
   var_name = 'radial_blur';
   var_a_name = 'radial_blur_angle';
 
-{$ifdef Apo7X64}
-{$else}
-  {$define _ASM_}
-{$endif}
 
 type
   TVariationRadialBlur = class(TBaseVariation)

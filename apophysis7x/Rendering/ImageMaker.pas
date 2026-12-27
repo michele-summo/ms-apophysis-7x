@@ -26,7 +26,7 @@ unit ImageMaker;
 interface
 
 uses
-  Windows, Graphics, ControlPoint, RenderingCommon, PngImage, Bezier;
+  LCLIntf, LCLType, WinCompat, Graphics, ControlPoint, RenderingCommon, PngImage, Bezier, ScanBuf, NoiseReduction;
 
 type TPalette = record
     logpal : TLogPalette;
@@ -45,18 +45,17 @@ type
     FAlphaBitmap: TBitmap;
     AlphaPalette: TPalette;
     FTransparentImage: TBitmap;
+    FPixels, FAlphaPixels: TScanBuffer; // righe a formato fisso, vedi ScanBuf
 
-    comp_max_radius, comp_min_radius : double;
-    num_de_filters_d, num_de_filters : double;
-    de_max_ind, de_count_limit : double;
-    de_cutoff_val : double;
-    de_row_size, de_half_size, de_kernel_index : double;
-    de_filter_coefs, de_filter_widths : array of double;
 
     FCP: TControlPoint;
 
     FBucketHeight: integer;
     FBucketWidth: integer;
+    FMargin: integer;             // buckets to skip on the top and on the left
+    FNoise: TNoiseSettings;
+    FThreads: integer;
+    FReduced: boolean;            // the counters come from the noise reduction: they are not integers
     FBuckets: TBucketArray;
     FOnProgress: TOnProgress;
     FGetBucket: function(x, y: integer): TBucket of object;
@@ -64,7 +63,6 @@ type
     function SafeGetBucket(x, y: integer): TBucket;
 
     procedure CreateFilter;
-    procedure InitDE;
     procedure NormalizeFilter;
 
   public
@@ -77,7 +75,7 @@ type
 
     procedure SetCP(CP: TControlPoint);
     procedure Init;
-    procedure SetBucketData(const Buckets: pointer; BucketWidth, BucketHeight: integer; bits: integer);
+    procedure SetBucketData(const Buckets: pointer; BucketWidth, BucketHeight: integer; bits: integer; Margin: integer = 0);
 
     function GetFilterSize: Integer;
 
@@ -89,12 +87,16 @@ type
     property OnProgress: TOnProgress
 //      read FOnProgress
        write FOnProgress;
+    property Reduced: boolean write FReduced;
+    // filters on the developed picture; the adaptive density is up to the renderer
+    property Noise: TNoiseSettings write FNoise;
+    property Threads: integer write FThreads;
   end;
 
 implementation
 
 uses
-  Math, SysUtils, JPEG, Global, Types;
+  Math, SysUtils, Global, Types;
 
 { TImageMaker }
 
@@ -141,6 +143,8 @@ begin
 
   if assigned(FAlphaBitmap) then
     FAlphaBitmap.Free;
+  FPixels.Free;
+  FAlphaPixels.Free;
 
   if assigned(FTransparentImage) then
     FTransparentImage.Free;
@@ -171,7 +175,6 @@ begin
   	adjust := 1.0;
 
   setLength(FFilter, FFilterSize, FFilterSize);
-  if fcp.enable_de and false then InitDE;
 
   for i := 0 to FFilterSize - 1 do begin
     for j := 0 to FFilterSize - 1 do begin
@@ -183,112 +186,6 @@ begin
   end;
 
   Normalizefilter;
-end;
-
-procedure TImageMaker.InitDE;
-var
-  e, em, ec : double;
-  filtloop : integer;
-
-  de_filt_sum, de_filt_d, de_filt_h : double;
-  adjloop, sfx : double;
-  dej,dek, filter_coef_idx : integer;
-  sl : integer;
-begin
-  de_filt_sum := 0;
-
-  if (fcp.estimator < 0.0) then
-    e := 0
-  else
-    e := fcp.estimator;
-
-  if (fcp.estimator_min < 0.0) then
-    em := 0
-  else
-    em := fcp.estimator_min;
-
-  if (fcp.estimator_curve < 0.0) then
-    ec := 0
-  else
-    ec := fcp.estimator_curve;
-
-  if (e <= 0) then exit;
-
-  comp_max_radius := e*Foversample + 1;
-  comp_min_radius := em*Foversample + 1;
-
-  num_de_filters_d := power(comp_max_radius/comp_min_radius, (1.0/ec));
-  num_de_filters := ceil(num_de_filters_d);
-
-  if (num_de_filters>100) then begin
-    de_max_ind := ceil(100 + power(num_de_filters - 100, ec)) + 1;
-    de_count_limit := power(de_max_ind - 100, 1.0/ec) + 100;
-  end else begin
-    de_max_ind := num_de_filters;
-    de_count_limit := de_max_ind;
-  end;
-
-  de_row_size := 2*ceil(comp_max_radius)-1;
-  de_half_size := (de_row_size-1)/2;
-  de_kernel_index := (de_half_size+1)*(2+de_half_size)/2;
-
-  sl := Trunc(de_max_ind * de_kernel_index);
-  //assert(sl >= 0);
-  if (sl < 0) then sl := 0;
-  setLength(de_filter_coefs, sl);
-
-  sl := Trunc(de_max_ind);
-  //assert(sl >= 0);
-  if (sl < 0) then sl := 0;
-  setLength(de_filter_widths, sl);
-
-  de_cutoff_val := 0;
-  for filtloop := 0 to trunc(de_max_ind)-1 do begin
-    if (filtloop < 100) then
-      de_filt_h := (comp_max_radius / power(filtloop+1, ec))
-    else begin
-      adjloop := power(filtloop - 100, (1/ec))+100;
-      de_filt_h := (comp_max_radius / power(adjloop+1, ec))
-    end;
-
-    if (de_filt_h <= comp_min_radius) then begin
-      de_filt_h := comp_min_radius;
-      de_cutoff_val := filtloop;
-    end;
-
-    de_filter_widths[filtloop] := de_filt_h;
-
-    for dej := -trunc(de_half_size) to trunc(de_half_size) do
-      for dek := -trunc(de_half_size) to trunc(de_half_size) do begin
-        de_filt_d := sqrt(dej * dej + dek * dek) / de_filt_h;
-        if (de_filt_d <= 1.0) then begin
-          sfx := 1.8 * de_filt_d;
-          de_filt_sum := de_filt_sum + (exp(-2.0*sfx*sfx)*0.7978845608);
-        end;                                      // -X- ^^^ sqrt(2/PI)
-      end;
-
-    filter_coef_idx := filtloop * trunc(de_kernel_index);
-
-    for dej := 0 to trunc(de_half_size) do
-      for dek := 0 to dej-1 do begin
-        de_filt_d := sqrt(dej * dej + dek * dek) / de_filt_h;
-        if (de_filt_d>1.0) then begin
-          // -X- TODO fix...
-          if (filter_coef_idx >= 0) and (filter_coef_idx < Trunc(de_max_ind * de_kernel_index)) then
-            de_filter_coefs[filter_coef_idx] := 0
-        end else begin
-          sfx := 1.8 * de_filt_d;
-          if (filter_coef_idx >= 0) and (filter_coef_idx < Trunc(de_max_ind * de_kernel_index)) then
-            de_filter_coefs[filter_coef_idx] := (exp(-2.0*sfx*sfx)*0.7978845608) / de_filt_sum;
-        end;
-        Inc(filter_coef_idx);
-      end;
-
-    if (de_cutoff_val > 0) then break;
-  end;
-
-  if (de_cutoff_val=0) then
-    de_cutoff_val := num_de_filters-1;
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -347,16 +244,24 @@ begin
   FAlphaBitmap.Width := Fcp.Width;
   FAlphaBitmap.Height := Fcp.Height;
 
+  FreeAndNil(FPixels);
+  FreeAndNil(FAlphaPixels);
+  FPixels := TScanBuffer.Create(Fcp.Width, Fcp.Height, 24);
+  FAlphaPixels := TScanBuffer.Create(Fcp.Width, Fcp.Height, 8);
+
   CreateFilter;
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
-procedure TImageMaker.SetBucketData(const Buckets: pointer; BucketWidth, BucketHeight: integer; bits: integer);
+procedure TImageMaker.SetBucketData(const Buckets: pointer; BucketWidth, BucketHeight: integer; bits: integer; Margin: integer);
 begin
   FBuckets := TBucketArray(Buckets);
 
   FBucketWidth := BucketWidth;
   FBucketHeight := BucketHeight;
+
+  FMargin := Margin;
+  FReduced := false;
 
   FGetBucket := GetBucket;
 end;
@@ -413,31 +318,100 @@ var
   filterValue: double;
 //  filterpos: Integer;
   lsa: array[0..1024] of double;
+  lsa0: double;
   csa: array[0..3] of array[0..256] of double;
   sample_density: extended;
   gutter_width: integer;
   k1, k2: double;
   area: double;
   frac, funcval: double;
-  f_select : double;
-  f_select_int, f_coef_idx : integer;
-  arr_filt_width : integer;
-  c : array of double;
-  ss : integer;
-  scf:boolean;
-  scfact : double;
-  acc : integer;
-  avg, fac: double;
   curvesSet: boolean;
 
   GetBucket: function(x, y: integer): TBucket of object;
   bucket: TBucket;
   bx, by: integer;
-  test: integer;
+  border: integer;
+  pixels: TNoisePixels;
   label zero_alpha;
-begin
-  SetLength(c, 4);
+  // brightness for a counter which is not an integer (the reduction leaves less than one point too)
+  function SmoothScale(count: double): double;
+  var
+    n: integer;
+  begin
+    n := Trunc(count);
+    if n = 0 then Result := lsa0 + (lsa[1] - lsa0) * count
+    else Result := lsa[n] + (lsa[n + 1] - lsa[n]) * (count - n);
+  end;
 
+  // the filtered value of the pixel whose first bucket is bx, by
+  procedure Accumulate(bx, by: integer);
+  var
+    ii, jj: integer;
+  begin
+    if FFilterSize > 1 then begin
+      fp[0] := 0;
+      fp[1] := 0;
+      fp[2] := 0;
+      fp[3] := 0;
+
+      for ii := 0 to FFilterSize - 1 do begin
+        for jj := 0 to FFilterSize - 1 do begin
+          filterValue := FFilter[ii, jj];
+
+          bucket := GetBucket(bx + jj, by + ii);
+          if FReduced and (bucket.count < 1024) then
+            ls := SmoothScale(bucket.count)
+          else if bucket.count < 1024 then
+            ls := lsa[Round(bucket.Count)]
+          else
+            ls := (k1 * log10(1 + fcp.White_level * bucket.count * k2)) / (fcp.White_level * bucket.count);
+
+          fp[0] := fp[0] + filterValue * ls * bucket.Red;
+          fp[1] := fp[1] + filterValue * ls * bucket.Green;
+          fp[2] := fp[2] + filterValue * ls * bucket.Blue;
+          fp[3] := fp[3] + filterValue * ls * bucket.Count;
+        end;
+      end;
+
+      fp[0] := fp[0] / PREFILTER_WHITE;
+      fp[1] := fp[1] / PREFILTER_WHITE;
+      fp[2] := fp[2] / PREFILTER_WHITE;
+      fp[3] := fcp.white_level * fp[3] / PREFILTER_WHITE;
+    end else begin
+      bucket := GetBucket(bx, by);
+      if FReduced and (bucket.count < 1024) then
+        ls := SmoothScale(bucket.count) / PREFILTER_WHITE
+      else if bucket.count < 1024 then
+        ls := lsa[Round(bucket.count)] / PREFILTER_WHITE
+      else
+        ls := (k1 * log10(1 + fcp.White_level * bucket.count * k2)) / (fcp.White_level * bucket.count) / PREFILTER_WHITE;
+
+      fp[0] := ls * bucket.Red;
+      fp[1] := ls * bucket.Green;
+      fp[2] := ls * bucket.Blue;
+      fp[3] := ls * bucket.Count * fcp.white_level;
+    end;
+  end;
+
+  // all the pixels, with those around the picture that the filters need
+  procedure DevelopPixels;
+  var
+    x, y, c: integer;
+    background: TNoiseColor;
+  begin
+    SetLength(pixels, fcp.Height + 2 * border, fcp.Width + 2 * border);
+    for y := 0 to High(pixels) do
+      for x := 0 to High(pixels[0]) do begin
+        Accumulate(FMargin + (x - border) * FOversample, FMargin + (y - border) * FOversample);
+        for c := 0 to 3 do pixels[y][x][c] := fp[c];
+      end;
+    for c := 0 to 2 do
+      if fcp.Transparency then background[c] := 0
+      else background[c] := fcp.background[c] / 255;
+    ReducePixels(pixels, fcp.Width, fcp.Height, border, FNoise, gamma, fcp.vibrancy, background, FThreads);
+  end;
+
+begin
   if fcp.gamma = 0 then
     gamma := fcp.gamma
   else
@@ -474,7 +448,8 @@ begin
 
   gutter_width := FBucketwidth - FOversample * fcp.Width;
 //  gutter_width := 2 * ((25 - Foversample) div 2);
-  if(FFilterSize <= gutter_width div 2) then // filter too big when 'post-processing' ?
+  border := FNoise.PixelBorder;
+  if (border = 0) and (FFilterSize <= gutter_width div 2) then // filter too big when 'post-processing' ?
     GetBucket := FGetBucket
   else
     GetBucket := SafeGetBucket;
@@ -487,6 +462,7 @@ begin
   area := FBitmap.Width * FBitmap.Height / (fcp.ppux * fcp.ppuy);
   k2 := (FOversample * FOversample) / (fcp.Contrast * area * fcp.White_level * sample_density);
 
+  lsa0 := k1 * k2 / ln(10);   // limit of the formula below when the counter goes to zero
   csa[0][0] := 0; csa[1][0] := 0; csa[2][0] := 0; csa[3][0] := 0;
   for i := 0 to 1024 do begin
     if i = 0 then lsa[0] := 0
@@ -503,121 +479,21 @@ begin
   ls := 0;
   ai := 0;
 
-  ss := Trunc(floor(FOversample / 2));
-  scf := (trunc(FOversample) mod 2 = 0);
-  scfact := power(FOversample/(FOversample+1), 2);
+  if border > 0 then DevelopPixels;
 
   //bucketpos := 0;
-  by := 0;
+  by := FMargin;
   for i := 0 to fcp.Height - 1 do begin
-    bx := 0;
+    bx := FMargin;
 
     if (i and $3f = 0) and assigned(FOnProgress) then FOnProgress(i / fcp.Height);
-    AlphaRow := PByteArray(FAlphaBitmap.scanline[YOffset + i]);
-    Row := PRGBArray(FBitmap.scanline[YOffset + i]);
+    AlphaRow := PByteArray(FAlphaPixels.Row[YOffset + i]);
+    Row := PRGBArray(FPixels.Row[YOffset + i]);
     for j := 0 to fcp.Width - 1 do begin
-      if FFilterSize > 1 then begin
-        fp[0] := 0;
-        fp[1] := 0;
-        fp[2] := 0;
-        fp[3] := 0;
-
-        for ii := 0 to FFilterSize - 1 do begin
-          for jj := 0 to FFilterSize - 1 do begin
-            filterValue := FFilter[ii, jj];
-
-            bucket := GetBucket(bx + jj, by + ii);
-            if bucket.count < 1024 then
-              ls := lsa[Round(bucket.Count)]
-            else
-              ls := (k1 * log10(1 + fcp.White_level * bucket.count * k2)) / (fcp.White_level * bucket.count);
-
-            fp[0] := fp[0] + filterValue * ls * bucket.Red;
-            fp[1] := fp[1] + filterValue * ls * bucket.Green;
-            fp[2] := fp[2] + filterValue * ls * bucket.Blue;
-            fp[3] := fp[3] + filterValue * ls * bucket.Count;
-          end;
-        end;
-
-        fp[0] := fp[0] / PREFILTER_WHITE;
-        fp[1] := fp[1] / PREFILTER_WHITE;
-        fp[2] := fp[2] / PREFILTER_WHITE;
-        fp[3] := fcp.white_level * fp[3] / PREFILTER_WHITE;
-      end else begin
-        bucket := GetBucket(bx, by);
-        if bucket.count < 1024 then
-          ls := lsa[Round(bucket.count)] / PREFILTER_WHITE
-        else
-          ls := (k1 * log10(1 + fcp.White_level * bucket.count * k2)) / (fcp.White_level * bucket.count) / PREFILTER_WHITE;
-
-        fp[0] := ls * bucket.Red;
-        fp[1] := ls * bucket.Green;
-        fp[2] := ls * bucket.Blue;
-        fp[3] := ls * bucket.Count * fcp.white_level;
-      end;
-
-      if (num_de_filters > 0) and (fp[3] > 0) then begin
-        f_select := 0;
-        for ii := -ss to trunc(ss) + 1 do
-          for jj := -ss to trunc(ss) + 1 do begin
-            bucket := SafeGetBucket(bx + jj, by + ii);
-            f_select := f_select + (bucket.Count / 255.0);
-          end;
-        if (scf) then f_select := f_select * scfact;
-
-        if (f_select > de_count_limit) then
-          f_select_int := trunc(de_cutoff_val)
-        else if (f_select <= 100) then
-          f_select_int := trunc(ceil(f_select)) - 1
-        else
-          f_select_int := 100 + trunc(floor(power(f_select - 100, fcp.estimator_curve)));
-
-        if (f_select_int >= de_cutoff_val) then
-          f_select_int := trunc(de_cutoff_val);
-
-        f_coef_idx := trunc(f_select_int*de_kernel_index);
-        if (f_select_int >= 0) and (f_select_int < length(de_filter_widths)) then
-          arr_filt_width := trunc(floor(de_filter_widths[length(de_filter_widths) - 1 - f_select_int]))
-        else
-          arr_filt_width := 1;
-
-        fp[0] := 0;
-        fp[1] := 0;
-        fp[2] := 0;
-        fp[3] := 0;
-        acc := 1;
-        
-        for jj := 0 to arr_filt_width do
-          for ii := 0 to arr_filt_width do begin
-            bucket := SafeGetBucket(bx+ii, by+jj);
-
-            if (f_coef_idx < 0) or (f_coef_idx >= length(de_filter_coefs)) then continue;
-            if (de_filter_coefs[f_coef_idx]= 0) then begin
-              Inc(f_coef_idx);
-              continue;
-            end;
-
-            if bucket.count < 1024 then
-              ls := lsa[Round(bucket.Count)]
-            else if bucket.count = 0 then
-              ls := 0
-            else
-              ls := (k1 * log10(1 + fcp.White_level * bucket.count * k2)) / (fcp.White_level * bucket.count);
-
-            fp[0] := fp[0] + bucket.Red * ls * de_filter_coefs[f_coef_idx];
-            fp[1] := fp[1] + bucket.Green * ls * de_filter_coefs[f_coef_idx];
-            fp[2] := fp[2] + bucket.Blue * ls * de_filter_coefs[f_coef_idx];
-            fp[3] := fp[3] + bucket.Count * ls * de_filter_coefs[f_coef_idx];
-
-            Inc(acc);
-            Inc(f_coef_idx);
-          end;
-          
-        fp[0] := fp[0] * acc  / PREFILTER_WHITE;
-        fp[1] := fp[1] * acc  / PREFILTER_WHITE;
-        fp[2] := fp[2] * acc  / PREFILTER_WHITE;
-        fp[3] := fcp.white_level * acc * fp[3] / PREFILTER_WHITE;
-      end;
+      if border > 0 then begin
+        for ii := 0 to 3 do fp[ii] := pixels[i + border][j + border][ii];
+      end else
+        Accumulate(bx, by);
 
       Inc(bx, FOversample);
 
@@ -752,7 +628,7 @@ zero_alpha:
     Inc(by, FOversample);
   end;
 
-  FBitmap.PixelFormat := pf24bit;
+  FPixels.Commit(FBitmap);
 
   if assigned(FOnProgress) then FOnProgress(1);
 end;
@@ -777,7 +653,7 @@ begin
       begin
         PngObject.CreateAlpha;
         for i:= 0 to FAlphaBitmap.Height - 1 do begin
-          rowbm := PByteArray(FAlphaBitmap.scanline[i]);
+          rowbm := PByteArray(FAlphaPixels.Row[i]);
           rowpng := PByteArray(PngObject.AlphaScanline[i]);
           for row := 0 to FAlphaBitmap.Width -1 do begin
             rowpng[row] := rowbm[row];
@@ -799,7 +675,7 @@ begin
       goto BMPHack;
     end;
 
-  end else if UpperCase(ExtractFileExt(FileName)) = '.JPG' then begin
+  end else if (UpperCase(ExtractFileExt(FileName)) = '.JPG') or (UpperCase(ExtractFileExt(FileName)) = '.JPEG') then begin
     JPEGImage := TJPEGImage.Create;
     JPEGImage.Assign(FBitmap);
     JPEGImage.CompressionQuality := JPEGQuality;
@@ -818,7 +694,7 @@ begin
 BMPHack:
     FBitmap.SaveToFile(FileName);
     if fcp.Transparency then begin
-      FAlphaBitmap.Palette := CreatePalette(AlphaPalette.logpal);
+      FAlphaPixels.Commit(FAlphaBitmap);
       FileName := ChangeFileExt(FileName, '_alpha.bmp');
       FAlphaBitmap.SaveToFile(FileName);
     end;
@@ -838,7 +714,7 @@ begin
   if ((fcp <> nil) and fcp.Transparency) then begin
     Result.CreateAlpha;
     for i:= 0 to FAlphaBitmap.Height - 1 do begin
-      rowbm := PByteArray(FAlphaBitmap.scanline[i]);
+      rowbm := PByteArray(FAlphaPixels.Row[i]);
       rowpng := PByteArray(Result.AlphaScanline[i]);
       for row := 0 to FAlphaBitmap.Width - 1 do begin
         rowpng[row] := rowbm[row];

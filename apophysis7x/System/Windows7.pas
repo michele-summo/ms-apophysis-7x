@@ -19,14 +19,12 @@
 // http://www.gnu.org/licenses/gpl-2.0.txt
 ///////////////////////////////////////////////////////////////////////////////
 
+{ Avanzamento sulla barra delle applicazioni di Windows; altrove le chiamate non fanno nulla. }
 unit Windows7;
 
 //////////////////////////////////////////////////////////////////////////////
 interface
 //////////////////////////////////////////////////////////////////////////////
-
-uses
-  Forms, Types, Windows, SysUtils, ComObj, Controls, Graphics;
 
 type
   TTaskBarProgressState = (tbpsNone, tbpsIndeterminate, tbpsNormal, tbpsError, tbpsPaused);
@@ -38,6 +36,10 @@ function SetTaskbarProgressValue(const ACurrent:UInt64; const AMax: UInt64): Boo
 //////////////////////////////////////////////////////////////////////////////
 implementation
 //////////////////////////////////////////////////////////////////////////////
+
+{$ifdef MSWINDOWS}
+uses
+  Forms, Types, Windows, SysUtils, ComObj;
 
 const
   TASKBAR_CID: TGUID = '{56FDF344-FD6D-11d0-958A-006097C9A090}';
@@ -67,8 +69,8 @@ type
     function ThumbBarAddButtons(hwnd: THandle; cButtons: Cardinal; pButtons: Pointer): HRESULT; stdcall;
     function ThumbBarUpdateButtons(hwnd: THandle; cButtons: Cardinal; pButtons: Pointer): HRESULT; stdcall;
     function ThumbBarSetImageList(hwnd: THandle; himl: THandle): HRESULT; stdcall;
-    function SetOverlayIcon(hwnd: THandle; hIcon: THandle; pszDescription: PChar): HRESULT; stdcall;
-    function SetThumbnailTooltip(hwnd: THandle; pszDescription: PChar): HRESULT; stdcall;
+    function SetOverlayIcon(hwnd: THandle; hIcon: THandle; pszDescription: PWideChar): HRESULT; stdcall;
+    function SetThumbnailTooltip(hwnd: THandle; pszDescription: PWideChar): HRESULT; stdcall;
     function SetThumbnailClip(hwnd: THandle; var prcClip: TRect): HRESULT; stdcall;
   end;
 
@@ -142,14 +144,10 @@ begin
   end;
 end;
 
-//////////////////////////////////////////////////////////////////////////////
-
-initialization
-  GlobalTaskBarInterface := nil;
-
-finalization
-  GlobalTaskBarInterface := nil;
-
-//////////////////////////////////////////////////////////////////////////////
+{$else}
+function InitializeTaskbarAPI: Boolean; begin Result := False; end;
+function SetTaskbarProgressState(const AState: TTaskBarProgressState): Boolean; begin Result := False; end;
+function SetTaskbarProgressValue(const ACurrent: UInt64; const AMax: UInt64): Boolean; begin Result := False; end;
+{$endif}
 
 end.

@@ -33,10 +33,6 @@ const
   var_n_name='juliascope_power';
   var_c_name='juliascope_dist';
 
-{$ifdef Apo7X64}
-{$else}
-  {$define _ASM_}
-{$endif}
 
 type
   TVariationJuliaScope = class(TBaseVariation)

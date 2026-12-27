@@ -22,20 +22,12 @@
 }
 unit RenderingImplementation;
 
-{$ifdef Apo7X64}
-{$else}
-//  {$define _ASM_}
-{$endif}
 
 interface
 
 uses
-{$ifndef _ASM_}
-{$else}
-AsmRandom,
-{$endif}
-  Windows, Classes, Forms, Graphics, Global,
-  RenderingInterface, Xform, Math, Translation,
+  LCLIntf, LCLType, WinCompat, Classes, Forms, Graphics, Global,
+  RenderingInterface, XForm, Math, Translation,
   Binary, RenderingCommon, ControlPoint, Sysutils,
   BucketFillerThread;
 
@@ -158,7 +150,7 @@ begin
       IterateBatchProc := IterateBatchAngle;
   end;
 
-  NSamples := Round(sample_density * NrSlices * bucketSize / (oversample * oversample));
+  NSamples := Round(sample_density * NrSlices * SampledSize / (oversample * oversample));
   FNumBatches := Round(nsamples / (fcp.nbatches * SUB_BATCH_SIZE));
   if FNumBatches = 0 then FNumBatches := 1;
 
@@ -173,6 +165,7 @@ begin
     end;
 
     if ((i and $1F) = 0) then Progress(i / FNumBatches);
+    while FPaused and (FStop = 0) do Sleep(50);
 
     IterateBatchProc;
     Inc(FBatch);
@@ -193,7 +186,7 @@ begin
   else
     TimeTrace(TextByKey('common-trace-rendering-oneslice'));
 
-  nSamples := Round(sample_density * NrSlices * BucketSize / (oversample * oversample));
+  nSamples := Round(sample_density * NrSlices * SampledSize / (oversample * oversample));
   FNumBatches := Round(nSamples / (fcp.nbatches * SUB_BATCH_SIZE));
   if FNumBatches = 0 then FNumBatches := 1;
   FMinBatches := Round(FNumBatches * FMinDensity / fcp.sample_density);
@@ -275,25 +268,10 @@ var
   p, q: TCPPoint;
   xf: TXForm;
 begin
-{$ifndef _ASM_}
+  p.z := 0; // was left uninitialized: the image could come out empty
   p.x := 2 * random - 1;
   p.y := 2 * random - 1;
   p.c := random;
-{$else}
-asm
-    fld1
-    call    AsmRandExt
-    fadd    st, st
-    fsub    st, st(1)
-    fstp    qword ptr [p.x]
-    call    AsmRandExt
-    fadd    st, st
-    fsubrp  st(1), st
-    fstp    qword ptr [p.y]
-    call    AsmRandExt
-    fstp    qword ptr [p.c]
-end;
-{$endif}
 
   try
     xf := fcp.xform[0];
@@ -355,25 +333,10 @@ var
   p, q: TCPPoint;
   xf: TXForm;
 begin
-{$ifndef _ASM_}
+  p.z := 0; // was left uninitialized: the image could come out empty
   p.x := 2 * random - 1;
   p.y := 2 * random - 1;
   p.c := random;
-{$else}
-asm
-    fld1
-    call    AsmRandExt
-    fadd    st, st
-    fsub    st, st(1)
-    fstp    qword ptr [p.x]
-    call    AsmRandExt
-    fadd    st, st
-    fsubrp  st(1), st
-    fstp    qword ptr [p.y]
-    call    AsmRandExt
-    fstp    qword ptr [p.c]
-end;
-{$endif}
 
   try
     xf := fcp.xform[0];
@@ -436,25 +399,10 @@ var
   p, q: TCPPoint;
   xf: TXForm;
 begin
-{$ifndef _ASM_}
+  p.z := 0; // was left uninitialized: the image could come out empty
   p.x := 2 * random - 1;
   p.y := 2 * random - 1;
   p.c := random;
-{$else}
-asm
-    fld1
-    call    AsmRandExt
-    fadd    st, st
-    fsub    st, st(1)
-    fstp    qword ptr [p.x]
-    call    AsmRandExt
-    fadd    st, st
-    fsubrp  st(1), st
-    fstp    qword ptr [p.y]
-    call    AsmRandExt
-    fstp    qword ptr [p.c]
-end;
-{$endif}
 
   try
     xf := fcp.xform[0];
@@ -517,25 +465,10 @@ var
   p, q: TCPPoint;
   xf: TXForm;
 begin
-{$ifndef _ASM_}
+  p.z := 0; // was left uninitialized: the image could come out empty
   p.x := 2 * random - 1;
   p.y := 2 * random - 1;
   p.c := random;
-{$else}
-asm
-    fld1
-    call    AsmRandExt
-    fadd    st, st
-    fsub    st, st(1)
-    fstp    qword ptr [p.x]
-    call    AsmRandExt
-    fadd    st, st
-    fsubrp  st(1), st
-    fstp    qword ptr [p.y]
-    call    AsmRandExt
-    fstp    qword ptr [p.c]
-end;
-{$endif}
 
   try
     xf := fcp.xform[0];
@@ -688,7 +621,7 @@ begin
   inherited;
 
   for i := 0 to High(WorkingThreads) do
-    WorkingThreads[i].Suspend;
+    WorkingThreads[i].Paused := true;
 end;
 procedure TRenderWorkerMT.UnPause;
 var
@@ -697,7 +630,7 @@ begin
   inherited;
 
   for i := 0 to High(WorkingThreads) do
-    WorkingThreads[i].Resume;
+    WorkingThreads[i].Paused := false;
 end;
 function TRenderWorkerMT.NewThread: TBucketFillerThread;
 begin
@@ -709,7 +642,7 @@ begin
   else
     Result.AddPointsProc := self.AddPointsToBucketsAngle;
 
-  Result.CriticalSection := CriticalSection;
+  Result.CriticalSection := @CriticalSection;
   Result.Nrbatches := FNumBatches;
   Result.batchcounter := @batchcounter;
 end;

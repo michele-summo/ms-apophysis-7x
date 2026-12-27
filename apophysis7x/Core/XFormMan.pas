@@ -26,7 +26,7 @@ unit XFormMan;
 interface
 
 uses
-  BaseVariation, SysUtils, Forms, Windows, Classes, Generics.Collections;
+  BaseVariation, SysUtils, Forms, LCLIntf, LCLType, WinCompat, Classes, Generics.Collections;
 
 const
   NRLOCVAR = 29;

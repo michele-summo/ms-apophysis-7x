@@ -3,8 +3,8 @@ unit CurvesControl;
 interface
 
 uses
-  Windows, Messages, SysUtils, Variants, Classes, Math, ControlPoint,
-  Graphics, Controls, Forms, Bezier, CustomDrawControl, Vcl.ExtCtrls;
+  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Variants, Classes, Math, ControlPoint,
+  Graphics, Controls, Forms, Bezier, CustomDrawControl, ExtCtrls;
 
 const
   point_size: double = 8;
@@ -69,7 +69,7 @@ type
 
 implementation
 
-{$R *.DFM}
+{$R *.lfm}
 
 uses Main, Editor, Mutate, Adjust;
 

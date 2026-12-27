@@ -26,7 +26,7 @@ unit Template;
 interface
 
 uses
-  Windows, Messages, SysUtils, Variants, Classes, Graphics, Controls, Forms, Translation,
+  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Variants, Classes, Graphics, Controls, Forms, Translation,
   Dialogs, StdCtrls, ComCtrls, ImgList, ControlPoint, cmap, RenderingInterface, Main,
   Global, Adjust;
 
@@ -61,7 +61,7 @@ const
 
 implementation
 
-{$R *.dfm}
+{$R *.lfm}
 
 function LoadUserTemplates2(mask:string): integer;
 var
@@ -69,7 +69,7 @@ var
  SearchRec : TSearchRec;
  Path : string;
 begin
- Path:=AppPath + templatePath + '\';
+ Path:=AppPath + templatePath + PathDelim;
  result := 0;
 
  FindResult := FindFirst(Path + Mask, faAnyFile - faDirectory, SearchRec);

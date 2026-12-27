@@ -1,8 +1,68 @@
-# ms-apophysis-7x
-Apophysis 7X Hacked version
+# Apophysis MS
+Fractal flame editor, based on Apophysis 7X
 
 If you are interested in Fractals, please visit https://www.michelesummo.it
 
 Fork of: https://github.com/xyrus02/apophysis-7x and https://github.com/xyrus02/apophysis-plugins
 
-Hacked version of Apophysis 7X. Added pre-linked transforms.
+Version 1.0. Adds pre-linked transforms, more plugins, noise reduction, a command line and builds for Windows and Linux.
+
+## Command line
+
+With options, the program renders without opening any window (on Linux, no display is needed):
+
+    ApophysisMS flame.flame -o image.png -w 1920 -q 200
+    ApophysisMS flames.flame --all -o image.png       # image-001.png, image-002.png...
+    ApophysisMS --info flames.flame                   # list the flames in a file
+    ApophysisMS --help
+
+`aporender` has the same options and is a pure console program: on Windows, use it in scripts and `.bat` files,
+because the command prompt does not wait for a windowed program such as `ApophysisMS.exe`.
+Exit code: 0 done, 1 error, 2 wrong command line.
+
+## Noise reduction
+
+A flame rendered with few points for each pixel is grainy. The render window and the command line can clean the picture
+after the points have been calculated; it is off by default, and the editor preview never changes.
+
+| `--noise` | What it does | Good for |
+|---|---|---|
+| `adaptive` | spreads the points over a disc where they are few, before the logarithm of the brightness | most flames |
+| `nlm` | non-local means: averages the parts of the picture that look alike | fine, regular textures |
+| `adaptive+nlm` | both, one after the other | the smoothest result |
+| `bilateral` | averages near pixels with similar colours | soft surfaces with sharp edges |
+| `median` | takes the middle value of the near pixels | strong grain without thin lines |
+
+Parameters: `--noise-strength` (0-100, default 50), `--noise-radius` (1-20 pixels, default 8), `--noise-detail` (percentage
+of the original left, default 0) and `--speckles` (0-100, removes isolated points, also without an algorithm):
+
+    ApophysisMS flame.flame -o image.png -w 1920 -q 200 --noise adaptive --noise-strength 60
+
+In the render window, *Settings and preview...* calculates a small picture with the quality of the final one, so the grain is
+the same, and shows it next to the original while the parameters change. With *Post-process after completion*, the same
+window works on the finished picture, without calculating the points again. If detail is missing, a higher quality is still
+the only way to get it.
+
+## Plugins
+
+Plugins go in the `Plugins` folder next to the program. A plugin file is loaded the first time a flame uses it, once;
+those enabled for random flames in the options are loaded at start. Names and parameters are remembered in
+`ApophysisMS.plugins`, in the settings folder, which is updated when the files change.
+
+## Building
+
+Free Pascal 3.2.2 and Lazarus 4 are enough, on both systems. In Lazarus, open `apophysis7x/ApophysisMS.lpi`; or:
+
+| | |
+|---|---|
+| Windows | `windows\build.cmd` |
+| Linux (Qt5) | `linux/build.sh`, then `linux/build.sh aporender` |
+| Windows programs, from Linux | `linux/setup-win64.sh` once, then `TARGET=win64 linux/build.sh` |
+| Plugins | `plugin_build/build.sh linux`, `win64` or `win32` (gcc, mingw-w64) |
+
+The Delphi project has been removed, and with it the scripts, which needed the commercial TMS Scripter.
+
+## Tests
+
+`linux/test.sh` runs the unit tests, `linux/test-cli.sh` tests the command line, and `plugin_build/tests/plugcheck.c`
+compares the results of two builds of the plugins on Windows (or Wine).

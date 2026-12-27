@@ -1,11 +1,11 @@
 unit VariationDictionary;
 
 interface
-  uses System.Classes, System.Generics.Collections;
+  uses Classes, Generics.Collections;
   type TVariationDictionary = class
     strict private
       type
-          TEnumerator = class(TEnumerator<integer>)
+          TKeyEnumerator = class(TEnumerator<integer>)
       private
         _array: TList<integer>;
         _enum: TEnumerator<integer>;
@@ -105,7 +105,7 @@ implementation
   function TVariationDictionary.GetEnumerator: TEnumerator<integer>;
   begin
     //Result := _dict.Keys.GetEnumerator;
-    Result := TVariationDictionary.TEnumerator.Create(_dict.Keys);
+    Result := TVariationDictionary.TKeyEnumerator.Create(_dict.Keys);
   end;
 
   function TVariationDictionary.Keys: TEnumerable<integer>;
@@ -113,7 +113,7 @@ implementation
     Result := _dict.Keys;
   end;
 
-  constructor TVariationDictionary.TEnumerator.Create(pToEnum: TEnumerable<integer>);
+  constructor TVariationDictionary.TKeyEnumerator.Create(pToEnum: TEnumerable<integer>);
   begin
     Inherited Create;
 
@@ -122,7 +122,7 @@ implementation
     _enum := _array.GetEnumerator;
   end;
 
-  function TVariationDictionary.TEnumerator.DoMoveNext: boolean;
+  function TVariationDictionary.TKeyEnumerator.DoMoveNext: boolean;
   begin
     Result := false;
     if _enum <> nil then
@@ -139,7 +139,7 @@ implementation
     end;
   end;
 
-  function TVariationDictionary.TEnumerator.DoGetCurrent: integer;
+  function TVariationDictionary.TKeyEnumerator.DoGetCurrent: integer;
   begin
     Result := _enum.Current; // Based on your example, it's value you want to extract
   end;

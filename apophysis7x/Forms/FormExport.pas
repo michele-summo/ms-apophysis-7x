@@ -25,7 +25,7 @@ unit FormExport;
 interface
 
 uses
-  Windows, Messages, SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
+  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
   StdCtrls, Buttons, ComCtrls, ExtCtrls, Translation;
 
 type
@@ -106,9 +106,9 @@ var
   Ratio: double;
 
 implementation
-uses Global, Main, ShellAPI;
+uses Global, Main;
 
-{$R *.DFM}
+{$R *.lfm}
 
 procedure TExportDialog.btnBrowseClick(Sender: TObject);
 begin

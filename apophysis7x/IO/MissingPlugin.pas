@@ -1,7 +1,7 @@
 unit MissingPlugin;
 
 interface
-  uses Windows, Global, Classes, LoadTracker, ComCtrls, SysUtils,
+  uses LCLIntf, LCLType, WinCompat, Global, Classes, LoadTracker, ComCtrls, SysUtils,
        ControlPoint, Translation;
   const RegisteredAttributes : array[0..13] of string = (
     'weight', 'color', 'symmetry', 'color_speed', 'coefs', 'chaos',

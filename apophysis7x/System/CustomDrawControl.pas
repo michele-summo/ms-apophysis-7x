@@ -26,7 +26,7 @@ unit CustomDrawControl;
 interface
 
 uses
-  Classes, Controls, Messages, Windows, Graphics;
+  Classes, Controls, LMessages, LCLIntf, LCLType, WinCompat, Graphics;
 
 type
   TCustomDrawControl = class(TCustomControl)

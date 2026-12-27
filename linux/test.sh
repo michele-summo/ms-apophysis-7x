@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Compila ed esegue i test di unita'. Uso: linux/test.sh [gruppo...]   (Adattatori Motore Rumore Plugin Interfaccia)
+# Usa una home temporanea, quindi non tocca la configurazione dell'utente. APO_SHOTS=dir salva le finestre.
+set -u
+D=$(cd "$(dirname "$0")" && pwd); O=$D/build
+[ -n "${NOBUILD:-}" ] || "$D/build.sh" tests/apotests || exit 2
+[ $# -gt 0 ] || set -- Adattatori Motore Rumore Plugin Interfaccia
+T=$(mktemp -d); rc=0; pids=()
+# un solo schermo virtuale per tutti i gruppi
+exec 3<>"$T/disp"; Xvfb -displayfd 3 -screen 0 1280x900x24 -nolisten tcp >/dev/null 2>&1 & X=$!
+trap 'kill $X 2>/dev/null; rm -rf "$T"' EXIT
+for _ in $(seq 50); do [ -s "$T/disp" ] && break; sleep 0.1; done
+export DISPLAY=:$(head -1 "$T/disp")
+for g in "$@"; do
+  mkdir -p "$T/$g"
+  ( cd "$O" && HOME="$T/$g" XDG_CONFIG_HOME="$T/$g/.config" APO_FLAME="$D/tests/due.flame" \
+      timeout "${LIMIT:-90}" ./apotests "$g" > "$T/$g.log" 2>&1 ) & pids+=($!)
+  while [ $(($(jobs -rp | wc -l) - 1)) -ge "${JOBS:-2}" ]; do sleep 0.2; done
+done
+i=0; for g in "$@"; do wait "${pids[$i]}"; r=$?; i=$((i+1)); [ $r -eq 0 ] || rc=1; echo "== $g (codice $r)"; tail -n "${LINES_MAX:-40}" "$T/$g.log"; done
+exit $rc

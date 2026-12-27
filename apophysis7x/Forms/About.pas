@@ -25,7 +25,7 @@ unit About;
 interface
 
 uses
-  Windows, Messages, SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
+  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
   StdCtrls, ExtCtrls, Global, Translation;
 
 type
@@ -70,9 +70,9 @@ var
 
 implementation
 
-uses Main, ShellAPI;
+uses Main;
 
-{$R *.DFM}
+{$R *.lfm}
 
 procedure TAboutForm.btnOKClick(Sender: TObject);
 begin

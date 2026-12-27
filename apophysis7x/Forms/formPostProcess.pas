@@ -26,8 +26,8 @@ unit formPostProcess;
 interface
 
 uses
-  Windows, Messages, SysUtils, Variants, Classes, Graphics, Controls, Forms,
-  Dialogs, ExtCtrls, RenderingInterface, controlpoint, StdCtrls, ComCtrls,
+  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Variants, Classes, Graphics, Controls, Forms,
+  Dialogs, ExtCtrls, RenderingInterface, ControlPoint, StdCtrls, ComCtrls,
   Translation;
 
 type
@@ -53,6 +53,8 @@ type
     btnSave: TButton;
     chkFitToWindow: TCheckBox;
     btnApply: TButton;
+    btnNoise: TButton;
+    procedure btnNoiseClick(Sender: TObject);
     procedure chkFitToWindowClick(Sender: TObject);
     procedure FormCreate(Sender: TObject);
     procedure btnSaveClick(Sender: TObject);
@@ -106,9 +108,9 @@ var
 implementation
 
 uses
-  Registry, Global, Main;
+  Registry, Global, Main, NoiseForm;
 
-{$R *.dfm}
+{$R *.lfm}
 
 { TfrmPostProcess }
 
@@ -132,7 +134,7 @@ begin
   Registry := TRegistry.Create;
   try
     Registry.RootKey := HKEY_CURRENT_USER;
-    if Registry.OpenKey('Software\' + APP_NAME + '\Forms\PostProcess', False) then begin
+    if Registry.OpenKey('Software\' + APP_REGKEY + '\Forms\PostProcess', False) then begin
       if Registry.ValueExists('Left') then
         Left := Registry.ReadInteger('Left');
       if Registry.ValueExists('Top') then
@@ -158,7 +160,7 @@ begin
   Registry := TRegistry.Create;
   try
     Registry.RootKey := HKEY_CURRENT_USER;
-    if Registry.OpenKey('\Software\' + APP_NAME + '\Forms\PostProcess', True) then
+    if Registry.OpenKey('\Software\' + APP_REGKEY + '\Forms\PostProcess', True) then
     begin
       Registry.WriteInteger('Top', Top);
       Registry.WriteInteger('Left', Left);
@@ -297,6 +299,15 @@ begin
     txtBrightness.Text := FloatTostr(0.01);
   end;
 
+  UpdateFlame;
+end;
+
+///////////////////////////////////////////////////////////////////////////////
+procedure TfrmPostProcess.btnNoiseClick(Sender: TObject);
+begin
+  if FRenderer = nil then exit;
+  EditNoiseOf(FRenderer, FCP);
+  FRenderer.OnProgress := OnProgress;
   UpdateFlame;
 end;
 

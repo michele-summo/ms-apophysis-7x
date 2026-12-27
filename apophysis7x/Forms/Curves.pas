@@ -2,8 +2,8 @@ unit Curves;
 
 interface
 
-uses Windows, Classes, Graphics, Forms, Controls, CurvesControl, Vcl.ExtCtrls,
-  Vcl.StdCtrls, Vcl.ComCtrls, ControlPoint, Registry, Global;
+uses LCLIntf, LCLType, WinCompat, Classes, Graphics, Forms, Controls, CurvesControl, ExtCtrls,
+  StdCtrls, ComCtrls, ControlPoint, Registry, Global;
 
 type
   TCurvesForm = class(TForm)
@@ -36,7 +36,7 @@ implementation
 
 uses Main;
 
-{$R *.DFM}
+{$R *.lfm}
 
 procedure TCurvesForm.tbWeightScroll(Sender: TObject; ScrollCode: TScrollCode;
   var ScrollPos: Integer);
@@ -67,7 +67,7 @@ begin
   Registry := TRegistry.Create;
   try
     Registry.RootKey := HKEY_CURRENT_USER;
-    if Registry.OpenKey('\Software\' + APP_NAME + '\Forms\Curves', True) then
+    if Registry.OpenKey('\Software\' + APP_REGKEY + '\Forms\Curves', True) then
     begin
       Registry.WriteInteger('Top', self.Top);
       Registry.WriteInteger('Left', self.Left);
@@ -96,7 +96,7 @@ begin
   Registry := TRegistry.Create;
   try
     Registry.RootKey := HKEY_CURRENT_USER;
-    if Registry.OpenKey('Software\' + APP_NAME + '\Forms\Curves', False) then
+    if Registry.OpenKey('Software\' + APP_REGKEY + '\Forms\Curves', False) then
     begin
       if Registry.ValueExists('Left') then
         self.Left := Registry.ReadInteger('Left');

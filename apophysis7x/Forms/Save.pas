@@ -25,7 +25,7 @@ unit Save;
 interface
 
 uses
-  Windows, Messages, SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
+  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
   StdCtrls, Buttons, ExtCtrls, Translation;
 
 type
@@ -59,7 +59,7 @@ implementation
 
 uses Main, Global, cmap;
 
-{$R *.DFM}
+{$R *.lfm}
 
 function EntryExists(En, Fl: string): boolean;
 { Searches for existing identifier in parameter files }

@@ -26,9 +26,9 @@ unit Options;
 interface
 
 uses
-  Windows, Messages, SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
-  StdCtrls, ComCtrls, ExtCtrls, Buttons, Registry, Mask, CheckLst,
-  MMSystem, Translation, RegexHelper, FileCtrl, StrUtils, ShellAPI, ShlObj;
+  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
+  StdCtrls, ComCtrls, ExtCtrls, Buttons, Registry, MaskEdit, CheckLst,
+  MMSystem, Translation, RegexHelper, FileCtrl, StrUtils;
 
 type
   TOptionsForm = class(TForm)
@@ -245,7 +245,6 @@ type
     PathsPage: TTabSheet;
     btnDefGradient: TSpeedButton;
     btnSmooth: TSpeedButton;
-    SpeedButton2: TSpeedButton;
     btnRenderer: TSpeedButton;
     btnHelp: TSpeedButton;
     Label49: TLabel;
@@ -255,10 +254,8 @@ type
     txtDefParameterFile: TEdit;
     Panel40: TPanel;
     txtDefSmoothFile: TEdit;
-    Panel41: TPanel;
     Panel42: TPanel;
     Panel43: TPanel;
-    txtLibrary: TEdit;
     txtRenderer: TEdit;
     txtHelp: TEdit;
     cbEnableAutosave: TCheckBox;
@@ -293,7 +290,6 @@ type
     procedure txtMinMutateChange(Sender: TObject);
     procedure txtMaxMutateChange(Sender: TObject);
     procedure btnRendererClick(Sender: TObject);
-    procedure SpeedButton2Click(Sender: TObject);
     procedure FormCreate(Sender: TObject);
     procedure pnlBackColorClick(Sender: TObject);
     procedure pnlReferenceClick(Sender: TObject);
@@ -339,7 +335,7 @@ var
 
 implementation
 
-{$R *.DFM}
+{$R *.lfm}
 
 uses
   Main, Global, Editor, ControlPoint, XFormMan, Adjust;
@@ -371,7 +367,7 @@ begin
   Registry := TRegistry.Create;
   try
     Registry.RootKey := HKEY_CURRENT_USER;
-    if Registry.OpenKey('Software\' + APP_NAME + '\Forms\Options', False) then
+    if Registry.OpenKey('Software\' + APP_REGKEY + '\Forms\Options', False) then
     begin
       if Registry.ValueExists('Left') then
         OptionsForm.Left := Registry.ReadInteger('Left');
@@ -527,7 +523,6 @@ begin
   txtServer.Text := SheepServer;
 
   txtHelp.Text := HelpPath;
-  txtLibrary.text := defLibrary;
   Label45.Visible := false;
 
   cbEnableAutosave.Checked := AutoSaveEnabled;
@@ -714,19 +709,14 @@ begin
   SheepServer := txtServer.text;
 
   {Paths}
-  defLibrary := txtLibrary.text;
   if (not RememberLastOpenFile) then defFlameFile := txtDefParameterFile.Text;
   defSmoothPaletteFile := txtDefSmoothFile.Text;
   PlaySoundOnRenderComplete := chkPlaySound.Checked;
   RenderCompleteSoundFile := txtSoundFile.Text;
   HelpPath := txtHelp.Text;
 
-  //{$ifdef Apo7X64}
-  //{$else}
-  PluginPath := txtPluginFolder.Text;
-  if (RightStr(PluginPath, 1) <> '\') and (PluginPath <> '') then
-    PluginPath := PluginPath + '\';
-  //{$endif}
+  //
+  //
 
   AutoSaveEnabled := cbEnableAutosave.Checked;
   AutoSavePath := txtDefaultSaveFile.Text;
@@ -764,7 +754,7 @@ begin
   Registry := TRegistry.Create;
   try
     Registry.RootKey := HKEY_CURRENT_USER;
-    if Registry.OpenKey('\Software\' + APP_NAME + '\Forms\Options', True) then
+    if Registry.OpenKey('\Software\' + APP_REGKEY + '\Forms\Options', True) then
     begin
       Registry.WriteInteger('Top', OptionsForm.Top);
       Registry.WriteInteger('Left', OptionsForm.Left);
@@ -906,20 +896,6 @@ begin
 
 end;
 
-procedure TOptionsForm.SpeedButton2Click(Sender: TObject);
-var
-  fn:string;
-begin
-  OpenDialog.Filter := TextByKey('common-filter-scriptfiles') + '|*.aposcript;*.asc|' + TextBykey('common-filter-allfiles') + '|*.*';;
-  OpenDialog.InitialDir := ExtractFilePath(defLibrary);
-  OpenDialog.FileName := '';
-  if OpenSaveFileDialog(OptionsForm, '.asc', OpenDialog.Filter, OpenDialog.InitialDir, TextByKey('common-browse'), fn, true, false, false, true) then
-  //if OpenDialog.Execute then
-  begin
-    txtLibrary.text := fn;
-  end;
-end;
-
 procedure TOptionsForm.FormCreate(Sender: TObject);
 var
   i: integer;
@@ -1059,7 +1035,6 @@ begin
   PathsPage.Caption := TextByKey('options-tab-environment-title');
 	Panel39.Caption := TextByKey('options-tab-environment-defaultparams');
 	Panel40.Caption := TextByKey('options-tab-environment-smoothpalette');
-	Panel41.Caption := TextByKey('options-tab-environment-functionlib');
 	//Panel42.Caption := TextByKey('options-tab-environment-exportrenderer');
 	Panel43.Caption := TextByKey('options-tab-environment-helpfile');
 	chkRememberLastOpen.Caption := TextByKey('options-tab-environment-rememberlastopen');
@@ -1068,14 +1043,12 @@ begin
   cbSinglePrecision.Caption := TextByKey('options-tab-general-singleprecision');
   grpEditorColors.Caption := TextByKey('editor-tab-color-title');
 
-  {$ifdef Apo7X64}
   {Panel50.Enabled := false;
   btnPluginPath.Enabled := false;
   txtPluginFolder.Enabled := false;
   Panel50.Font.Color := clGrayText;
   cbc64.Enabled := false;
   cbc64.Font.Color := clGrayText;  }
-  {$endif}
 
   for i:= 0 to NRVAR - 1 do begin
     clbVarEnabled.AddItem(varnames(i),nil);
@@ -1197,24 +1170,10 @@ end;
 
 procedure TOptionsForm.btnPluginPathClick(Sender: TObject);
 var
-  TitleName : string;
-  lpItemID : PItemIDList;
-  BrowseInfo : TBrowseInfo;
-  DisplayName : array[0..MAX_PATH] of char;
-  TempPath : array[0..MAX_PATH] of char;
+  dir: string;
 begin
-  FillChar(BrowseInfo, sizeof(TBrowseInfo), #0);
-  BrowseInfo.hwndOwner := self.Handle;
-  BrowseInfo.pszDisplayName := @DisplayName;
-  TitleName := 'Please specify the plugin folder';
-  BrowseInfo.lpszTitle := PChar(TitleName);
-  BrowseInfo.ulFlags := BIF_RETURNONLYFSDIRS;
-  lpItemID := SHBrowseForFolder(BrowseInfo);
-  if lpItemId <> nil then begin
-    SHGetPathFromIDList(lpItemID, TempPath);
-    txtPluginFolder.Text := TempPath;
-    GlobalFreePtr(lpItemID);
-  end;
+  dir := txtPluginFolder.Text;
+  if SelectDirectory('Please specify the plugin folder', '', dir) then txtPluginFolder.Text := dir;
 end;
 
 procedure TOptionsForm.btnGradientsFileClick(Sender: TObject);
@@ -1366,12 +1325,12 @@ begin
   if OpenSaveFileDialog(OptionsForm, '', OpenDialog.Filter, OpenDialog.InitialDir, TextByKey('common-browse'), fn, true, false, false, true) then
   //if OpenDialog.Execute then
   begin
-    fn2 := ExtractFilePath(Application.ExeName) + 'Languages\' + ExtractFileName(fn);
+    fn2 := ExtractFilePath(Application.ExeName) + 'Languages' + PathDelim + ExtractFileName(fn);
     LanguageInfo(fn, s1, s2);
     if s1 <> '' then begin
-      if not DirectoryExists(ExtractFilePath(Application.ExeName) + 'Languages\') then
-        CreateDirectory(PChar(ExtractFilePath(Application.ExeName) + 'Languages\'), nil);
-      if (lowercase(ExtractFilePath(fn)) <> lowercase(ExtractFilePath(Application.ExeName) + 'Languages\')) then
+      if not DirectoryExists(ExtractFilePath(Application.ExeName) + 'Languages' + PathDelim) then
+        CreateDirectory(PChar(ExtractFilePath(Application.ExeName) + 'Languages' + PathDelim), nil);
+      if (lowercase(ExtractFilePath(fn)) <> lowercase(ExtractFilePath(Application.ExeName) + 'Languages' + PathDelim)) then
         CopyFile(PChar(fn), PChar(fn2), False);
       AvailableLanguages.Add(fn2);
       i := AvailableLanguages.Count - 1;

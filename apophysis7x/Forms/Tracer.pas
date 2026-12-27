@@ -28,7 +28,7 @@ unit Tracer;
 interface
 
 uses
-  Windows, Messages, SysUtils, Variants, Classes, Graphics, Controls, Forms,
+  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Variants, Classes, Graphics, Controls, Forms,
   Dialogs, StdCtrls, ComCtrls;
 
 type
@@ -62,7 +62,7 @@ const
 
 implementation
 
-{$R *.dfm}
+{$R *.lfm}
 
 uses
   Registry,
@@ -81,7 +81,7 @@ begin
   Registry := TRegistry.Create;
   try
     Registry.RootKey := HKEY_CURRENT_USER;
-    if Registry.OpenKey('Software\' + APP_NAME + '\Forms\Trace', False) then
+    if Registry.OpenKey('Software\' + APP_REGKEY + '\Forms\Trace', False) then
     begin
       if Registry.ValueExists('Top') then
         self.Top := Registry.ReadInteger('Top');
@@ -130,7 +130,7 @@ begin
   Registry := TRegistry.Create;
   try
     Registry.RootKey := HKEY_CURRENT_USER;
-    if Registry.OpenKey('\Software\' + APP_NAME + '\Forms\Trace', True) then
+    if Registry.OpenKey('\Software\' + APP_REGKEY + '\Forms\Trace', True) then
     begin
       if self.WindowState <> wsMaximized then begin
         Registry.WriteInteger('Top', self.Top);

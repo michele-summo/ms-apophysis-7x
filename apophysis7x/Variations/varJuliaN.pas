@@ -10,10 +10,6 @@ const
   var_n_name='julian_power';
   var_c_name='julian_dist';
 
-{$ifdef Apo7X64}
-{$else}
-  {$define _ASM_}
-{$endif}
 
 type
   TVariationJulian = class(TBaseVariation)

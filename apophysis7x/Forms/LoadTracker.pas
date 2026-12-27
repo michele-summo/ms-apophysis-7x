@@ -26,7 +26,7 @@ unit LoadTracker;
 interface
 
 uses
-  Windows, Messages, SysUtils, Variants, Classes, Graphics, Controls, Forms,
+  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Variants, Classes, Graphics, Controls, Forms,
   Dialogs, StdCtrls, Global, Settings, ExtCtrls, Translation;
 
 type
@@ -52,7 +52,7 @@ var
 
 implementation
 
-{$R *.dfm}
+{$R *.lfm}
 
 procedure TLoadForm.Button1Click(Sender: TObject);
 begin

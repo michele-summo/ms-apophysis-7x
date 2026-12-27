@@ -24,7 +24,7 @@ unit Settings;
 
 interface
 
-uses graphics, Messages, Translation;
+uses graphics, LMessages, Translation;
 
 function ReadPluginDir: string;
 procedure ReadSettings;
@@ -32,7 +32,7 @@ procedure SaveSettings;
 
 implementation
 
-uses Windows, Classes, SysUtils, StrUtils, Forms, Registry, Global, Dialogs, XFormMan;
+uses LCLIntf, LCLType, WinCompat, Classes, SysUtils, StrUtils, Forms, Registry, Global, Dialogs, XFormMan, NoiseReduction;
 
 (*
 procedure UnpackVariations(v: int64);
@@ -56,20 +56,20 @@ begin
   if FileExists(settingFileName) then
     sl.LoadFromFile(settingFileName)
   else begin
-    settingFileName := GetEnvVarValue('APPDATA') + '\ApoPluginSrc.dat';
+    settingFileName := GetEnvVarValue('APPDATA') + PathDelim + 'ApoPluginSrc.dat';
 
     if FileExists(settingFileName) then
       sl.LoadFromFile(settingFileName)
     else
-      sl.Text := ExtractFilePath(Application.ExeName) + 'Plugins\';
+      sl.Text := ExtractFilePath(Application.ExeName) + 'Plugins' + PathDelim;
   end;
 
   if Trim(sl.Text) = '' then
-    sl.Text := ExtractFilePath(Application.ExeName) + 'Plugins\';
+    sl.Text := ExtractFilePath(Application.ExeName) + 'Plugins' + PathDelim;
 
   Result := Trim(sl.Text);
-  if (RightStr(Result, 1) <> '\') and (Result <> '') then
-    Result := Result + '\';
+  if (RightStr(Result, 1) <> PathDelim) and (Result <> '') then
+    Result := Result + PathDelim;
 
   sl.Destroy;
 end;
@@ -88,7 +88,7 @@ begin
     sl.Destroy;
   except
     // not elevated?
-    settingFileName := GetEnvVarValue('APPDATA') + '\ApoPluginSrc.dat';
+    settingFileName := GetEnvVarValue('APPDATA') + PathDelim + 'ApoPluginSrc.dat';
     try
       sl.SaveToFile(settingFileName);
     except
@@ -111,7 +111,7 @@ begin
   try
     Registry.RootKey := HKEY_CURRENT_USER;
     { Defaults }
-    if Registry.OpenKey('Software\' + APP_NAME + '\Defaults', False) then
+    if Registry.OpenKey('Software\' + APP_REGKEY + '\Defaults', False) then
     begin
       if Registry.ValueExists('DefaultFlameFile3D') then
       begin
@@ -150,7 +150,7 @@ begin
         if Registry.ValueExists('SavePath') then
           SavePath := Registry.ReadString('SavePath')
         else
-          SavePath := DefaultPath + '\Flames.flame';
+          SavePath := DefaultPath + PathDelim + 'Flames.flame';
       end;
 
       if Registry.ValueExists('EmbedThumbnails') then
@@ -176,7 +176,7 @@ begin
       end
       else
       begin
-        defSmoothPaletteFile := DefaultPath + '\SmoothPalette.ugr';
+        defSmoothPaletteFile := DefaultPath + PathDelim + 'SmoothPalette.ugr';
       end;
 
       if Registry.ValueExists('PlaySoundOnRenderComplete') then
@@ -293,7 +293,7 @@ begin
       end
       else
       begin
-        ParamFolder := DefaultPath + '\';
+        ParamFolder := DefaultPath + PathDelim;
       end;
 
       if Registry.ValueExists('UPRPath') then
@@ -302,7 +302,7 @@ begin
       end
       else
       begin
-        UPRPath := DefaultPath + '\';
+        UPRPath := DefaultPath + PathDelim;
       end;
 
       if Registry.ValueExists('ImageFolder') then
@@ -311,7 +311,7 @@ begin
       end
       else
       begin
-        ImageFolder := DefaultPath + '\';
+        ImageFolder := DefaultPath + PathDelim;
       end;
 
       if Registry.ValueExists('UPRWidth') then
@@ -337,7 +337,7 @@ begin
       end
       else
       begin
-        BrowserPath := DefaultPath + '\';
+        BrowserPath := DefaultPath + PathDelim;
       end;
       if Registry.ValueExists('EditPreviewQaulity') then
       begin
@@ -522,22 +522,6 @@ begin
       else
       begin
         BatchSize := 100;
-      end;
-      if Registry.ValueExists('ScriptPath') then
-      begin
-        ScriptPath := Registry.ReadString('ScriptPath');
-      end
-      else
-      begin
-        ScriptPath := DefaultPath + '\Scripts\';
-      end;
-      if Registry.ValueExists('FunctionLibrary') then
-      begin
-        defLibrary := Registry.ReadString('FunctionLibrary');
-      end
-      else
-      begin
-        defLibrary := ExtractFilePath(Application.ExeName) + 'Functions.asc';
       end;
       if Registry.ValueExists('ExportFileFormat') then
       begin
@@ -823,12 +807,12 @@ begin
       AdjustPrevQual := 1;
       GradientFile := '';
       defFlameFile := '';
-      SavePath := DefaultPath + '\Flames.flame';
+      SavePath := DefaultPath + PathDelim + 'Flames.flame';
       EmbedThumbnails := false;
       WarnOnMissingPlugin := true;
       LanguageFile := '';
       HelpPath := ExtractFilePath(Application.ExeName) + 'Apophysis 7X.chm';
-      defSmoothPaletteFile := DefaultPath + '\SmoothPalette.ugr';
+      defSmoothPaletteFile := DefaultPath + PathDelim + 'SmoothPalette.ugr';
       ConfirmDelete := True;
       ConfirmExit := True;
       OldPaletteFormat := false;
@@ -841,9 +825,9 @@ begin
       randGradient := 0;
       PreserveQuality := false;
       KeepBackground := False;
-      UPRPath := DefaultPath + '\';
-      ImageFolder := DefaultPath + '\';
-      ParamFolder := DefaultPath + '\';
+      UPRPath := DefaultPath + PathDelim;
+      ImageFolder := DefaultPath + PathDelim;
+      ParamFolder := DefaultPath + PathDelim;
       UPRWidth := 640;
       UPRHeight := 480;
       RandomPrefix := 'Apo7X-';
@@ -864,8 +848,6 @@ begin
       MaxLum := 100;
       randGradientFile := '';
       BatchSize := 100;
-      ScriptPath := DefaultPath + '\';
-      defLibrary := ExtractFilePath(Application.ExeName) + 'Functions.asc';
       ExportFileFormat := 1;
       ExportWidth := 640;
       ExportHeight := 480;
@@ -908,7 +890,7 @@ begin
     Registry.CloseKey;
 
     SetLength(Variations, NRVAR);
-    if Registry.OpenKey('Software\' + APP_NAME + '\Variations', False) then
+    if Registry.OpenKey('Software\' + APP_REGKEY + '\Variations', False) then
     begin
       for i := 0 to NRVAR-1 do begin
       if Registry.ValueExists(Varnames(i)) then
@@ -926,7 +908,7 @@ begin
     Registry.CloseKey;
 
     { Editor } // --Z-- moved from EditForm
-    if Registry.OpenKey('Software\' + APP_NAME + '\Forms\Editor', False) then
+    if Registry.OpenKey('Software\' + APP_REGKEY + '\Forms\Editor', False) then
     begin
       if Registry.ValueExists('UseTransformColors') then
         UseTransformColors := Registry.ReadBool('UseTransformColors')
@@ -997,7 +979,7 @@ begin
     Registry.CloseKey;
 
     { Render }
-    if Registry.OpenKey('Software\' + APP_NAME + '\Render', False) then
+    if Registry.OpenKey('Software\' + APP_REGKEY + '\Render', False) then
     begin
       if Registry.ValueExists('Path') then
       begin
@@ -1005,7 +987,7 @@ begin
       end
       else
       begin
-        RenderPath := DefaultPath + '\';
+        RenderPath := DefaultPath + PathDelim;
       end;
       if Registry.ValueExists('SampleDensity') then
       begin
@@ -1031,6 +1013,13 @@ begin
       begin
         renderOversample := 2;
       end;
+      renderNoise := DefaultNoise;
+      if Registry.ValueExists('NoiseMethod') then NoiseMethodFromName(Registry.ReadString('NoiseMethod'), renderNoise.Method);
+      if Registry.ValueExists('NoiseStrength') then renderNoise.Strength := Registry.ReadInteger('NoiseStrength');
+      if Registry.ValueExists('NoiseRadius') then renderNoise.Radius := Registry.ReadInteger('NoiseRadius');
+      if Registry.ValueExists('NoiseSpeckles') then renderNoise.Speckles := Registry.ReadInteger('NoiseSpeckles');
+      if Registry.ValueExists('NoiseDetail') then renderNoise.Detail := Registry.ReadInteger('NoiseDetail');
+      renderNoise.Limit;
       if Registry.ValueExists('Width') then
       begin
         renderWidth := Registry.ReadInteger('Width');
@@ -1093,10 +1082,11 @@ begin
     begin
       renderFileFormat := 2;
       JPEGQuality := 100;
-      renderPath := DefaultPath + '\';
+      renderPath := DefaultPath + PathDelim;
       renderDensity := 200;
       renderOversample := 2;
       renderFilterRadius := 0.4;
+      renderNoise := DefaultNoise;
       renderWidth := 1024;
       renderHeight := 768;
       renderBitsPerSample := 0;
@@ -1107,7 +1097,7 @@ begin
     Registry.CloseKey;
 
     {UPR}
-    if Registry.OpenKey('Software\' + APP_NAME + '\UPR', False) then
+    if Registry.OpenKey('Software\' + APP_REGKEY + '\UPR', False) then
     begin
       if Registry.ValueExists('FlameColoringFile') then
       begin
@@ -1187,7 +1177,7 @@ begin
     end;
     Registry.CloseKey;
     
-    if Registry.OpenKey('Software\' + APP_NAME + '\Display', False) then
+    if Registry.OpenKey('Software\' + APP_REGKEY + '\Display', False) then
     begin
       if Registry.ValueExists('SampleDensity') then
       begin
@@ -1294,7 +1284,7 @@ begin
     end;
     Registry.CloseKey;
 
-    if Registry.OpenKey('Software\' + APP_NAME + '\Autosave', False) then
+    if Registry.OpenKey('Software\' + APP_REGKEY + '\Autosave', False) then
     begin
       if Registry.ValueExists('AutoSaveEnabled') then
       begin
@@ -1318,12 +1308,12 @@ begin
       end
       else
       begin
-        AutoSavePath := GetEnvVarValue('USERPROFILE') + '\autosave.flame';
+        AutoSavePath := GetEnvVarValue('USERPROFILE') + PathDelim + 'autosave.flame';
       end;
     end else begin
       AutoSaveEnabled := false;
       AutoSaveFreq := 2;
-      AutoSavePath := GetEnvVarValue('USERPROFILE') + '\autosave.flame';
+      AutoSavePath := GetEnvVarValue('USERPROFILE') + PathDelim + 'autosave.flame';
     end;
     Registry.CloseKey;
   finally
@@ -1344,7 +1334,7 @@ begin
   try
     Registry.RootKey := HKEY_CURRENT_USER;
     { Defaults }
-    if Registry.OpenKey('\Software\' + APP_NAME + '\Defaults', True) then
+    if Registry.OpenKey('\Software\' + APP_REGKEY + '\Defaults', True) then
     begin
       Registry.WriteBool('StartupCheckForUpdates', StartupCheckForUpdates);
       Registry.WriteBool('AlwaysCreateBlankFlame', AlwaysCreateBlankFlame);
@@ -1418,7 +1408,6 @@ begin
       Registry.WriteInteger('MaxLum', MaxLum);
       Registry.WriteString('RandomGradientFile', randGradientFile);
       Registry.WriteInteger('BatchSize', BatchSize);
-      Registry.WriteString('ScriptPath', ScriptPath);
       Registry.WriteInteger('ExportFileFormat', ExportFileFormat);
       Registry.WriteInteger('ExportWidth', ExportWidth);
       Registry.WriteInteger('ExportHeight', ExportHeight);
@@ -1434,7 +1423,6 @@ begin
       Registry.WriteBool('ShowProgress', ShowProgress);
       Registry.WriteBool('KeepBackground', KeepBackground);
       Registry.WriteBool('PreserveQuality', PreserveQuality);
-      Registry.WriteString('FunctionLibrary', defLibrary);
 
       Registry.WriteBool('ShowTransparency', ShowTransparency);
       Registry.WriteInteger('PNGTransparency', PNGTransparency);
@@ -1451,7 +1439,7 @@ begin
     end;
     Registry.CloseKey;
 
-    if Registry.OpenKey('\Software\' + APP_NAME + '\Variations', True) then
+    if Registry.OpenKey('\Software\' + APP_REGKEY + '\Variations', True) then
     begin
       for i := 0 to NRVAR-1 do begin
         if Registry.ValueExists(Varnames(i)) then
@@ -1463,7 +1451,7 @@ begin
     Registry.CloseKey;
 
     { Editor }
-    if Registry.OpenKey('\Software\' + APP_NAME + '\Forms\Editor', True) then
+    if Registry.OpenKey('\Software\' + APP_REGKEY + '\Forms\Editor', True) then
     begin
       Registry.WriteBool('UseTransformColors', UseTransformColors);
       Registry.WriteBool('HelpersEnabled', HelpersEnabled);
@@ -1482,7 +1470,7 @@ begin
     Registry.CloseKey;
 
     { Display }
-    if Registry.OpenKey('\Software\' + APP_NAME + '\Display', True) then
+    if Registry.OpenKey('\Software\' + APP_REGKEY + '\Display', True) then
     begin
       Registry.WriteFloat('SampleDensity', defSampleDensity);
       Registry.WriteFloat('Gamma', defGamma);
@@ -1499,7 +1487,7 @@ begin
     Registry.CloseKey;
 
     { UPR }
-    if Registry.OpenKey('\Software\' + APP_NAME + '\UPR', True) then
+    if Registry.OpenKey('\Software\' + APP_REGKEY + '\UPR', True) then
     begin
       Registry.WriteString('FlameColoringFile', UPRColoringFile);
       Registry.WriteString('FlameColoringIdent', UPRColoringIdent);
@@ -1512,12 +1500,17 @@ begin
     end;
     Registry.CloseKey;
 
-    if Registry.OpenKey('\Software\' + APP_NAME + '\Render', True) then
+    if Registry.OpenKey('\Software\' + APP_REGKEY + '\Render', True) then
     begin
       Registry.WriteString('Path', renderPath);
       Registry.WriteFloat('SampleDensity', renderDensity);
       Registry.WriteInteger('Oversample', renderOversample);
       Registry.WriteFloat('FilterRadius', renderFilterRadius);
+      Registry.WriteString('NoiseMethod', NoiseMethodNames[renderNoise.Method]);
+      Registry.WriteInteger('NoiseStrength', renderNoise.Strength);
+      Registry.WriteInteger('NoiseRadius', renderNoise.Radius);
+      Registry.WriteInteger('NoiseSpeckles', renderNoise.Speckles);
+      Registry.WriteInteger('NoiseDetail', renderNoise.Detail);
       Registry.WriteInteger('Width', renderWidth);
       Registry.WriteInteger('Height', renderHeight);
       Registry.WriteInteger('JPEGQuality', JPEGQuality);
@@ -1529,7 +1522,7 @@ begin
     end;
     Registry.CloseKey;
 
-    if Registry.OpenKey('\Software\' + APP_NAME + '\Autosave', True) then
+    if Registry.OpenKey('\Software\' + APP_REGKEY + '\Autosave', True) then
     begin
       Registry.WriteBool('AutoSaveEnabled', AutoSaveEnabled);
       Registry.WriteInteger('AutoSaveFreq', AutoSaveFreq);

@@ -1,0 +1,236 @@
+object NoiseWindow: TNoiseWindow
+  Left = 200
+  Top = 120
+  Width = 924
+  Height = 500
+  Caption = 'Noise reduction'
+  ClientHeight = 500
+  ClientWidth = 924
+  Constraints.MinHeight = 500
+  Constraints.MinWidth = 600
+  OnCloseQuery = FormCloseQuery
+  OnCreate = FormCreate
+  OnDestroy = FormDestroy
+  OnResize = ZoomChange
+  Position = poMainFormCenter
+  object pnlSide: TPanel
+    Left = 652
+    Top = 0
+    Width = 272
+    Height = 500
+    Align = alRight
+    BevelOuter = bvNone
+    TabOrder = 0
+    object lblMethod: TLabel
+      Left = 12
+      Top = 12
+      Width = 248
+      Height = 15
+      AutoSize = False
+      Caption = 'Algorithm'
+    end
+    object cbMethod: TComboBox
+      Left = 12
+      Top = 30
+      Width = 248
+      Height = 25
+      Style = csDropDownList
+      OnChange = SettingsChange
+      TabOrder = 0
+    end
+    object lblHint: TLabel
+      Left = 12
+      Top = 62
+      Width = 248
+      Height = 62
+      AutoSize = False
+      Caption = ''
+      WordWrap = True
+    end
+    object lblStrength: TLabel
+      Left = 12
+      Top = 130
+      Width = 248
+      Height = 15
+      AutoSize = False
+      Caption = 'Strength'
+    end
+    object tbStrength: TTrackBar
+      Left = 6
+      Top = 146
+      Width = 258
+      Height = 26
+      Max = 100
+      Min = 0
+      Position = 0
+      TickStyle = tsNone
+      OnChange = SettingsChange
+      TabOrder = 1
+    end
+    object lblRadius: TLabel
+      Left = 12
+      Top = 178
+      Width = 248
+      Height = 15
+      AutoSize = False
+      Caption = 'Radius'
+    end
+    object tbRadius: TTrackBar
+      Left = 6
+      Top = 194
+      Width = 258
+      Height = 26
+      Max = 20
+      Min = 1
+      Position = 1
+      TickStyle = tsNone
+      OnChange = SettingsChange
+      TabOrder = 2
+    end
+    object lblSpeckles: TLabel
+      Left = 12
+      Top = 226
+      Width = 248
+      Height = 15
+      AutoSize = False
+      Caption = 'Speckles'
+    end
+    object tbSpeckles: TTrackBar
+      Left = 6
+      Top = 242
+      Width = 258
+      Height = 26
+      Max = 100
+      Min = 0
+      Position = 0
+      TickStyle = tsNone
+      OnChange = SettingsChange
+      TabOrder = 3
+    end
+    object lblDetail: TLabel
+      Left = 12
+      Top = 274
+      Width = 248
+      Height = 15
+      AutoSize = False
+      Caption = 'Detail'
+    end
+    object tbDetail: TTrackBar
+      Left = 6
+      Top = 290
+      Width = 258
+      Height = 26
+      Max = 100
+      Min = 0
+      Position = 0
+      TickStyle = tsNone
+      OnChange = SettingsChange
+      TabOrder = 4
+    end
+    object lblZoom: TLabel
+      Left = 12
+      Top = 328
+      Width = 90
+      Height = 15
+      AutoSize = False
+      Caption = 'Zoom'
+    end
+    object cbZoom: TComboBox
+      Left = 108
+      Top = 323
+      Width = 152
+      Height = 25
+      Style = csDropDownList
+      Items.Strings = (
+        'Fit'
+        '100%'
+        '200%'
+        '400%'
+      )
+      OnChange = ZoomChange
+      TabOrder = 5
+    end
+    object chkCompare: TCheckBox
+      Left = 12
+      Top = 356
+      Width = 248
+      Height = 21
+      Caption = 'Compare'
+      Checked = True
+      State = cbChecked
+      OnClick = ZoomChange
+      TabOrder = 6
+    end
+    object lblInfo: TLabel
+      Left = 12
+      Top = 388
+      Width = 248
+      Height = 48
+      AutoSize = False
+      Caption = ''
+      WordWrap = True
+    end
+    object Progress: TProgressBar
+      Left = 12
+      Top = 440
+      Width = 248
+      Height = 14
+      TabOrder = 7
+    end
+    object btnReset: TButton
+      Left = 12
+      Top = 464
+      Width = 76
+      Height = 26
+      Caption = 'Defaults'
+      OnClick = btnResetClick
+      TabOrder = 8
+    end
+    object btnOK: TButton
+      Left = 98
+      Top = 464
+      Width = 76
+      Height = 26
+      Caption = 'OK'
+      Default = True
+      ModalResult = 1
+      TabOrder = 9
+    end
+    object btnCancel: TButton
+      Left = 184
+      Top = 464
+      Width = 76
+      Height = 26
+      Caption = 'Cancel'
+      Cancel = True
+      ModalResult = 2
+      TabOrder = 10
+    end
+  end
+  object Scroll: TScrollBox
+    Left = 0
+    Top = 0
+    Width = 652
+    Height = 500
+    Align = alClient
+    Color = clAppWorkSpace
+    ParentColor = False
+    TabOrder = 1
+    object View: TPaintBox
+      Left = 0
+      Top = 0
+      Width = 640
+      Height = 480
+      OnMouseDown = ViewMouseDown
+      OnMouseMove = ViewMouseMove
+      OnPaint = ViewPaint
+    end
+  end
+  object Timer: TTimer
+    Enabled = False
+    Interval = 250
+    OnTimer = TimerTimer
+    Left = 16
+    Top = 16
+  end
+end

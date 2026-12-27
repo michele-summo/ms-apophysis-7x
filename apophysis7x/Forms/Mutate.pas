@@ -25,8 +25,8 @@ unit Mutate;
 interface
 
 uses
-  Windows, Messages, SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
-  ExtCtrls, StdCtrls, ControlPoint, ComCtrls, Menus, Buttons, Cmap,
+  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
+  ExtCtrls, StdCtrls, ControlPoint, ComCtrls, Menus, Buttons, cmap,
   RenderingInterface, Translation, Curves;
 
 type
@@ -120,7 +120,7 @@ implementation
 uses
   Main, Global, Registry, Editor, Adjust, XFormMan;
 
-{$R *.DFM}
+{$R *.lfm}
 
 procedure TMutateForm.UpdateFlame;
 begin
@@ -356,7 +356,7 @@ begin
   Registry := TRegistry.Create;
   try
     Registry.RootKey := HKEY_CURRENT_USER;
-    if Registry.OpenKey('Software\' + APP_NAME + '\Forms\Mutate', False) then
+    if Registry.OpenKey('Software\' + APP_REGKEY + '\Forms\Mutate', False) then
     begin
       if Registry.ValueExists('Left') then
         MutateForm.Left := Registry.ReadInteger('Left');
@@ -615,7 +615,7 @@ begin
   Registry := TRegistry.Create;
   try
     Registry.RootKey := HKEY_CURRENT_USER;
-    if Registry.OpenKey('\Software\' + APP_NAME + '\Forms\Mutate', True) then
+    if Registry.OpenKey('\Software\' + APP_REGKEY + '\Forms\Mutate', True) then
     begin
       Registry.WriteInteger('Top', MutateForm.Top);
       Registry.WriteInteger('Left', MutateForm.Left);

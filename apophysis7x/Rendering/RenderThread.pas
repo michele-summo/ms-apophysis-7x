@@ -25,8 +25,8 @@ unit RenderThread;
 interface
 
 uses
-  Classes, Windows, Messages, Graphics,
-  ControlPoint, RenderingInterface,
+  Classes, LCLIntf, LCLType, WinCompat, LMessages, Graphics,
+  ControlPoint, RenderingInterface, NoiseReduction,
   Global, RenderingCommon, PngImage,
   RenderingImplementation;
 
@@ -51,6 +51,9 @@ type
     FNrThreads: Integer;
     FBitsPerSample: integer;
     FMinDensity: double;
+    FNoise: TNoiseSettings;
+    FReserve: integer;
+    FKeepBuckets: boolean;
     FOutput: TStrings;
     FExportBuffer: boolean;
 
@@ -63,6 +66,12 @@ type
     procedure SetExportBuffer(value: boolean);
 
     procedure Trace(const str: string);
+  private
+    FProg: double;
+    FProgTick: QWord;
+    procedure ThreadProgress(prog: double);  // called by the renderer, any thread
+    procedure MainProgress;                  // runs in the main thread
+    procedure SetOutput(value: TStrings);
 
   public
     TargetHandle: HWND;
@@ -77,6 +86,7 @@ type
     procedure SaveImage(const FileName: String);
 
     procedure Execute; override;
+    procedure ExecuteRender;
     function  GetRenderer: TBaseRenderer;
 
     procedure Terminate;
@@ -109,9 +119,15 @@ type
         read FBitsPerSample
        write SetBitsPerSample;
     property Output: TStrings
-       write FOutput;
+       write SetOutput;
     property MinDensity: double
        write FMinDensity;
+    property Noise: TNoiseSettings
+       write FNoise;
+    property ReserveMargin: integer    // see TBaseRenderer
+       write FReserve;
+    property KeepBuckets: boolean
+       write FKeepBuckets;
     property ExportBuffer: boolean
         read GetExportBuffer
        write SetExportBuffer;
@@ -120,7 +136,7 @@ type
 implementation
 
 uses
-  Math, SysUtils,Tracer;
+  Math, SysUtils,Tracer, ThreadLines;
 { TRenderThread }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -133,6 +149,26 @@ begin
   if assigned(FCP) then FCP.Free;
 
   inherited;
+  FOutput.Free;
+end;
+
+procedure TRenderThread.SetOutput(value: TStrings);
+begin
+  FreeAndNil(FOutput);
+  if value <> nil then FOutput := TThreadLines.Create(value);
+end;
+
+procedure TRenderThread.ThreadProgress(prog: double);
+begin
+  if (prog < 1) and (GetTickCount64 - FProgTick < 50) then exit;
+  FProgTick := GetTickCount64;
+  FProg := prog;
+  if GetCurrentThreadId = MainThreadID then MainProgress else Queue(MainProgress);
+end;
+
+procedure TRenderThread.MainProgress;
+begin
+  if assigned(FOnProgress) then FOnProgress(FProg);
 end;
 
 function TRenderThread.GetExportBuffer: boolean;
@@ -212,12 +248,28 @@ begin
   FRenderer.ExportBuffer := FExportbuffer;
   FRenderer.SetCP(FCP);
   FRenderer.MinDensity := FMinDensity;
-  FRenderer.OnProgress := FOnProgress;
+  FRenderer.Noise := FNoise;
+  FRenderer.ReserveMargin := FReserve;
+  FRenderer.KeepBuckets := FKeepBuckets;
+  FRenderer.OnProgress := ThreadProgress;
   FRenderer.Output := FOutput;
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
 procedure TRenderThread.Execute;
+begin
+  try
+    ExecuteRender;
+  except
+    on E: Exception do begin
+      WriteLn(StdErr, 'RenderThread: ', E.ClassName, ': ', E.Message);
+      DumpExceptionBackTrace(StdErr);
+      PostMessage(TargetHandle, WM_THREAD_TERMINATE, 0, LPARAM(ThreadID));
+    end;
+  end;
+end;
+
+procedure TRenderThread.ExecuteRender;
 label RenderMore;
 begin
   CreateRenderer;
@@ -325,6 +377,10 @@ function TRenderThread.GetRenderer: TBaseRenderer;
 begin
   Result := FRenderer;
   FRenderer := nil;
+  if Result = nil then exit;
+  // these belong to the thread, which the renderer will outlive
+  Result.OnProgress := nil;
+  Result.Output := nil;
 end;
 
 ///////////////////////////////////////////////////////////////////////////////

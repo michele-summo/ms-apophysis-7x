@@ -30,11 +30,7 @@ unit XForm;
 interface
 
 uses
-{$ifdef Apo7X64}
-{$else}
-AsmRandom,
-{$endif}
-  XFormMan, BaseVariation, System.Classes, System.Generics.Collections,
+  XFormMan, BaseVariation, Classes, Generics.Collections,
   VariationDictionary;
 
 const
@@ -66,10 +62,6 @@ type
 
   TMatrix = array[0..2, 0..2] of double;
 
-{$ifdef Apo7X64}
-{$else}
-  //{$define _ASM_}
-{$endif}
 
 type
   TXForm = class
@@ -432,37 +424,6 @@ begin
     Inc(FNrFunctions);
   end;
 
-(*
-  if (vars[27] <> 0.0) then begin
-    FFunctionList[FNrFunctions] := TestScript;
-    Inc(FNrFunctions);
-
-    Script := TatPascalScripter.Create(nil);
-    Script.SourceCode.Text :=
-       'function test(x, y; var nx, ny);' + #10#13 +
-       'begin' +  #10#13 +
-         'nx := x;' +  #10#13 +
-         'ny := y;' +  #10#13 +
-       'end;' + #10#13 +
-       'function test2;' + #10#13 +
-       'begin' +  #10#13 +
-         'nx := x;' +  #10#13 +
-         'ny := y;' +  #10#13 +
-       'end;' + #10#13 +
-       'nx := x;' +  #10#13 +
-       'ny := y;' +  #10#13;
-    Script.AddVariable('x',x);
-    Script.AddVariable('y',y);
-    Script.AddVariable('nx',nx);
-    Script.AddVariable('ny',ny);
-    Script.Compile;
-  end;
-
-  if (vars[NRLOCVAR -1] <> 0.0) then begin
-    FFunctionList[FNrFunctions] := TestVar;
-    Inc(FNrFunctions);
-  end;
-*)
 end;
 
 procedure TXForm.PrepareInvalidXForm;
@@ -483,103 +444,32 @@ begin
 end;
 
 procedure TXForm.PrecalcAngle;
-{$ifndef _ASM_}
 begin
   FAngle := arctan2(FTx, FTy);
-{$else}
-asm
-    fld     qword ptr [eax + FTx]
-    fld     qword ptr [eax + FTy]
-    fpatan
-    fstp    qword ptr [eax + FAngle]
-    //fwait
-{$endif}
 end;
 
 procedure TXForm.PrecalcSinCos;
-{$ifndef _ASM_}
 begin
   FLength := sqrt(sqr(FTx) + sqr(FTy)) + EPS;
   FSinA := FTx / FLength;
   FCosA := FTy / FLength;
-{$else}
-asm
-    fld     qword ptr [eax + FTx]
-    fld     qword ptr [eax + FTy]
-    fld     st(1)
-    fmul    st, st
-    fld     st(1)
-    fmul    st, st
-    faddp
-    fsqrt
-    fadd    qword ptr [EPS] // avoid divide by zero...(?)
-    fdiv    st(1), st
-    fdiv    st(2), st
-    fstp    qword ptr [eax + FLength]
-    fstp    qword ptr [eax + FCosA]
-    fstp    qword ptr [eax + FSinA]
-    //fwait
-{$endif}
 end;
 
 procedure TXForm.PrecalcAll;
-{$ifndef _ASM_}
 begin
   FLength := sqrt(sqr(FTx) + sqr(FTy)) + EPS;
   FSinA := FTx / FLength;
   FCosA := FTy / FLength;
   FAngle := arctan2(FTx, FTy);
-{$else}
-asm
-    fld     qword ptr [eax + FTx]
-    fld     qword ptr [eax + FTy]
-    fld     st(1)
-    fld     st(1)
-    fpatan
-    fstp    qword ptr [eax + FAngle]
-    fld     st(1)
-    fmul    st, st
-    fld     st(1)
-    fmul    st, st
-    faddp
-    fsqrt
-    fadd    qword ptr [EPS] // avoid divide by zero...(?)
-    fdiv    st(1), st
-    fdiv    st(2), st
-    fstp    qword ptr [eax + FLength]
-    fstp    qword ptr [eax + FCosA]
-    fstp    qword ptr [eax + FSinA]
-    //fwait
-{$endif}
 end;
 
 procedure TXForm.DoPostTransform;
-{$ifndef _ASM_}
 var
   tmp: double;
 begin
   tmp := FPx;
   FPx := p00 * FPx + p10 * FPy + p20;
   FPy := p01 * tmp + p11 * FPy + p21;
-{$else}
-asm
-    fld     qword ptr [eax + FPy]
-    fld     qword ptr [eax + FPx]
-    fld     st(1)
-    fmul    qword ptr [eax + p10]
-    fld     st(1)
-    fmul    qword ptr [eax + p00]
-    faddp
-    fadd    qword ptr [eax + p20]
-    fstp    qword ptr [eax + FPx]
-    fmul    qword ptr [eax + p01]
-    fld     qword ptr [eax + p11]
-    fmulp   st(2), st
-    faddp
-    fadd    qword ptr [eax + p21]
-    fstp    qword ptr [eax + FPy]
-    fwait
-{$endif}
 end;
 
 procedure TXForm.DoInvalidOperation;
@@ -589,31 +479,10 @@ end;
 
 //--0--////////////////////////////////////////////////////////////////////////
 procedure TXForm.Linear3D;
-{$ifndef _ASM_}
 begin
   FPx := FPx + vars[0] * FTx;
   FPy := FPy + vars[0] * FTy;
   FPz := FPz + vars[0] * FTz;
-{$else}
-asm
-    mov     edx, [eax + vars]
-    fld     qword ptr [edx]
-
-    fld     qword ptr [eax + FTz]
-    fmul    st, st(1)
-    fadd    qword ptr [eax + FPz]
-    fstp    qword ptr [eax + FPz]
-
-    fld     qword ptr [eax + FTx]
-    fmul    st, st(1)
-    fadd    qword ptr [eax + FPx]
-    fstp    qword ptr [eax + FPx]
-    fld     qword ptr [eax + FTy]
-    fmulp
-    fadd    qword ptr [eax + FPy]
-    fstp    qword ptr [eax + FPy]
-    fwait
-{$endif}
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -624,36 +493,14 @@ end;
 
 //--1--////////////////////////////////////////////////////////////////////////
 procedure TXForm.Sinusoidal;
-{$ifndef _ASM_}
 begin
   FPx := FPx + vars[2] * sin(FTx);
   FPy := FPy + vars[2] * sin(FTy);
   FPz := FPz + FTz * vars[2];
-{$else}
-asm
-    mov     edx, [eax + vars]
-    fld     qword ptr [edx + 2*8]
-    fld     qword ptr [eax + FTz]
-    fmul    st, st(1)
-    fadd    qword ptr [eax + FPz]
-    fstp    qword ptr [eax + FPz]
-    fld     qword ptr [eax + FTx]
-    fsin
-    fmul    st, st(1)
-    fadd    qword ptr [eax + FPx]
-    fstp    qword ptr [eax + FPx]
-    fld     qword ptr [eax + FTy]
-    fsin
-    fmulp
-    fadd    qword ptr [eax + FPy]
-    fstp    qword ptr [eax + FPy]
-    fwait
-{$endif}
 end;
 
 //--2--////////////////////////////////////////////////////////////////////////
 procedure TXForm.Spherical;
-{$ifndef _ASM_}
 var
   r: double;
 begin
@@ -661,33 +508,6 @@ begin
   FPx := FPx + FTx * r;
   FPy := FPy + FTy * r;
   FPz := FPz + FTz * vars[3];
-{$else}
-asm
-    mov     edx, [eax + vars]
-    fld     qword ptr [edx + 3*8]
-    fld     qword ptr [eax + FTz]
-    fmul    st, st(1)
-    fadd    qword ptr [eax + FPz]
-    fstp    qword ptr [eax + FPz]
-    fstp    st
-
-    fld     qword ptr [eax + FTy]
-    fld     qword ptr [eax + FTx]
-    fld     st(1)
-    fmul    st, st
-    fld     st(1)
-    fmul    st, st
-    faddp
-    fadd    qword ptr [EPS]
-    fdivr   qword ptr [edx + 3*8]
-    fmul    st(2), st
-    fmulp
-    fadd    qword ptr [eax + FPx]
-    fstp    qword ptr [eax + FPx]
-    fadd    qword ptr [eax + FPy]
-    fstp    qword ptr [eax + FPy]
-    fwait
-{$endif}
 end;
 
 //--3--////////////////////////////////////////////////////////////////////////
@@ -722,7 +542,6 @@ end;
 
 //--6--////////////////////////////////////////////////////////////////////////
 procedure TXForm.Disc;
-{$ifndef _ASM_}
 var
   r, sinr, cosr: double;
 begin
@@ -731,35 +550,6 @@ begin
   FPx := FPx + sinr * r;
   FPy := FPy + cosr * r;
   FPz := FPz + FTz * vars[7];
-{$else}
-asm
-    mov     edx, [eax + vars]
-    fld     qword ptr [edx + 7*8]
-    fld     qword ptr [eax + FTz]
-    fmul    st, st(1)
-    fadd    qword ptr [eax + FPz]
-    fstp    qword ptr [eax + FPz]
-    fstp    st
-
-    fld     qword ptr [eax + disc_vpi]
-    fmul    qword ptr [eax + FAngle]
-    fld     qword ptr [eax + FTx]
-    fmul    st, st
-    fld     qword ptr [eax + FTy]
-    fmul    st, st
-    faddp
-    fsqrt
-    fldpi
-    fmulp
-    fsincos
-    fmul    st, st(2)
-    fadd    qword ptr [eax + FPy]
-    fstp    qword ptr [eax + FPy]
-    fmulp
-    fadd    qword ptr [eax + FPx]
-    fstp    qword ptr [eax + FPx]
-    fwait
-{$endif}
 end;
 
 //--7--////////////////////////////////////////////////////////////////////////
@@ -807,7 +597,6 @@ end;
 
 ///////////////////////////////////////////////////////////////////////////////
 procedure TXForm.Bubble;
-{$ifndef _ASM_}
 var
   r: double;
 begin
@@ -818,71 +607,14 @@ begin
 
   FPx := FPx + r * FTx;
   FPy := FPy + r * FTy;
-{$else}
-asm
-    fld     qword ptr [eax + FTy]
-    fld     qword ptr [eax + FTx]
-    fld     st(1)
-    fmul    st, st
-    fld     st(1)
-    fmul    st, st
-    faddp
-    fld1
-    fadd    st, st
-    fadd    st, st
-    fdivp   st(1), st
-
-    mov     edx, [eax + vars]
-    fld     qword ptr [edx + 12*8]
-
-    fld1
-    fadd    st(2), st
-    fdivr   st(2), st
-
-    fld     st(2)
-    fadd    st, st
-    fsubrp  st(1), st
-    fmul    st, st(1)
-    fadd    qword ptr [eax + FPz]
-    fstp    qword ptr [eax + FPz]
-
-    fmulp
-
-    fmul    st(2), st
-    fmulp
-    fadd    qword ptr [eax + FPx]
-    fstp    qword ptr [eax + FPx]
-    fadd    qword ptr [eax + FPy]
-    fstp    qword ptr [eax + FPy]
-    fwait
-{$endif}
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
 procedure TXForm.Cylinder;
-{$ifndef _ASM_}
 begin
   FPx := FPx + vars[13] * sin(FTx);
   FPy := FPy + vars[13] * FTy;
   FPz := FPz + vars[13] * cos(FTx);
-{$else}
-asm
-    mov     edx, [eax + vars]
-    fld     qword ptr [edx + 13*8]
-    fld     qword ptr [eax + FTx]
-    fsincos
-    fmul    st, st(2)
-    fadd    qword ptr [eax + FPz]
-    fstp    qword ptr [eax + FPz]
-    fld     qword ptr [eax + FTy]
-    fmul    st, st(2)
-    fadd    qword ptr [eax + FPy]
-    fstp    qword ptr [eax + FPy]
-    fmulp
-    fadd    qword ptr [eax + FPx]
-    fstp    qword ptr [eax + FPx]
-    fwait
-{$endif}
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -1005,18 +737,8 @@ end;
 
 ///////////////////////////////////////////////////////////////////////////////
 procedure TXForm.ZScale;
-{$ifndef _ASM_}
 begin
   FPz := FPz + vars[24] * FTz;
-{$else}
-asm
-    fld     qword ptr [eax + FTz]
-    mov     edx, [ebx + vars]
-    fmul    qword ptr [edx + 24*8]
-    fadd    qword ptr [ebx + FPz]
-    fstp    qword ptr [ebx + FPz]
-    fwait
-{$endif}
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -1027,23 +749,8 @@ end;
 
 ///////////////////////////////////////////////////////////////////////////////
 procedure TXForm.ZCone;
-{$ifndef _ASM_}
 begin
   FPz := FPz + vars[26] * sqrt(sqr(FTx) + sqr(FTy));
-{$else}
-asm
-    fld     qword ptr [eax + FTx]
-    fmul    st,st
-    fld     qword ptr [eax + FTy]
-    fmul    st,st
-    faddp
-    fsqrt
-    mov     edx, [ebx + vars]
-    fmul    qword ptr [edx + 26*8]
-    fadd    qword ptr [ebx + FPz]
-    fstp    qword ptr [ebx + FPz]
-    fwait
-{$endif}
 end;
 
 ///////////////////////////////////////////////////////////////////////////////

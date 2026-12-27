@@ -25,10 +25,10 @@ unit Browser;
 interface
 
 uses
-  Windows, Messages, SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
+  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
   ExtCtrls, ComCtrls, ControlPoint, ToolWin, ImgList, StdCtrls,
-  Cmap, Menus, Global, Buttons, Translation,
-  RenderingInterface, System.ImageList;
+  cmap, Menus, Global, Buttons, Translation,
+  RenderingInterface;
 
 const
   PixelCountMax = 32768;
@@ -94,9 +94,9 @@ function CreatePalette(strng: string): TColorMap;
 
 implementation
 
-uses Main, Options, Editor, {Gradient,} Registry, Adjust, Mutate;
+uses Main, Options, Editor, {Gradient,} Registry, Adjust, Mutate, ScanBuf;
 
-{$R *.DFM}
+{$R *.lfm}
 
 
 procedure RGBBlend(a, b: integer; var Palette: TColorMap);
@@ -266,6 +266,7 @@ end;
 
 procedure TGradientBrowser.DrawPalette;
 var
+  sb: TScanBuffer;
   i, j: integer;
   Row: pRGBTripleArray;
   BitMap: TBitMap;
@@ -275,9 +276,10 @@ begin
     Bitmap.PixelFormat := pf24bit;
     BitMap.Width := 256;
     BitMap.Height := 1;
+    sb := TScanBuffer.Create(Bitmap.Width, Bitmap.Height);
     for j := 0 to Bitmap.Height - 1 do
     begin
-      Row := Bitmap.Scanline[j];
+      Row := sb[j];
       for i := 0 to Bitmap.Width - 1 do
       begin
         with Row[i] do
@@ -288,6 +290,7 @@ begin
         end
       end
     end;
+    sb.Commit(Bitmap); sb.Free;
     Image.Picture.Graphic := Bitmap;
     Image.Refresh;
   finally
@@ -408,7 +411,7 @@ begin
   Registry := TRegistry.Create;
   try
     Registry.RootKey := HKEY_CURRENT_USER;
-    if Registry.OpenKey('Software\' + APP_NAME + '\Forms\Browser', False) then
+    if Registry.OpenKey('Software\' + APP_REGKEY + '\Forms\Browser', False) then
     begin
       if Registry.ValueExists('Left') then
         GradientBrowser.Left := Registry.ReadInteger('Left');
@@ -517,7 +520,7 @@ begin
   try
     Registry.RootKey := HKEY_CURRENT_USER;
     { Defaults }
-    if Registry.OpenKey('\Software\' + APP_NAME + '\Forms\Browser', True) then
+    if Registry.OpenKey('\Software\' + APP_REGKEY + '\Forms\Browser', True) then
     begin
       Registry.WriteInteger('Top', GradientBrowser.Top);
       Registry.WriteInteger('Left', GradientBrowser.Left);
@@ -532,6 +535,7 @@ end;
 procedure TGradientBrowser.ListViewInfoTip(Sender: TObject;
   Item: TListItem; var InfoTip: String);
 var
+  sb: TScanBuffer;
   i, j: integer;
   Row: pRGBTripleArray;
   Bitmap: TBitmap;
@@ -569,9 +573,10 @@ begin
     FStrings.Free;
   end;
 
+    sb := TScanBuffer.Create(Bitmap.Width, Bitmap.Height);
   for j := 0 to Bitmap.Height - 1 do
   begin
-    Row := Bitmap.Scanline[j];
+    Row := sb[j];
     for i := 0 to Bitmap.Width - 1 do
     begin
       with Row[i] do
@@ -585,6 +590,7 @@ begin
   rect.TopLeft := Item.Position;
   rect.BottomRight.X := rect.TopLeft.X + 100;
   rect.BottomRight.Y := rect.TopLeft.Y + 16;
+    sb.Commit(Bitmap); sb.Free;
   with ListView do
   begin
     Canvas.Rectangle(Rect);

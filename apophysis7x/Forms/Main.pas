@@ -27,24 +27,19 @@ unit Main;
 
 //{$define VAR_STR}
 
-{$ifdef VER240}
-  // we need to update TMS Scripter to the XE3 version...
-  {$Define DisableScripting}
-{$endif}
 
 interface
 
 uses
-  Windows, Forms, Dialogs, Menus, Controls, ComCtrls,
-  ToolWin, StdCtrls, Classes, Messages, ExtCtrls, ImgList,
-  Jpeg, SyncObjs, SysUtils, ClipBrd, Graphics, Math,
-  ExtDlgs, AppEvnts, ShellAPI, Registry, Curves,
-  Global, Xform, XFormMan, ControlPoint, CMap,
+  LCLIntf, LCLType, WinCompat, Forms, Dialogs, Menus, Controls, ComCtrls,
+  ToolWin, StdCtrls, Classes, LMessages, ExtCtrls, ImgList, SyncObjs, SysUtils, ClipBrd, Graphics, Math,
+  ExtDlgs, Registry, Curves,
+  Global, XForm, XFormMan, ControlPoint, cmap,
   RenderThread, RenderingCommon, RenderingInterface, (*ParameterIO,*)
-  LibXmlParser, LibXmlComps, PngImage, XPMan,
+  LibXmlParser, LibXmlComps, PngImage,
   StrUtils, LoadTracker, CheckLst,
   CommandLine, RegularExpressionsCore, MissingPlugin, Base64, Translation,
-  RegexHelper, System.ImageList;//, WinInet;
+  RegexHelper, ComboEx, LCLProc;//, WinInet;
 
 const
   PixelCountMax = 32768;
@@ -53,11 +48,10 @@ const
   RS_XO = 2;
   RS_VO = 3;
 
-  randFilename = 'Apophysis7X.rand';
-  undoFilename = 'Apophysis7X.undo';
+  randFilename = 'ApophysisMS.rand';
+  undoFilename = 'ApophysisMS.undo';
   templateFilename = 'Apophysis7X.temp';
-  templatePath = '\templates';
-  scriptPath = '\scripts';
+  templatePath = 'Templates';
 
 type
   TMouseMoveState = (msUsual, msZoomWindow, msZoomOutWindow, msZoomWindowMove,
@@ -75,7 +69,13 @@ type
       Flames : TStringList;
       FileName : string;
       Initialized : boolean;
-      
+      FItem : integer;
+      FStored : boolean;
+      FCp : TControlPoint;
+      FRender : TRenderer;
+      procedure PrepareItem;
+      procedure StoreItem;
+      procedure ShowThumb(g : TGraphic);
     public
       constructor Create(SourceFile : string; FlameNames : TstringList);
       procedure Terminate;
@@ -155,19 +155,11 @@ type
     N7: TMenuItem;
     N18: TMenuItem;
     N19: TMenuItem;
-    mnuScript: TMenuItem;
-    mnuRun: TMenuItem;
-    mnuEditScript: TMenuItem;
-    N15: TMenuItem;
-    mnuStop: TMenuItem;
-    mnuOpenScript: TMenuItem;
     mnuImportGimp: TMenuItem;
     N9: TMenuItem;
-    N10: TMenuItem;
-    mnuManageFavorites: TMenuItem;
     mnuImageSize: TMenuItem;
     N13: TMenuItem;
-    ApplicationEvents: TApplicationEvents;
+    ApplicationEvents: TApplicationProperties;
     mnuPaste: TMenuItem;
     mnuCopy: TMenuItem;
     N20: TMenuItem;
@@ -222,10 +214,6 @@ type
     ToolButton15: TToolButton;
     tbShowAlpha: TToolButton;
     ToolButton16: TToolButton;
-    ToolButton17: TToolButton;
-    btnRunScript: TToolButton;
-    btnStopScript: TToolButton;
-    ToolButton18: TToolButton;
     tbDraw: TToolButton;
     ToolButton20: TToolButton;
     ToolButton21: TToolButton;
@@ -233,7 +221,6 @@ type
     AutoSaveTimer: TTimer;
     Restorelastautosave1: TMenuItem;
     tbGuides: TToolButton;
-    mnuTurnFlameToScript: TMenuItem;
     N12: TMenuItem;
     mnuReportFlame: TMenuItem;
     mnuMessages: TMenuItem;
@@ -249,7 +236,6 @@ type
     N17: TMenuItem;
     procedure mnuManualClick(Sender: TObject);
     procedure mnuReportFlameClick(Sender: TObject);
-    procedure mnuTurnFlameToScriptClick(Sender: TObject);
     procedure tbzoomoutwindowClick(Sender: TObject);
     procedure mnuimageClick(Sender: TObject);
     procedure mnuExitClick(Sender: TObject);
@@ -310,13 +296,7 @@ type
     procedure FormDeactivate(Sender: TObject);
     procedure mnuCalculateColorsClick(Sender: TObject);
     procedure mnuRandomizeColorValuesClick(Sender: TObject);
-    procedure mnuEditScriptClick(Sender: TObject);
-    procedure btnRunClick(Sender: TObject);
-    procedure mnuRunClick(Sender: TObject);
-    procedure mnuOpenScriptClick(Sender: TObject);
-    procedure mnuStopClick(Sender: TObject);
     procedure mnuImportGimpClick(Sender: TObject);
-    procedure mnuManageFavoritesClick(Sender: TObject);
     procedure mnuShowFullClick(Sender: TObject);
     procedure mnuImageSizeClick(Sender: TObject);
     procedure ApplicationEventsActivate(Sender: TObject);
@@ -407,9 +387,6 @@ type
 
     procedure FillVariantMenu;
     procedure VariantMenuClick(Sender: TObject);
-
-    procedure FavoriteClick(Sender: TObject);
-    procedure ScriptItemClick(Sender: TObject);
     procedure HandleThreadCompletion(var Message: TMessage);
       message WM_THREAD_COMPLETE;
     procedure HandleThreadTermination(var Message: TMessage);
@@ -439,8 +416,6 @@ type
     function ReadWithSubst(Attributes: TAttrList; attrname: string): string;
     procedure InvokeLoadXML(xmltext:string);
     procedure LoadXMLFlame(filename, name: string);
-    procedure DisableFavorites;
-    procedure EnableFavorites;
     procedure ParseXML(var cp1: TControlPoint; const params: string; const ignoreErrors : boolean);
     function SaveFlame(cp1: TControlPoint; title, filename: string): boolean;
     function SaveXMLFlame(const cp1: TControlPoint; title, filename: string): boolean;
@@ -460,7 +435,6 @@ type
     procedure UpdateWindows;
     procedure ResetLocation;
     procedure RandomBatch;
-    procedure GetScripts;
     function ApplicationOnHelp(Command: Word; Data: Integer; var CallHelp: Boolean): Boolean;
     function SystemErrorMessage: string;
     function SystemErrorMessage2(errno:cardinal): string;
@@ -484,6 +458,7 @@ procedure ListFlames(FileName: string; sel: integer);
 procedure ListIFS(FileName: string; sel: integer);
 procedure NormalizeVariations(var cp1: TControlPoint);
 function GetWinVersion: TWin32Version;
+function WinExecAndWait32(FileName: string): integer;
 function LoadXMLFlameText(filename, name: string) : string;
 
 var
@@ -501,27 +476,22 @@ var
   UpdateError:boolean;
   AboutToExit:boolean;
 
-  AppVersionString:string; //APP_NAME+'.'+APP_VERSION;
+  AppVersionString:string; 
 
 implementation
 
 uses
   Editor, Options, Settings, Template,
-  FullScreen, FormRender, Mutate, Adjust, Browser, Save, About, CmapData,
-  {$ifdef DisableScripting}
-  {$else}
-    ScriptForm, FormFavorites,
-  {$endif}
-  FormExport, RndFlame, Tracer, Types, SplashForm, varGenericPlugin;
+  Fullscreen, FormRender, Mutate, Adjust, Browser, Save, About, cmapdata,
+  FormExport, RndFlame, Tracer, Types, SplashForm, varGenericPlugin, ConsoleArgs;
 
-{$R *.DFM}
+{$R *.lfm}
 
 var
   ThumbThread: TThumbnailThread;
 
 procedure AssignBitmapProperly(var Bitmap:TBitmap; Source:TBitmap);
 begin
-  Bitmap.Dormant;
   Bitmap.FreeImage;
   Bitmap.Width := 0;
   Bitmap.Assign(Source);
@@ -530,7 +500,6 @@ end;
 procedure FreeBitmapProperly(var Bitmap:TBitmap);
 begin
   try
-   Bitmap.Dormant;
    Bitmap.FreeImage;
   finally
    Bitmap.Free;
@@ -630,26 +599,6 @@ function GetWinVersion: TWin32Version;
 { Returns current version of a host Win32 platform }
 begin
   Result := wvUnknown;
-  if Win32Platform = VER_PLATFORM_WIN32_WINDOWS then
-    if (Win32MajorVersion > 4) or ((Win32MajorVersion = 4) and (Win32MinorVersion > 0)) then
-      Result := wvWin98
-    else
-      Result := wvWin95
-  else
-    if Win32MajorVersion <= 4 then
-      Result := wvWinNT
-    else if Win32MajorVersion = 5 then
-      if Win32MinorVersion = 0 then
-        Result := wvWin2000
-      else if Win32MinorVersion >= 1 then
-        Result := wvWinXP
-    else if Win32MajorVersion = 6 then
-      if Win32MinorVersion = 0 then
-        Result := wvWinVista
-      else if Win32MinorVersion >= 1 then
-        Result := wvWin7
-    else if Win32MajorVersion >= 7 then
-      Result := wvWinFutureFromOuterSpace;
 end;
 
 { ************************************* Help ********************************* }
@@ -770,16 +719,6 @@ begin
 	mnuVRandom.Caption := TextByKey('main-menu-variation-random');
 	mnuBuiltinVars.Caption := TextByKey('main-menu-variation-builtin');
 	mnuPluginVars.Caption := TextByKey('main-menu-variation-plugins');
-	mnuScript.Caption := TextByKey('main-menu-script-title');
-	mnuRun.Caption := TextByKey('main-menu-script-run');
-	btnRunScript.Hint := TextByKey('main-menu-script-run');
-	mnuStop.Caption := TextByKey('main-menu-script-stop');
-	btnStopScript.Hint := TextByKey('main-menu-script-stop');
-	mnuOpenScript.Caption := TextByKey('main-menu-script-open');
-	mnuEditScript.Caption := TextByKey('main-menu-script-edit');
-	ToolButton17.Hint := TextByKey('main-menu-script-edit');
-	mnuManageFavorites.Caption := TextByKey('main-menu-script-managefaves');
-	mnuTurnFlameToScript.Caption := TextByKey('main-menu-script-flametoscript');
 	mnuView.Caption := TextByKey('main-menu-options-title');
 	mnuToolbar.Caption := TextByKey('main-menu-options-togglemaintoolbar');
 	mnuStatusBar.Caption := TextByKey('main-menu-options-togglestatusbar');
@@ -817,11 +756,7 @@ begin
 
   CallHelp := False;
   Result := True;
-  case Command of
-    HELP_SETPOPUP_POS: Pos := SmallPointToPoint(TSmallPoint(Data));
-    HELP_CONTEXTPOPUP: ShowHelp(Pos, Data);
-  else Result := False;
-  end;
+  Result := False;
 end;
 
 { **************************************************************************** }
@@ -1148,14 +1083,13 @@ begin
       Trunc((Remaining * 24 * 60 - Trunc(Remaining * 24 * 60)) * 60),
       Trunc((Remaining * 24 * 60 * 60 - Trunc(Remaining * 24 * 60 * 60)) * 100)]);
   StatusBar.Panels[3].Text := MainCp.name;
-  Application.ProcessMessages;
 end;
 
 procedure TMainForm.UpdateUndo;
 begin
   MainCp.FillUsedPlugins;
   SaveFlame(MainCp, Format('%.4d-', [UndoIndex]) + MainCp.name,
-    GetEnvVarValue('APPDATA') + '\' + undoFilename);
+    GetEnvVarValue('APPDATA') + PathDelim + undoFilename);
   Inc(UndoIndex);
   UndoMax := UndoIndex; //Inc(UndoMax);
   mnuSaveUndo.Enabled := true;
@@ -2489,14 +2423,15 @@ begin
   inc(MainSeed);
   RandSeed := MainSeed;
   try
-    AssignFile(F, GetEnvVarValue('APPDATA') + '\' + randFilename);
-    OpenFile := GetEnvVarValue('APPDATA') + '\' + randFilename;
+    AssignFile(F, GetEnvVarValue('APPDATA') + PathDelim + randFilename);
+    OpenFile := GetEnvVarValue('APPDATA') + PathDelim + randFilename;
     ReWrite(F);
     WriteLn(F, '<random_batch>');
     for i := 0 to BatchSize - 1 do
     begin
       inc(RandomIndex);
       Statusbar.SimpleText := Format(TextByKey('main-status-batchgenerate'), [(i+1), b]);
+      if assigned(SplashWindow) then SplashWindow.SetProgress(45 + 50 * (i+1) div BatchSize);
       RandSeed := MainSeed;
       if randGradient = 0 then cmap_index := random(NRCMAPS);
       inc(MainSeed);
@@ -2518,7 +2453,7 @@ begin
   except
     on EInOutError do Application.MessageBox(PChar(TextByKey('main-status-batcherror')), PChar('Apophysis'), 16);
   end;
-  RandFile := GetEnvVarValue('APPDATA') + '\' + randFilename;
+  RandFile := GetEnvVarValue('APPDATA') + PathDelim + randFilename;
   MainCp.name := '';
 end;
 
@@ -2674,10 +2609,6 @@ procedure TMainForm.mnuOpenClick(Sender: TObject);
 var
   fn:string;
 begin
-{$ifdef DisableScripting}
-{$else}
-  ScriptEditor.Stopped := True;
-{$endif}
   OpenDialog.Filter := TextByKey('common-filter-flamefiles') + '|*.flame;*.xml|' + TextByKey('common-filter-allfiles') + '|*.*';
   OpenDialog.InitialDir := ParamFolder;
   OpenDialog.FileName := '';
@@ -2815,14 +2746,10 @@ end;
 
 procedure TMainForm.mnuRandomBatchClick(Sender: TObject);
 begin
-{$ifdef DisableScripting}
-{$else}
-  ScriptEditor.Stopped := True;
-{$endif}
   inc(MainSeed);
   RandSeed := MainSeed;
   RandomBatch;
-  OpenFile := GetEnvVarValue('APPDATA') + '\' + randFilename;
+  OpenFile := GetEnvVarValue('APPDATA') + PathDelim + randFilename;
   OpenFileType := ftXML;
   MainForm.Caption := AppVersionString + ' - ' + TextByKey('main-common-randombatch');
   ListXML(OpenFile, 1);
@@ -2982,10 +2909,6 @@ end;
 
 procedure TMainForm.mnuExitClick(Sender: TObject);
 begin
-{$ifdef DisableScripting}
-{$else}
-  ScriptEditor.Stopped := True;
-{$endif}
   Close;
 end;
 
@@ -3079,26 +3002,14 @@ end;
 
 procedure TMainForm.MainFileClick(Sender: TObject);
 begin
-{$ifdef DisableScripting}
-{$else}
-  ScriptEditor.Stopped := True;
-{$endif}
 end;
 
 procedure TMainForm.MainViewClick(Sender: TObject);
 begin
-{$ifdef DisableScripting}
-{$else}
-  ScriptEditor.Stopped := True;
-{$endif}
 end;
 
 procedure TMainForm.MainToolsClick(Sender: TObject);
 begin
-{$ifdef DisableScripting}
-{$else}
-  ScriptEditor.Stopped := True;
-{$endif}
 end;
 
 procedure TMainForm.MainHelpClick(Sender: TObject);
@@ -3106,140 +3017,6 @@ begin
 end;
 
 { ********************************* Form ************************************ }
-procedure TMainForm.FavoriteClick(Sender: TObject);
-var
-  i: integer;
-  s: string;
-begin
-{$ifdef DisableScripting}
-{$else}
-  i := TMenuItem(Sender).Tag;
-  Script := favorites[i];
-  ScriptEditor.Editor.Lines.LoadFromFile(Script);
-
-  s := ExtractFileName(Script);
-  s := Copy(s, 0, length(s) - Length(ExtractFileExt(s)));
-  mnuRun.Caption := Format(TextByKey('main-menu-script-run2'), [s]);//'Run "' + s + '"';
-  btnRunScript.Hint := Format(TextByKey('main-menu-script-run2'), [s]);//'Run Script (F8)|Runs the ' + s + ' script.';
-  //ScriptEditor.Caption := s;
-  ScriptEditor.RunScript;
-
-{$endif}
-end;
-
-procedure TMainForm.ScriptItemClick(Sender: TObject);
-var
-  s: string;
-begin
-{$ifdef DisableScripting}
-{$else}
-  Script := ExtractFilePath(Application.ExeName) + scriptPath + '\' + TMenuItem(Sender).Hint + '.asc';
-  ScriptEditor.Editor.Lines.LoadFromFile(Script);
-  s := ExtractFileName(Script);
-  s := Copy(s, 0, length(s) - Length(ExtractFileExt(s)));
-  mnuRun.Caption := Format(TextByKey('main-menu-script-run2'), [s]);//'Run "' + s + '"';
-  btnRunScript.Hint := Format(TextByKey('main-menu-script-run2'), [s]);//'Run Script (F8)|Runs the ' + s + ' script.';
-  //ScriptEditor.Caption := s;
-  ScriptEditor.RunScript;
-{$endif}
-end;
-
-procedure TMainForm.GetScripts;
-var
-  NewItem: TMenuItem;
-  NewItem2 : TMenuItem;
-  searchResult: TSearchRec;
-  i: integer;
-  s: string;
-  sl: TStringList;
-  path : string;
-begin
-  sl := TStringList.Create;
-  s := TextByKey('main-menu-script-directory');
-
-  NewItem := mnuScript.Find(TextByKey('main-menu-script-directory'));
-  if (NewItem <> nil) then mnuScript.Remove(NewItem);
-  NewItem := mnuScript.Find(TextByKey('main-menu-script-more'));
-  if (NewItem <> nil) then mnuScript.Remove(NewItem);
-
-  {$ifdef DisableScripting}
-  {$else}
-  if FileExists(ExtractFilePath(Application.ExeName) + scriptFavsFilename) then begin
-    Favorites.LoadFromFile(AppPath + scriptFavsFilename);
-    if Trim(Favorites.Text) <> '' then begin
-      if Favorites.count <> 0 then
-      begin
-        NewItem := TMenuItem.Create(self);
-        NewItem.Caption := '-';
-        mnuScript.Add(NewItem);
-        for i := 0 to Favorites.Count - 1 do
-        begin
-          if FileExists(Favorites[i]) then
-          begin
-            NewItem := TMenuItem.Create(Self);
-            if i < 12 then
-              NewItem.ShortCut := TextToShortCut('Ctrl+F' + IntToStr(i + 1));
-            NewItem.Tag := i;
-            s := ExtractFileName(Favorites[i]);
-            s := Copy(s, 0, length(s) - Length(ExtractFileExt(s)));
-            NewItem.Caption := s;
-            //NewItem.Hint := 'Loads and runs the ' + s + ' script.';
-            NewItem.OnClick := FavoriteClick;
-            OnClick := FavoriteClick;
-            mnuScript.Add(NewItem);
-            sl.Add(s);
-          end;
-        end;
-        s := TextByKey('main-menu-script-more');
-      end;
-    end;
-  end;
-
-  // Try to find regular files matching *.asc in the scripts dir
-  path := ExtractFilePath(Application.ExeName) + scriptPath + '\*.asc';
-  if FindFirst(path, faAnyFile, searchResult) = 0 then begin
-      NewItem := TMenuItem.Create(Self);
-      NewItem.Caption := '-';
-      mnuScript.Add(NewItem);
-      NewItem := TMenuItem.Create(Self);
-      NewItem.Caption := s;
-      repeat
-        NewItem2 := TMenuItem.Create(Self);
-        s := searchResult.Name;
-        s := Copy(s, 0, length(s) - Length(ExtractFileExt(s)));
-        NewItem2.Caption := s;
-        NewItem2.Hint := s;
-        NewItem2.OnClick := ScriptItemClick;
-        if (sl.IndexOf(s) < 0) then NewItem.Add(NewItem2);
-      until (FindNext(searchResult) <> 0);
-      FindClose(searchResult);
-      mnuScript.Add(NewItem);
-  end;
-
-  // -X- Copypaste code...me lazy
-  path := ExtractFilePath(Application.ExeName) + scriptPath + '\*.aposcript';
-  if FindFirst(path, faAnyFile, searchResult) = 0 then begin
-      NewItem := TMenuItem.Create(Self);
-      NewItem.Caption := '-';
-      mnuScript.Add(NewItem);
-      NewItem := TMenuItem.Create(Self);
-      NewItem.Caption := s;
-      repeat
-        NewItem2 := TMenuItem.Create(Self);
-        s := searchResult.Name;
-        s := Copy(s, 0, length(s) - Length(ExtractFileExt(s)));
-        NewItem2.Caption := s;
-        NewItem2.Hint := s;
-        NewItem2.OnClick := ScriptItemClick;
-        if (sl.IndexOf(s) < 0) then NewItem.Add(NewItem2);
-      until (FindNext(searchResult) <> 0);
-      FindClose(searchResult);
-      mnuScript.Add(NewItem);
-  end;
-
-  {$endif}
-end;
-
 procedure TMainForm.FormCreate(Sender: TObject);
 var
   dte: string;
@@ -3248,27 +3025,13 @@ begin
   //KnownPlugins := TList.Create;
 
   FNrThreads := 1;
-  AppVersionString:=APP_NAME;
+  AppVersionString := APP_NAME + ' ' + APP_VERSION;
 
   SubstSource := TStringList.Create;
   SubstTarget := TStringList.Create;
 
   CreateSubstMap;
-  TbBreakWidth := 802;
-
-  {$ifdef DisableScripting}
-  mnuScript.Visible := false;
-  {btnRunScript.Visible := false;
-  btnStopScript.Visible := false;
-  ToolButton17.Visible := false;
-  ToolButton18.Visible := false;}
-
-  ToolBar.Perform(CM_CONTROLCHANGE, WPARAM(btnRunScript), 0);
-  ToolBar.Perform(CM_CONTROLCHANGE, WPARAM(btnStopScript), 0);
-  ToolBar.Perform(CM_CONTROLCHANGE, WPARAM(ToolButton17), 0);
-  ToolBar.Perform(CM_CONTROLCHANGE, WPARAM(ToolButton18), 0);
-  TbBreakWidth := TbBreakWidth - (3 * 26 + 1 * 8);
-  {$endif}
+  TbBreakWidth := 716;
 
   ListXmlScanner := TEasyXmlScanner.Create(nil);
   XmlScanner := TXmlScanner.Create(nil);
@@ -3283,12 +3046,14 @@ begin
   MainForm.XmlScanner.OnStartTag := XMLScannerStartTag;
 
   ReadSettings;
+  // in the console no random flame is created
+  if not ConsoleRequested then LoadRandomPlugins;
 
   InternalBitsPerSample := 0;
   renderBitsPerSample := 0;
 
-  // Re-save...
-  SaveSettings;
+  // Re-save... (not from the command line: more copies may be running together)
+  if not ConsoleRequested then SaveSettings;
 
   LoadLanguage(LanguageFile);
   InsertStrings;
@@ -3303,20 +3068,18 @@ begin
   if (NXFORMS > 100) then AppVersionString := AppVersionString + ' (' + TextByKey('main-common-title-t500') + ')'
   else if (NXFORMS < 100) or (cmdl.Lite) then AppVersionString := AppVersionString + ' (' + TextByKey('main-common-title-lite') + ')';
 
-  SplashWindow.SetInfo(TextByKey('splash-loadingui'));
+  SplashWindow.SetInfo(TextByKey('splash-loadingui'), 20);
   LockListChangeUpdate := false;
   Screen.Cursors[crEditArrow]  := LoadCursor(HInstance, 'ARROW_WHITE');
   Screen.Cursors[crEditMove]   := LoadCursor(HInstance, 'MOVE_WB');
   Screen.Cursors[crEditRotate] := LoadCursor(HInstance, 'ROTATE_WB');
   Screen.Cursors[crEditScale]  := LoadCursor(HInstance, 'SCALE_WB');
-  Caption := AppVersionString + APP_BUILD;
+  Caption := AppVersionString + ' ' + APP_BUILD;
 
   mnuExportFLame.Enabled := FileExists(flam3Path);
 
   FMouseMoveState := msDrag;
   LimitVibrancy := False;
-  Favorites := TStringList.Create;
-  GetScripts;
   Randomize;
   MainSeed := Random(123456789);
   maincp := TControlPoint.Create;
@@ -3326,7 +3089,7 @@ begin
   AppPath := ExtractFilePath(Application.ExeName);
   CanDrawOnResize := False;
 
-  SplashWindow.SetInfo(TextByKey('splash-loadingsettings'));
+  SplashWindow.SetInfo(TextByKey('splash-loadingsettings'), 26);
 
   Dte := FormatDateTime('yymmdd', Now);
   if Dte <> RandomDate then
@@ -3334,7 +3097,7 @@ begin
   RandomDate := Dte;
   mnuExit.ShortCut := TextToShortCut('Alt+F4');
 
-  SplashWindow.SetInfo(TextByKey('splash-loadingplugins'));
+  SplashWindow.SetInfo(TextByKey('splash-loadingplugins'), 32);
   FillVariantMenu;
 
   tbQualityBox.Text := FloatToStr(defSampleDensity);
@@ -3379,7 +3142,6 @@ var
   mins:integer;
   cmdl : TCommandLine;
   fn, flameXML : string;
-  openScript : string;
 begin
   tbGuides.Down := EnableGuides;
   DoNotAskAboutChange := true;
@@ -3387,7 +3149,7 @@ begin
   Registry := TRegistry.Create;
   try
     Registry.RootKey := HKEY_CURRENT_USER;
-    if Registry.OpenKey('\Software\' + APP_NAME + '\Forms\Main', False) then
+    if Registry.OpenKey('\Software\' + APP_REGKEY + '\Forms\Main', False) then
     begin
       if Registry.ValueExists('Left') then
         MainForm.Left := Registry.ReadInteger('Left');
@@ -3404,7 +3166,7 @@ begin
   end;
   { Synchronize menus etc..}
   // should be defaults....
-  SplashWindow.SetInfo(TextByKey('splash-initrenderer'));
+  SplashWindow.SetInfo(TextByKey('splash-initrenderer'), 40);
   UndoIndex := 0;
   UndoMax := 0;
   index := 1;
@@ -3429,7 +3191,7 @@ begin
 // so we'll do it 'bad' way ;-)
   Image.Align := alNone;
 
-  SplashWindow.SetInfo(TextByKey('splash-initcolormap'));
+  SplashWindow.SetInfo(TextByKey('splash-initcolormap'), 43);
   if FileExists(AppPath + 'default.map') then
   begin
     DefaultPalette := GradientBrowser.LoadFractintMap(AppPath + 'default.map');
@@ -3441,16 +3203,15 @@ begin
     GetCMap(cmap_index, 1, maincp.cmap);
     DefaultPalette := maincp.cmap;
   end;
-  if FileExists(GetEnvVarValue('APPDATA') + '\' + randFilename) then
-    DeleteFile(GetEnvVarValue('APPDATA') + '\' + randFilename);
+  if FileExists(GetEnvVarValue('APPDATA') + PathDelim + randFilename) then
+    DeleteFile(GetEnvVarValue('APPDATA') + PathDelim + randFilename);
 
   cmdl := TCommandLine.Create;
   cmdl.Load;
 
-  openScript := '';
 
   // get filename from command line argument
-  SplashWindow.SetInfo(TextByKey('splash-initbatch'));
+  SplashWindow.SetInfo(TextByKey('splash-initbatch'), 45);
   if ParamCount > 0 then
     openFile := ParamStr(1)
   else
@@ -3461,44 +3222,28 @@ begin
     index := LastOpenFileEntry;
   end;
 
-  if FileExists(openFile) and ((LowerCase(ExtractFileExt(OpenFile)) <> '.asc') or (LowerCase(ExtractFileExt(OpenFile)) <> '.aposcript')) then begin
+  if FileExists(openFile) then begin
     LastOpenFile := openFile;
     LastOpenFileEntry := index;
   end;
 
-  if (openFile = '') or (not FileExists(openFile)) and ((LowerCase(ExtractFileExt(OpenFile)) <> '.asc') or (LowerCase(ExtractFileExt(OpenFile)) <> '.aposcript')) then
+  if (openFile = '') or (not FileExists(openFile)) then
   begin
     MainCp.Width := Image.Width;
     MainCp.Height := Image.Height;
     RandomBatch;
     if APP_BUILD = '' then MainForm.Caption := AppVersionString + ' - ' + TextByKey('main-common-randombatch')
     else MainForm.Caption := AppVersionString + ' ' + APP_BUILD + ' - ' + TextByKey('main-common-randombatch');
-    OpenFile := GetEnvVarValue('APPDATA') + '\' + randFilename;
+    OpenFile := GetEnvVarValue('APPDATA') + PathDelim + randFilename;
     ListXML(OpenFile, 1);
     OpenFileType := ftXML;
     if batchsize = 1 then DrawFlame;
   end
   else
   begin
-    (*if (LowerCase(ExtractFileExt(OpenFile)) = '.apo') or (LowerCase(ExtractFileExt(OpenFile)) = '.fla') then
-    begin
-      ListFlames(OpenFile, index);
-      OpenFileType := ftFla;
-    end else*) if (LowerCase(ExtractFileExt(OpenFile)) = '.asc') or (LowerCase(ExtractFileExt(OpenFile)) = '.aposcript')  then
-    begin
-      openScript := OpenFile;
-      RandomBatch;
-      if APP_BUILD = '' then MainForm.Caption := AppVersionString + ' - ' + TextByKey('main-common-randombatch')
-      else MainForm.Caption := AppVersionString + ' ' + APP_BUILD + ' - ' + TextByKey('main-common-randombatch');
-      OpenFile := GetEnvVarValue('APPDATA') + '\' + randFilename;
-      ListXML(OpenFile, 1);
-      OpenFileType := ftXML;
-      if batchsize = 1 then DrawFlame;
-    end else begin
-      ListXML(OpenFile, index);
-      OpenFileType := ftXML;
-      MainForm.ListView1.Selected := MainForm.ListView1.Items[index - 1];
-    end;
+    ListXML(OpenFile, index);
+    OpenFileType := ftXML;
+    MainForm.ListView1.Selected := MainForm.ListView1.Items[index - 1];
     if APP_BUILD = '' then MainForm.Caption := AppVersionString + ' - ' + openFile
     else MainForm.Caption := AppVersionString + ' ' + APP_BUILD + ' - ' + openFile;
 //    MainForm.Caption := AppVersionString + ' - ' + openFile;
@@ -3540,10 +3285,6 @@ begin
       fn:=cmdl.TemplateFile;
       flameXML := LoadXMLFlameText(fn, cmdl.TemplateName);
       UpdateUndo;
-{$ifdef DisableScripting}
-{$else}
-  ScriptEditor.Stopped := True;
-{$endif}
       StopThread;
       InvokeLoadXML(flameXML);
       Transforms := MainCp.TrianglesFromCP(MainTriangles);
@@ -3557,62 +3298,21 @@ begin
   end;
 
   // .. and run autoexec.asc
-{$ifdef DisableScripting}
-{$else}
-  SplashWindow.SetInfo(TextByKey('splash-execstartupscript'));
-  if (FileExists(AppPath + 'autoexec.asc')) then begin
-    ScriptEditor.LoadRunAndClear(AppPath + 'autoexec.asc');
-    mnuRun.Caption := TextByKey('main-menu-script-run');
-    btnRunScript.Hint := TextByKey('main-menu-script-run');
-  end;
-
-  if (openScript <> '') then begin
-    ScriptEditor.LoadScriptFile(openScript);
-    ScriptEditor.Show;
-  end;
-{$endif}
 
   //FNrThreads := Nrtreads;
 
+  SplashWindow.SetProgress(100);
   SplashWindow.Hide;
-  SplashWindow.Free;
+  FreeAndNil(SplashWindow);
 end;
 
 function TMainForm.SystemErrorMessage: string;
-var 
-  P: PChar;
 begin
-  if FormatMessage(Format_Message_Allocate_Buffer + Format_Message_From_System,
-                   nil,
-                   GetLastError,
-                   0,
-                   @P,
-                   0,
-                   nil) <> 0 then
-  begin
-    Result := P;
-    LocalFree(Integer(P))
-  end 
-  else 
-    Result := '';
+  Result := SysUtils.SysErrorMessage(GetLastError);
 end;
 function TMainForm.SystemErrorMessage2(errno:cardinal): string;
-var 
-  P: PChar;
 begin
-  if FormatMessage(Format_Message_Allocate_Buffer + Format_Message_From_System,
-                   nil,
-                   errno,
-                   0,
-                   @P,
-                   0,
-                   nil) <> 0 then
-  begin
-    Result := P;
-    LocalFree(Integer(P))
-  end 
-  else 
-    Result := '';
+  Result := SysUtils.SysErrorMessage(errno);
 end;
 
 procedure TMainForm.FormClose(Sender: TObject; var Action: TCloseAction);
@@ -3626,21 +3326,12 @@ begin
       exit;
     end;
 
-{$ifdef DisableScripting}
-{$else}
-  ScriptEditor.Stopped := True;
-{$endif}
-  HtmlHelp(0, nil, HH_CLOSE_ALL, 0);
   { To capture secondary window positions }
   if EditForm.visible then EditForm.Close;
   if AdjustForm.visible then AdjustForm.close;
   if GradientBrowser.visible then GradientBrowser.close;
   if MutateForm.visible then MutateForm.Close;
 //  if GradientForm.visible then GradientForm.Close;
-{$ifdef DisableScripting}
-{$else}
-  if ScriptEditor.visible then ScriptEditor.Close;
-{$endif}
 
   { Stop the render thread }
   if RenderForm.Visible then RenderForm.Close;
@@ -3650,7 +3341,7 @@ begin
   Registry := TRegistry.Create;
   try
     Registry.RootKey := HKEY_CURRENT_USER;
-    if Registry.OpenKey('\Software\' + APP_NAME + '\Forms\Main', True) then
+    if Registry.OpenKey('\Software\' + APP_REGKEY + '\Forms\Main', True) then
     begin
       if MainForm.WindowState <> wsMaximized then begin
         Registry.WriteInteger('Top', MainForm.Top);
@@ -3664,10 +3355,10 @@ begin
   end;
   Application.ProcessMessages;
   CanDrawOnResize := False;
-  if FileExists(GetEnvVarValue('APPDATA') + '\' + randFilename) then
-    DeleteFile(GetEnvVarValue('APPDATA') + '\' + randFilename);
-  if FileExists(GetEnvVarValue('APPDATA') + '\' + undoFilename) then
-    DeleteFile(GetEnvVarValue('APPDATA') + '\' + undoFilename);
+  if FileExists(GetEnvVarValue('APPDATA') + PathDelim + randFilename) then
+    DeleteFile(GetEnvVarValue('APPDATA') + PathDelim + randFilename);
+  if FileExists(GetEnvVarValue('APPDATA') + PathDelim + undoFilename) then
+    DeleteFile(GetEnvVarValue('APPDATA') + PathDelim + undoFilename);
   SaveSettings;
 end;
 
@@ -3679,7 +3370,6 @@ begin
   if assigned(FViewImage) then FViewImage.Free;
   MainCP.free;
   ParseCp.free;
-  Favorites.Free;
 end;
 
 procedure TMainForm.FormKeyPress(Sender: TObject; var Key: Char);
@@ -3705,10 +3395,6 @@ begin
     end;
     DrawImageView;
   end;
-{$ifdef DisableScripting}
-{$else}
-  ScriptEditor.Stopped := True;
-{$endif}
 end;
 
 { ****************************** Misc controls ****************************** }
@@ -3780,10 +3466,6 @@ begin
       ParamStrings.Add(FileStrings[i]);
     until pos('</flame>', Lowercase(FileStrings[i])) <> 0;
 
-{$ifdef DisableScripting}
-{$else}
-  ScriptEditor.Stopped := True;
-{$endif}
     StopThread;
     ParseXML(MainCp,PAramStrings.Text, true);
 
@@ -3805,8 +3487,8 @@ begin
 
     UndoIndex := 0;
     UndoMax := 0;
-    if fileExists(GetEnvVarValue('APPDATA') + '\' + undoFilename) then
-      DeleteFile(GetEnvVarValue('APPDATA') + '\' + undoFilename);
+    if fileExists(GetEnvVarValue('APPDATA') + PathDelim + undoFilename) then
+      DeleteFile(GetEnvVarValue('APPDATA') + PathDelim + undoFilename);
     Statusbar.Panels[3].Text := Maincp.name;
     RedrawTimer.Enabled := True;
     Application.ProcessMessages;
@@ -3875,10 +3557,6 @@ begin
     begin
 
       SavedPal := false;
-{$ifdef DisableScripting}
-{$else}
-  ScriptEditor.Stopped := True;
-{$endif}
       FStrings := TStringList.Create;
       IFSStrings := TStringList.Create;
       Tokens := TStringList.Create;
@@ -3966,8 +3644,8 @@ begin
         if SavedPal then maincp.cmap := Palette;
         UndoIndex := 0;
         UndoMax := 0;
-        if fileExists(GetEnvVarValue('APPDATA') + '\' + undoFilename) then
-          DeleteFile(GetEnvVarValue('APPDATA') + '\' + undoFilename);
+        if fileExists(GetEnvVarValue('APPDATA') + PathDelim + undoFilename) then
+          DeleteFile(GetEnvVarValue('APPDATA') + PathDelim + undoFilename);
         maincp.name := ListView.Selected.Caption;
         Statusbar.Panels[3].Text := maincp.name;
         RedrawTimer.Enabled := True;
@@ -4005,10 +3683,6 @@ var
   s: string;
   Palette: TColorMap;
 begin
-{$ifdef DisableScripting}
-{$else}
-  ScriptEditor.Stopped := True;
-{$endif}
   FStrings := TStringList.Create;
   IFSStrings := TStringList.Create;
   Tokens := TStringList.Create;
@@ -4273,7 +3947,7 @@ begin
             if (swapd < as_is) then
             begin
               swapcolor(clist, i0, i1);
-              len := abs(len + swapd - as_is);
+              len := abs(Int64(len) + swapd - as_is);
             end;
           end;
           if (tryit = 1) or (len < len_best) then
@@ -4361,10 +4035,10 @@ procedure TMainForm.Undo;
 begin
   if UndoIndex = UndoMax then
     SaveFlame(maincp, Format('%.4d-', [UndoIndex]) + maincp.name,
-      GetEnvVarValue('APPDATA') + '\' + undoFilename);
+      GetEnvVarValue('APPDATA') + PathDelim + undoFilename);
   StopThread;
   Dec(UndoIndex);
-  LoadUndoFlame(UndoIndex, GetEnvVarValue('APPDATA') + '\' + undoFilename);
+  LoadUndoFlame(UndoIndex, GetEnvVarValue('APPDATA') + PathDelim + undoFilename);
   mnuRedo.Enabled := True;
   mnuPopRedo.Enabled := True;
   btnRedo.Enabled := True;
@@ -4394,7 +4068,7 @@ begin
 
   assert(UndoIndex <= UndoMax, 'Undo list index out of range!');
 
-  LoadUndoFlame(UndoIndex, GetEnvVarValue('APPDATA') + '\' + undoFilename);
+  LoadUndoFlame(UndoIndex, GetEnvVarValue('APPDATA') + PathDelim + undoFilename);
   mnuUndo.Enabled := True;
   mnuPopUndo.Enabled := True;
   btnUndo.Enabled := True;
@@ -4628,46 +4302,6 @@ begin
 end;
 
 
-procedure TMainForm.mnuEditScriptClick(Sender: TObject);
-begin
-{$ifdef DisableScripting}
-{$else}
-  ScriptEditor.Show;
-{$endif}
-end;
-
-procedure TMainForm.btnRunClick(Sender: TObject);
-begin
-  {$ifdef DisableScripting}
-{$else}
-  ScriptEditor.RunScript;
-{$endif}
-end;
-
-procedure TMainForm.mnuRunClick(Sender: TObject);
-begin
-{$ifdef DisableScripting}
-{$else}
-  ScriptEditor.RunScript;
-{$endif}
-end;
-
-procedure TMainForm.mnuOpenScriptClick(Sender: TObject);
-begin
-{$ifdef DisableScripting}
-{$else}
-  ScriptEditor.OpenScript;
-{$endif}
-end;
-
-procedure TMainForm.mnuStopClick(Sender: TObject);
-begin
-{$ifdef DisableScripting}
-{$else}
-  ScriptEditor.Stopped := True;
-{$endif}
-end;
-
 procedure TMainForm.mnuImportGimpClick(Sender: TObject);
 var
   flist: tStringList;
@@ -4696,65 +4330,6 @@ begin
   end;
 end;
 
-procedure TMainForm.mnuManageFavoritesClick(Sender: TObject);
-var
-  MenuItem: TMenuItem;
-  i: integer;
-  s: string;
-begin
-{$ifdef DisableScripting}
-{$else}
-  if FavoritesForm.ShowModal = mrOK then
-  begin
-    if favorites.count <> 0 then
-    begin
-      mnuScript.Items[7].free; // remember to increment if add any items above
-      for i := 0 to Favorites.Count - 1 do
-      begin
-        s := ExtractFileName(Favorites[i]);
-        s := Copy(s, 0, length(s) - Length(ExtractFileExt(s)));
-        MenuItem := mnuScript.Find(s);
-        if MenuItem <> nil then
-          MenuItem.Free;
-      end
-    end;
-    GetScripts;
-  end;
-{$endif}
-end;
-
-procedure TMainForm.DisableFavorites;
-var
-  MenuItem: TMenuItem;
-  i: integer;
-  s: string;
-begin
-  for i := 0 to Favorites.Count - 1 do
-  begin
-    s := ExtractFileName(Favorites[i]);
-    s := Copy(s, 0, length(s) - Length(ExtractFileExt(s)));
-    MenuItem := mnuScript.Find(s);
-    if MenuItem <> nil then
-      MenuItem.Enabled := False;
-  end;
-end;
-
-procedure TMainForm.EnableFavorites;
-var
-  MenuItem: TMenuItem;
-  i: integer;
-  s: string;
-begin
-  for i := 0 to Favorites.Count - 1 do
-  begin
-    s := ExtractFileName(Favorites[i]);
-    s := Copy(s, 0, length(s) - Length(ExtractFileExt(s)));
-    MenuItem := mnuScript.Find(s);
-    if MenuItem <> nil then
-      MenuItem.Enabled := True;
-  end;
-end;
-
 procedure TMainForm.mnuShowFullClick(Sender: TObject);
 begin
   FullScreenForm.Calculate := False;
@@ -4771,6 +4346,7 @@ end;
 
 procedure TMainForm.ApplicationEventsActivate(Sender: TObject);
 begin
+  if AdjustForm = nil then exit;   // while starting, or from the command line
   if GradientInClipboard then
   begin
 //    GradientForm.mnuPaste.enabled := true;
@@ -4864,10 +4440,6 @@ procedure TMainForm.mnuPasteClick(Sender: TObject);
 begin
   if Clipboard.HasFormat(CF_TEXT) then begin
     UpdateUndo;
-{$ifdef DisableScripting}
-{$else}
-  ScriptEditor.Stopped := True;
-{$endif}
     StopThread;
     ParseXML(MainCP, PCHAR(Clipboard.AsText), false);
     AnnoyUser;
@@ -4925,6 +4497,7 @@ var
   FileList: Tstringlist;
   Ext, ex, Path: string;
   cp1: TControlPoint;
+  i: integer;
 begin
   if not FileExists(flam3Path) then
   begin
@@ -5006,17 +4579,32 @@ begin
       FileList.Add('@echo Rendering "' + ExportDialog.Filename + '"');
 {
       FileList.Add(ExtractShortPathName(hqiPath) + ' < ' + ExtractShortPathName(ChangeFileExt(ExportDialog.Filename, '.flame')));
-      Path := ExtractShortPathName(ExtractFileDir(ExportDialog.Filename) + '\');
+      Path := ExtractShortPathName(ExtractFileDir(ExportDialog.Filename) + PathDelim);
 }
       FileList.Add('"' + flam3Path + '" < "' + ChangeFileExt(ExportDialog.Filename, '.flame') + '"');
-      Path := ExtractFilePath(ExtractFileDir(ExportDialog.Filename) + '\');
+      Path := ExtractFilePath(ExtractFileDir(ExportDialog.Filename) + PathDelim);
 
+      {$ifndef MSWINDOWS}
+      // stesse righe del .bat, in sintassi shell
+      for i := 0 to FileList.Count - 1 do
+        FileList[i] := StringReplace(StringReplace(FileList[i], 'set ', 'export ', []), '@echo ', 'echo ', []);
+      for i := 0 to FileList.Count - 1 do
+        if Pos('export out=', FileList[i]) = 1 then FileList[i] := 'export out="' + ExportDialog.Filename + '"';
+      FileList[0] := '#!/bin/sh';   // al posto di @echo off
+      FileList.SaveToFile(ChangeFileExt(ExportDialog.Filename, '.sh'));
+      if ExportDialog.chkRender.Checked then
+      begin
+        SetCurrentDir(Path);
+        WinExecAndWait32('sh "' + ChangeFileExt(ExportDialog.Filename, '.sh') + '" &');
+      end;
+      {$else}
       FileList.SaveToFile(ChangeFileExt(ExportDialog.Filename, '.bat'));
       if ExportDialog.chkRender.Checked then
       begin
         SetCurrentDir(Path);
         WinShellOpen(ChangeFileExt(ExportDialog.Filename, '.bat'));
       end;
+      {$endif}
     end;
   finally
     FileList.Free;
@@ -5858,7 +5446,7 @@ var
   r: TRect;
   scale: double;
 const
-  msg = #54; // 'NO PREVIEW';
+  msg = {$ifndef MSWINDOWS}'...'{$else}#54{$endif}; // 'NO PREVIEW';
 var
   ok: boolean;
   GlobalMemoryInfo: TMemoryStatus; // holds the global memory status information
@@ -6583,10 +6171,6 @@ begin
     exit;
   end;
 
-{$ifdef DisableScripting}
-{$else}
-  ScriptEditor.Stopped := True;
-{$endif}
     fn := AutoSavePath;
     MainForm.CurrentFileName := fn;
     LastOpenFile := fn;
@@ -6638,43 +6222,12 @@ begin
 end;
 
 function WinExecAndWait32(FileName: string): integer;
-var
-  zAppName: array[0..1024] of Char;
-  zCurDir: array[0..255] of Char;
-  WorkDir: string;
-  StartupInfo: TStartupInfo;
-  ProcessInfo: TProcessInformation;
-  r : dword;
 begin
-  StrPCopy(zAppName, FileName);
-  GetDir(0, WorkDir);
-  StrPCopy(zCurDir, WorkDir);
-  FillChar(StartupInfo, Sizeof(StartupInfo), #0);
-  StartupInfo.cb := Sizeof(StartupInfo);
-
-  StartupInfo.dwFlags := STARTF_USESHOWWINDOW;
-  StartupInfo.wShowWindow := 0;
-  if (not CreateProcess(nil, zAppName, nil, nil, false, CREATE_NEW_CONSOLE or NORMAL_PRIORITY_CLASS, nil, nil, StartupInfo, ProcessInfo)) then
-    Result := -1
-  else begin
-    WaitforSingleObject(ProcessInfo.hProcess, INFINITE);
-    GetExitCodeProcess(ProcessInfo.hProcess, r);
-    result := r;
-    CloseHandle(ProcessInfo.hProcess);
-    CloseHandle(ProcessInfo.hThread);
-  end;
-end;
-
-procedure TMainForm.mnuTurnFlameToScriptClick(Sender: TObject);
-var
-  txt: string;
-begin
-  txt := Trim(FlameToXML(Maincp, false, false));
-  {$ifdef DisableScripting}
-{$else}
-  ScriptEditor.ScriptFromFlame(txt);
-  ScriptEditor.Show;
-{$endif}
+  {$ifdef MSWINDOWS}
+  Result := SysUtils.ExecuteProcess(SysUtils.GetEnvironmentVariable('COMSPEC'), '/C "' + FileName + '"');
+  {$else}
+  Result := SysUtils.ExecuteProcess('/bin/sh', ['-c', FileName]);
+  {$endif}
 end;
 
 constructor TThumbnailThread.Create(SourceFile : string; FlameNames : TstringList);
@@ -6708,6 +6261,7 @@ end;
 
 destructor TThumbnailThread.Destroy;
 begin
+  _inTermination := true; if not Suspended then WaitFor;
   if (Initialized) then begin
     ThumbnailSize := 0;
     FileName := '';
@@ -6720,124 +6274,86 @@ begin
   end;
 end;
 
-procedure TThumbnailThread.Execute;
+// The windows (and MainForm.ParseXML) belong to the main thread: only the rendering runs here
+procedure TThumbnailThread.PrepareItem;
 var
-  Renderer : TRenderer;
-  cp : TControlPoint;
-  Thumbnail : TBitmap;
-
-  flameXML : string;
   w, h, r : double;
-  i, sz : integer;
-
-  stored_thumb : TJPegImage;
-  stored_thumb_data : TBinArray;
-  stored_thumb_size : integer;
-  memstream : TMemoryStream;
+  data : TBinArray;
+  size : integer;
+  ms : TMemoryStream;
+  jpg : TJPegImage;
 begin
-  _terminated := false;
-  _inTermination := false;
-
-  sz := Flames.Count;
-
-  Inherited;
-
-  Renderer := TRenderer.Create;
-  cp := TControlPoint.Create;
-
-  //MainForm.ListView1.Items.BeginUpdate;
-  for i := 0 to sz - 1 do begin
-    if _inTermination then
-      break;
-
-    cp.Clear;
-    flameXML := LoadXMLFlameText(filename, Flames[i]);
-    MainForm.ParseXML(cp, PCHAR(flameXML), true);
-
-    if (cp.xdata <> '') then begin
-      stored_thumb := TJPegImage.Create;
-      B64Decode(cp.xdata, stored_thumb_data, stored_thumb_size);
-      memstream := TMemoryStream.Create;
-      memstream.Size := stored_thumb_size;
-      stored_thumb_size := Length(stored_thumb_data);
-      memstream.WriteBuffer(stored_thumb_data[0], stored_thumb_size);
-      memstream.Seek(0, soBeginning);
-      //-X- test thumbnail integrity...memstream.SaveToFile('C:\Test.jpg');
-      stored_thumb.LoadFromStream(memstream);
-      memstream.Free;
-
-      w := stored_thumb.Width; h := stored_thumb.Height;
-
-      Thumbnail := TBitmap.Create;
-      Thumbnail.PixelFormat := pf24bit;
-      Thumbnail.HandleType := bmDIB;
-      Thumbnail.Width := ThumbnailSize;
-      Thumbnail.Height := ThumbnailSize;
-      Thumbnail.Canvas.Brush.Color := GetSysColor(5);
-      Thumbnail.Canvas.FillRect(Rect(0, 0, ThumbnailSize, ThumbnailSize));
-      Thumbnail.Canvas.Draw(round(ThumbnailSize / 2 - w / 2), round(ThumbnailSize / 2 - h / 2), stored_thumb);
-
-      MainForm.UsedThumbnails.Add(Thumbnail, nil);
-      MainForm.ListView1.Items[i].ImageIndex := MainForm.UsedThumbnails.Count - 1;
-
-      Thumbnail.Free;
-      Thumbnail := nil;
-
-      MainForm.ListView1.Refresh;
-
-      stored_thumb.Free;
-    end else begin
-      w := cp.Width; h := cp.Height; r := w / h;
-      if (w < h) then begin
-        w := r * ThumbnailSize;
-        h := ThumbnailSize;
-      end else if (w > h) then begin
-        h := ThumbnailSize / r;
-        w := ThumbnailSize;
-      end else begin
-        w := ThumbnailSize;
-        h := ThumbnailSize;
-      end;
-      cp.AdjustScale(round(w), round(h));
-      cp.Width := round(w);
-      cp.Height := round(h);
-      cp.spatial_oversample := defOversample;
-      cp.spatial_filter_radius := defFilterRadius;
-      cp.sample_density := 3;
-
-      Thumbnail := nil;
-      Renderer.SetCP(cp);
-      Renderer.Render;
-
-      Thumbnail := TBitmap.Create;
-      Thumbnail.PixelFormat := pf24bit;
-      Thumbnail.HandleType := bmDIB;
-      Thumbnail.Width := ThumbnailSize;
-      Thumbnail.Height := ThumbnailSize;
-      Thumbnail.Canvas.Brush.Color := GetSysColor(5);
-      Thumbnail.Canvas.FillRect(Rect(0, 0, ThumbnailSize, ThumbnailSize));
-      Thumbnail.Canvas.Draw(round(ThumbnailSize / 2 - w / 2), round(ThumbnailSize / 2 - h / 2), renderer.GetImage);
-
-      MainForm.UsedThumbnails.Add(Thumbnail, nil);
-      MainForm.ListView1.Items[i].ImageIndex := MainForm.UsedThumbnails.Count - 1;
-
-      Thumbnail.Free;
-      Thumbnail := nil;
-      MainForm.ListView1.Refresh;
+  FCp.Clear;
+  MainForm.ParseXML(FCp, PCHAR(LoadXMLFlameText(FileName, Flames[FItem])), true);
+  FStored := FCp.xdata <> '';
+  if FStored then begin
+    jpg := TJPegImage.Create;
+    ms := TMemoryStream.Create;
+    try
+      B64Decode(FCp.xdata, data, size);
+      ms.WriteBuffer(data[0], Length(data));
+      ms.Position := 0;
+      jpg.LoadFromStream(ms);
+      ShowThumb(jpg);
+    finally
+      ms.Free; jpg.Free;
     end;
+    exit;
   end;
-  //MainForm.ListView1.Items.EndUpdate;
+  r := FCp.Width / FCp.Height;
+  w := ThumbnailSize; h := ThumbnailSize;
+  if r < 1 then w := r * h else h := w / r;
+  FCp.AdjustScale(round(w), round(h));
+  FCp.spatial_oversample := defOversample;
+  FCp.spatial_filter_radius := defFilterRadius;
+  FCp.sample_density := 3;
+end;
+
+procedure TThumbnailThread.StoreItem;
+begin
+  ShowThumb(FRender.GetImage);
+end;
+
+procedure TThumbnailThread.ShowThumb(g : TGraphic);
+var
+  b : TBitmap;
+begin
+  if _inTermination or (FItem >= MainForm.ListView1.Items.Count) then exit;
+  b := TBitmap.Create;
+  try
+    b.PixelFormat := pf24bit;
+    b.SetSize(ThumbnailSize, ThumbnailSize);
+    b.Canvas.Brush.Color := clWindow;
+    b.Canvas.FillRect(Rect(0, 0, ThumbnailSize, ThumbnailSize));
+    b.Canvas.Draw((ThumbnailSize - g.Width) div 2, (ThumbnailSize - g.Height) div 2, g);
+    MainForm.UsedThumbnails.Add(b, nil);
+    MainForm.ListView1.Items[FItem].ImageIndex := MainForm.UsedThumbnails.Count - 1;
+  finally
+    b.Free;
+  end;
+end;
+
+procedure TThumbnailThread.Execute;
+begin
+  FRender := TRenderer.Create;
+  FCp := TControlPoint.Create;
+  try
+    FItem := 0;
+    while (FItem < Flames.Count) and not _inTermination do begin
+      Synchronize(PrepareItem);
+      if not FStored and not _inTermination then begin
+        FRender.SetCP(FCp);
+        FRender.Render;
+        Synchronize(StoreItem);
+      end;
+      Inc(FItem);
+    end;
+  except
+    on E: Exception do WriteLn(StdErr, 'ThumbnailThread: ', E.ClassName, ': ', E.Message);
+  end;
+  FCp.Free;
+  FRender.Free;
   _inTermination := false;
-
-  cp.Free;
-  Renderer.Free;
-  ThumbnailSize := 0;
-  FileName := '';
-  if (Flames <> nil) then begin
-    Flames.Free;
-    Flames := nil;
-  end;
-
   _terminated := true;
 end;
 
