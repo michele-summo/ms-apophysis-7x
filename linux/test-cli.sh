@@ -22,13 +22,18 @@ suite() {
   run due.flame -i 2 -o c.bmp -H 60 -q 3 -s 2 -f 0.6 -j 1; ok bmp-indice '[ $rc = 0 ] && [ "$(size c.bmp)" = 80x60 ] && lit c.bmp'
   run due.flame -a -o t.png -w 80 -q 3 -t;        ok tutte-trasparenti '[ $rc = 0 ] && [ "$(magick t-001.png -format "%[fx:mean.a<1]" info:)" = 1 ] && [ -s t-002.png ]'
   run due.flame -o n0.png -w 160 -q 3;            ok senza-rumore '[ $rc = 0 ]'
-  for m in adaptive nlm adaptive+nlm bilateral median; do
-    run due.flame -o n.png -w 160 -q 3 --noise $m --noise-strength 70 --noise-radius 6 --speckles 40
-                                                  ok "rumore-$m" '[ $rc = 0 ] && lit n.png && [ "$(grain n.png)" -lt "$(grain n0.png)" ]'
+  for m in "adaptive --noise-points 30 --noise-spread 6" "nlm --noise-strength 70 --noise-patch 2" "adaptive+nlm --noise-strength 40 --noise-space 3d --noise-tolerance 20" \
+           "bilateral --noise-radius 6 --noise-falloff 80 --noise-strength 70" "median --noise-threshold 1 --noise-space 3d"; do
+    run due.flame -o n.png -w 160 -q 3 --noise $m --speckles 40
+                                                  ok "rumore-${m%% *}" '[ $rc = 0 ] && lit n.png && [ "$(grain n.png)" -lt "$(grain n0.png)" ]'
   done
   run due.flame -o x.png --noise boh;             ok rumore-ignoto '[ $rc = 2 ]'
   run due.flame -o x.png --noise-radius 5;        ok rumore-senza-metodo '[ $rc = 2 ]'
   run due.flame -o x.png --noise nlm --noise-strength 101; ok rumore-limite '[ $rc = 2 ]'
+  run due.flame -o x.png --noise adaptive --noise-strength 50; ok rumore-altrui '[ $rc = 2 ] && grep -q "not a parameter" err'
+  run due.flame -o x.png --noise adaptive --noise-tolerance 5; ok rumore-tolleranza '[ $rc = 2 ]'
+  run due.flame -o x.png --noise adaptive --noise-space 4d; ok rumore-spazio '[ $rc = 2 ]'
+  run due.flame --noise-points 40 --noise adaptive -o x.png -w 40 -q 2; ok rumore-ordine '[ $rc = 0 ] && [ -s x.png ]'; rm -f x.png
   # piu' copie insieme non si disturbano (impostazioni ed elenco dei plugin sono in comune)
   p=(); for i in 1 2 3 4; do env -u WAYLAND_DISPLAY HOME="${KEEPHOME:-$T}" timeout 60 "${CMD[@]}" due.flame -o m$i.png -w 80 -q 2 --quiet >/dev/null 2>&1 & p+=($!); done
   rc=0; for i in "${p[@]}"; do wait $i || rc=1; done; ok insieme '[ $rc = 0 ] && [ -s m1.png ] && [ -s m2.png ] && [ -s m3.png ] && [ -s m4.png ]'

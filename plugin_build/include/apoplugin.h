@@ -250,10 +250,47 @@ static inline void sinhcosh(double theta, double* sh, double* ch)
     *ch = (e + i) * 0.5;
 }
 
-static inline double random01(void)
+/* Numeri casuali propri di ogni thread (xoroshiro128+). La rand() della libreria C ha un blocco comune
+   a tutti i thread, che si aspettano a vicenda; su Windows ha solo 15 bit, uguali in ogni thread. */
+#include <stdint.h>
+
+static __thread uint64_t apo_state[2];
+
+static void apo_seed(void)
 {
-    return ((rand() ^ (rand() << 15)) & 0xfffffff) / (double) 0xfffffff;
+    static unsigned calls;
+    uint64_t x = (uint64_t) time(NULL) ^ (uint64_t) (uintptr_t) apo_state ^ (uint64_t) __sync_add_and_fetch(&calls, 1) << 48;
+    int i;
+    for (i = 0; i < 2; i++)
+    {
+        uint64_t z = (x += 0x9E3779B97F4A7C15ULL);
+        z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+        z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+        apo_state[i] = z ^ (z >> 31);
+    }
+    apo_state[1] |= 1;
 }
+
+static inline uint64_t apo_next(void)
+{
+    uint64_t* s = apo_state;
+    uint64_t a, b, sum;
+    if (__builtin_expect(!s[1] && !s[0], 0)) apo_seed();
+    a = s[0]; b = s[1]; sum = a + b;
+    b ^= a;
+    s[0] = ((a << 24) | (a >> 40)) ^ b ^ (b << 16);
+    s[1] = (b << 37) | (b >> 27);
+    return sum;
+}
+
+static inline int apo_rand(void) { return (int) (apo_next() >> 33); }
+
+#undef RAND_MAX
+#define RAND_MAX 0x7fffffff
+#define rand apo_rand
+#define srand(seed) ((void) (seed))
+
+static inline double random01(void) { return (double) (int) (apo_next() >> 36) / (double) 0xfffffff; }
 
 static inline double sqr(double x) { return x * x; }
 

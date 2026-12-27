@@ -33,11 +33,12 @@ one() {   # target nome tipo sorgente
     mw)   cp "$src" "$w/main.cpp"; inc=(-I"$MW/_include")
           [ $t = linux ] && fl+=('-D__declspec(x)=__attribute__((visibility("default")))');;
   esac
+  # -fno-math-errno: le radici diventano una sola istruzione. Non -ffast-math: i valori non validi contano
   if [ $k = mw ]; then
-    set -- "$cxx" -std=gnu++17 -fpermissive -w -O2 -DNO_ASM -D_USE_MATH_DEFINES "${inc[@]}" -shared \
+    set -- "$cxx" -std=gnu++17 -fpermissive -w -O2 -fno-math-errno -DNO_ASM -D_USE_MATH_DEFINES "${inc[@]}" -shared \
       -o "$B/out/$t/$out" "$w/main.cpp" "$MW/_include/c8lib.cpp" -x c++ "$MW/_include/pcg_basic.c" -x none "${fl[@]}" -lm
   else
-    set -- "$cc" -std=gnu11 -fgnu89-inline -O2 "${inc[@]}" -shared -o "$B/out/$t/$out" "$w/main.c" "${fl[@]}" -lm
+    set -- "$cc" -std=gnu11 -fgnu89-inline -O2 -fno-math-errno "${inc[@]}" -shared -o "$B/out/$t/$out" "$w/main.c" "${fl[@]}" -lm
   fi
   rm -f "$B/out/$t/$out"
   if "$@" > "$B/log/$t/$n.log" 2>&1; then echo "OK   $t $n"; else echo "FAIL $t $n"; fi

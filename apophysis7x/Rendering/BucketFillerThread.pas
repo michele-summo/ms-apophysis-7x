@@ -26,46 +26,38 @@ unit BucketFillerThread;
 interface
 
 uses
-  Classes, LCLIntf, LCLType, WinCompat, ControlPoint, RenderingInterface, XForm;
+  Classes, ControlPoint, RenderingInterface, FastRandom;
 
 type
+  // Calculates batches of points until there are enough
   TBucketFillerThread = class(TThread)
 
   private
     fcp: TControlPoint;
     points: TPointsArray;
+    work: TPointWork;
 
   public
-    nrbatches: integer;
-    batchcounter: Pinteger;
-
-    ColorMap: TColorMapArray;
-    CriticalSection: ^TRTLCriticalSection; // condivisa con il renderer: una copia non proteggerebbe nulla
-    Paused: boolean;                       // su Linux un thread non puo' sospenderne un altro
-
-    AddPointsProc: procedure (const points: TPointsArray) of object;
+    Batches: integer;
+    Started, Done: PLongint;       // shared by the threads
+    Paused: boolean;               // on Linux a thread cannot suspend another one
+    AddBatch: procedure(const points: TPointsArray; var work: TPointWork; var chance: TRandomState) of object;
 
     constructor Create(cp: TControlPoint);
     destructor Destroy; override;
 
     procedure Execute; override;
-
   end;
 
 implementation
-
-//uses SysUtils, FormRender;
 
 ///////////////////////////////////////////////////////////////////////////////
 constructor TBucketFillerThread.Create(cp: TControlPoint);
 begin
   inherited Create(True);
-  //Self.FreeOnTerminate := True;
 
   Fcp := cp.Clone;
-
   SetLength(Points, SUB_BATCH_SIZE);
-
   fcp.Prepare;
 end;
 
@@ -79,34 +71,14 @@ end;
 
 ///////////////////////////////////////////////////////////////////////////////
 procedure TBucketFillerThread.Execute;
-var
-  bc: integer;
 begin
-  inherited;
-  //RenderForm.Output.Lines.Add(' . . . > Filler thread #' + IntToStr(ThreadID) + ' Started');
-
-  bc := 0;
-  while (not Terminated) and (bc < Nrbatches) do begin
+  while not Terminated and (InterlockedIncrement(Started^) <= Batches) do begin
     while Paused and not Terminated do Sleep(50);
     if Terminated then Break;
-    fcp.iterateXYC(SUB_BATCH_SIZE, points);
-
-    try
-      EnterCriticalSection(CriticalSection^);
-
-      AddPointsProc(Points);
-
-      Inc(batchcounter^);
-      bc := batchcounter^
-    finally
-      LeaveCriticalSection(CriticalSection^);
-    end;
+    fcp.IterateXYC(SUB_BATCH_SIZE, points);
+    AddBatch(points, work, fcp.Chance);
+    InterlockedIncrement(Done^);
   end;
-  //RenderForm.Output.Lines.Add(' . . . > Filler thread #' + IntToStr(ThreadID) + ' Finished');
 end;
-
-///////////////////////////////////////////////////////////////////////////////
-
-{ -- RENDER THREAD MUST *NOT* KNOW ANYTHING ABOUT BUCKETS!!! -- }
 
 end.

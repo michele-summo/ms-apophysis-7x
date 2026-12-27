@@ -25,14 +25,14 @@ type
     lblMethod: TLabel;
     cbMethod: TComboBox;
     lblHint: TLabel;
-    lblStrength: TLabel;
-    tbStrength: TTrackBar;
-    lblRadius: TLabel;
-    tbRadius: TTrackBar;
     lblSpeckles: TLabel;
     tbSpeckles: TTrackBar;
     lblDetail: TLabel;
     tbDetail: TTrackBar;
+    lblSpace: TLabel;
+    cbSpace: TComboBox;
+    lblTolerance: TLabel;
+    tbTolerance: TTrackBar;
     lblZoom: TLabel;
     cbZoom: TComboBox;
     chkCompare: TCheckBox;
@@ -63,6 +63,12 @@ type
     FNoise: TNoiseSettings;
     FSplit: double;               // position of the line, 0 to 1
     FLoading: boolean;
+    FInfo: string;
+    // one line for each parameter: only those of the method in use are visible
+    FLabels: array[TNoiseParam] of TLabel;
+    FSliders: array[TNoiseParam] of TTrackBar;
+    function GetSlider(p: TNoiseParam): TTrackBar;
+    procedure PlaceLines;
     procedure ShowSettings;
     procedure ShowLabels;
     procedure ShowProgress(prog: double);
@@ -78,6 +84,7 @@ type
     property Ready: TBaseRenderer read FRenderer;
     property Original: TBitmap read FOriginal;
     property Reduced: TBitmap read FResult;
+    property Sliders[p: TNoiseParam]: TTrackBar read GetSlider;
   end;
 
 const
@@ -104,8 +111,8 @@ const
 function NoiseSummary(const noise: TNoiseSettings): string;
 begin
   Result := TextByKey('noise-method-' + MethodKeys[noise.Method]);
-  if noise.Method <> nmNone then
-    Result := Format(TextByKey('noise-summary'), [Result, noise.Strength, noise.Radius]);
+  if noise.InDepth then Result := Result + ', 3D';
+  if (noise.Method <> nmNone) and noise.Changed then Result := Result + ', ' + TextByKey('noise-summary-changed');
   if noise.Speckles > 0 then
     Result := Result + ', ' + Format(TextByKey('noise-summary-speckles'), [noise.Speckles]);
 end;
@@ -148,6 +155,7 @@ end;
 procedure TNoiseWindow.FormCreate(Sender: TObject);
 var
   m: TNoiseMethod;
+  p: TNoiseParam;
 begin
   FNoise := DefaultNoise;
   FSplit := 0.5;
@@ -156,6 +164,28 @@ begin
   Caption := TextByKey('noise-title');
   lblMethod.Caption := TextByKey('noise-method');
   for m := Low(TNoiseMethod) to High(TNoiseMethod) do cbMethod.Items.Add(TextByKey('noise-method-' + MethodKeys[m]));
+  for p := Low(TNoiseParam) to High(TNoiseParam) do begin
+    FLabels[p] := TLabel.Create(self);
+    FLabels[p].Parent := pnlSide;
+    FLabels[p].AutoSize := false;
+    FLabels[p].BoundsRect := lblSpeckles.BoundsRect;
+    FLabels[p].Hint := TextByKey('noise-tip-' + NoiseParamNames[p]);
+    FSliders[p] := TTrackBar.Create(self);
+    FSliders[p].Parent := pnlSide;
+    FSliders[p].TickStyle := tsNone;
+    FSliders[p].BoundsRect := tbSpeckles.BoundsRect;
+    FSliders[p].Hint := FLabels[p].Hint;
+    FSliders[p].TabOrder := cbMethod.TabOrder + 1 + Ord(p);
+    FSliders[p].OnChange := SettingsChange;
+  end;
+  lblSpace.Caption := TextByKey('noise-space');
+  cbSpace.Items.Add(TextByKey('noise-space-2d'));
+  cbSpace.Items.Add(TextByKey('noise-space-3d'));
+  lblSpace.Hint := TextByKey('noise-space-tip');
+  cbSpace.Hint := lblSpace.Hint;
+  lblTolerance.Hint := TextByKey('noise-tolerance-tip');
+  tbTolerance.Hint := lblTolerance.Hint;
+  btnReset.Hint := TextByKey('noise-reset-tip');
   lblZoom.Caption := TextByKey('noise-zoom');
   cbZoom.Items[0] := TextByKey('noise-zoom-fit');
   cbZoom.ItemIndex := 1;
@@ -199,7 +229,8 @@ begin
   scale := Min(1, Min(maxWidth / cp.Width, maxHeight / cp.Height));
   FCP.AdjustScale(Max(1, Round(cp.Width * scale)), Max(1, Round(cp.Height * scale)));
   FCP.Transparency := false;
-  lblInfo.Caption := Format(TextByKey('noise-preview-info'), [FCP.Width, FCP.Height, FCP.sample_density]);
+  FInfo := Format(TextByKey('noise-preview-info'), [FCP.Width, FCP.Height, FCP.sample_density]);
+  lblInfo.Caption := FInfo;
   ShowSettings;
   ZoomChange(nil);
 
@@ -207,8 +238,9 @@ begin
   FThread.TargetHandle := Handle;
   FThread.OnProgress := ShowProgress;
   FThread.NrThreads := NrTreads;
-  FThread.ReserveMargin := 2 * MAX_NOISE_RADIUS;
+  FThread.ReserveMargin := MAX_NOISE_MARGIN;
   FThread.KeepBuckets := true;
+  FThread.KeepDepths := true;
   FThread.SetCP(FCP);
   FThread.Resume;
 end;
@@ -218,7 +250,7 @@ begin
   FCP := cp.Clone;
   FRenderer := renderer;
   FRenderer.OnProgress := ShowProgress;
-  lblInfo.Caption := Format(TextByKey('noise-final-info'), [renderer.GetImage.Width, renderer.GetImage.Height]);
+  FInfo := Format(TextByKey('noise-final-info'), [renderer.GetImage.Width, renderer.GetImage.Height]);
   ShowSettings;
   DevelopOriginal;
   Timer.Enabled := true;
@@ -260,6 +292,8 @@ begin
   FOriginal.Assign(FRenderer.GetImage);
   FResult.Assign(FOriginal);
   ZoomChange(nil);
+  if not FRenderer.DepthsKnown then FInfo := FInfo + ' ' + TextByKey('noise-flat');
+  lblInfo.Caption := FInfo;
 end;
 
 procedure TNoiseWindow.Apply;
@@ -282,54 +316,108 @@ begin
   Apply;
 end;
 
+function TNoiseWindow.GetSlider(p: TNoiseParam): TTrackBar;
+begin
+  Result := FSliders[p];
+end;
+
+// The lines of the method in use, one below the other, then those common to all
+procedure TNoiseWindow.PlaceLines;
+const
+  STEP = 26;
+var
+  p: TNoiseParam;
+  y: integer;
+
+  procedure Place(l: TLabel; c: TControl; shown: boolean);
+  begin
+    l.Visible := shown;
+    c.Visible := shown;
+    if not shown then exit;
+    c.Top := y;
+    l.Top := y + (c.Height - l.Height) div 2;
+    inc(y, STEP);
+  end;
+
+begin
+  y := lblHint.Top + lblHint.Height + 4;
+  for p := Low(TNoiseParam) to High(TNoiseParam) do Place(FLabels[p], FSliders[p], FNoise.Has(p));
+  Place(lblDetail, tbDetail, FNoise.Method <> nmNone);
+  Place(lblSpace, cbSpace, FNoise.Method <> nmNone);
+  Place(lblTolerance, tbTolerance, FNoise.InDepth);
+  Place(lblSpeckles, tbSpeckles, true);
+end;
+
 procedure TNoiseWindow.ShowSettings;
+var
+  p: TNoiseParam;
 begin
   FLoading := true;
   cbMethod.ItemIndex := Ord(FNoise.Method);
-  tbRadius.Max := MAX_NOISE_RADIUS;
-  tbStrength.Position := FNoise.Strength;
-  tbRadius.Position := FNoise.Radius;
+  for p := Low(TNoiseParam) to High(TNoiseParam) do
+    if FNoise.Has(p) then begin
+      // wide limits first: the old position must not push the new ones
+      FSliders[p].Min := 0;
+      FSliders[p].Max := 1000;
+      FSliders[p].Position := FNoise.Params[p];
+      FSliders[p].Min := NoiseRanges[FNoise.Method, p].Low;
+      FSliders[p].Max := NoiseRanges[FNoise.Method, p].High;
+    end;
   tbSpeckles.Position := FNoise.Speckles;
   tbDetail.Position := FNoise.Detail;
+  cbSpace.ItemIndex := Ord(FNoise.Space);
+  tbTolerance.Position := FNoise.Tolerance;
   FLoading := false;
+  PlaceLines;
   ShowLabels;
 end;
 
 procedure TNoiseWindow.ShowLabels;
+var
+  p: TNoiseParam;
 begin
   lblHint.Caption := TextByKey('noise-hint-' + MethodKeys[FNoise.Method]);
-  lblStrength.Caption := TextByKey('noise-strength') + ': ' + IntToStr(FNoise.Strength);
-  lblRadius.Caption := TextByKey('noise-radius') + ': ' + IntToStr(FNoise.Radius);
+  for p := Low(TNoiseParam) to High(TNoiseParam) do
+    FLabels[p].Caption := TextByKey('noise-param-' + NoiseParamNames[p]) + ': ' + IntToStr(FNoise.Params[p]);
   lblSpeckles.Caption := TextByKey('noise-speckles') + ': ' + IntToStr(FNoise.Speckles);
   lblDetail.Caption := TextByKey('noise-detail') + ': ' + IntToStr(FNoise.Detail);
-  tbStrength.Enabled := FNoise.Method <> nmNone;
-  tbRadius.Enabled := FNoise.Method <> nmNone;
-  tbDetail.Enabled := FNoise.Active;
+  lblTolerance.Caption := TextByKey('noise-tolerance') + ': ' + IntToStr(FNoise.Tolerance);
+  btnReset.Enabled := FNoise.Changed;
 end;
 
 procedure TNoiseWindow.SettingsChange(Sender: TObject);
+var
+  p: TNoiseParam;
 begin
   if FLoading then exit;
-  FNoise.Method := TNoiseMethod(Max(0, cbMethod.ItemIndex));
-  FNoise.Strength := tbStrength.Position;
-  FNoise.Radius := tbRadius.Position;
-  FNoise.Speckles := tbSpeckles.Position;
-  FNoise.Detail := tbDetail.Position;
-  ShowLabels;
+  if Ord(FNoise.Method) <> cbMethod.ItemIndex then begin
+    // each method comes back with the values it had
+    FNoise.Method := TNoiseMethod(Max(0, cbMethod.ItemIndex));
+    ShowSettings;
+  end
+  else begin
+    for p := Low(TNoiseParam) to High(TNoiseParam) do
+      if FNoise.Has(p) then FNoise.Params[p] := FSliders[p].Position;
+    FNoise.Speckles := tbSpeckles.Position;
+    FNoise.Detail := tbDetail.Position;
+    FNoise.Tolerance := tbTolerance.Position;
+    if Ord(FNoise.Space) <> cbSpace.ItemIndex then begin
+      FNoise.Space := TNoiseSpace(Max(0, cbSpace.ItemIndex));
+      PlaceLines;
+    end;
+    ShowLabels;
+  end;
   // wait until the slider stops
   Timer.Enabled := false;
   Timer.Enabled := true;
 end;
 
 procedure TNoiseWindow.btnResetClick(Sender: TObject);
-var
-  method: TNoiseMethod;
 begin
-  method := FNoise.Method;
-  FNoise := DefaultNoise;
-  FNoise.Method := method;
+  FNoise.Reset;
   ShowSettings;
-  SettingsChange(nil);
+  Timer.Enabled := false;
+  Timer.Enabled := true;
 end;
 
 procedure TNoiseWindow.ZoomChange(Sender: TObject);

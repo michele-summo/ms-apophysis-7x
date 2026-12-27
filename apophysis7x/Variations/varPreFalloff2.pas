@@ -73,7 +73,7 @@ type
 implementation
 
 uses
-  Math;
+  Math, FastMath;
 
 ///////////////////////////////////////////////////////////////////////////////
 procedure TVariationPreFalloff2.Prepare;

@@ -259,6 +259,9 @@ begin
   // pixels for the filters, second copy of the counters for the post-processing
   if renderNoise.OnPixels then inc(ApproxMemory, int64(ImageHeight) * ImageWidth * 64 div 1048576);
   if chkPostProcess.Checked and not IsLimitingMemory and renderNoise.OnBuckets then inc(ApproxMemory, ApproxMemory);
+  // distances; the work on them needs as much again
+  if renderNoise.InDepth or (chkPostProcess.Checked and not IsLimitingMemory) then
+    inc(ApproxMemory, int64(ImageHeight) * ImageWidth * sqr(Oversample) * 8 div 1048576);
   
 
 //  lblPhysical.Caption := Format('%u', [PhysicalMemory]) + ' Mb';
@@ -1238,8 +1241,9 @@ begin
   Renderer.Noise := renderNoise;
   if chkPostProcess.Checked and not IsLimitingMemory then begin
     // the settings can be changed there
-    Renderer.ReserveMargin := 2 * MAX_NOISE_RADIUS;
+    Renderer.ReserveMargin := MAX_NOISE_MARGIN;
     Renderer.KeepBuckets := true;
+    Renderer.KeepDepths := true;
   end;
 end;
 

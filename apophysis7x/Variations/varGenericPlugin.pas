@@ -395,7 +395,13 @@ end;
 
 procedure TPluginVariation.GetCalcFunction(var f: TCalcFunction);
 begin
-  if MyVariation <> nil then f := CalcFunction else f := Skip;
+  if MyVariation = nil then
+    f := Skip
+  else begin
+    // straight to the function of the plugin: the hidden parameter of a method is passed as the first one of C
+    TMethod(f).Code := @Loader.PluginData.PluginVarCalc;
+    TMethod(f).Data := MyVariation;
+  end;
 end;
 
 ///////////////////////////////////////////////////////////////////////////////

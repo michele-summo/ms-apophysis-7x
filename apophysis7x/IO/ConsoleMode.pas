@@ -125,7 +125,23 @@ procedure TConsoleJob.ReadOptions;
 var
   i, p: integer;
   key, value, noiseOption: string;
-  inlineValue: boolean;
+  inlineValue, toleranceGiven: boolean;
+  // the parameters depend on the method, which can come after them
+  noiseGiven: array[TNoiseParam] of string;
+  param: TNoiseParam;
+
+  function NoiseParameter: boolean;
+  var
+    n: TNoiseParam;
+  begin
+    Result := true;
+    for n := Low(TNoiseParam) to High(TNoiseParam) do
+      if key = '--noise-' + NoiseParamNames[n] then begin
+        param := n;
+        exit;
+      end;
+    Result := false;
+  end;
 
   function Next: string;
   begin
@@ -144,6 +160,8 @@ begin
   FIndex := 0;
   FNoise := DefaultNoise;
   noiseOption := '';
+  toleranceGiven := false;
+  for param := Low(TNoiseParam) to High(TNoiseParam) do noiseGiven[param] := '';
   i := 1;
   while i <= ParamCount do begin
     key := ParamStr(i);
@@ -170,8 +188,17 @@ begin
       value := Next;
       if not NoiseMethodFromName(value, FNoise.Method) then raise TUsageError.Create('unknown noise reduction: ' + value);
     end
-    else if key = '--noise-strength' then begin FNoise.Strength := ToInt(key, Next, 0, 100); noiseOption := key; end
-    else if key = '--noise-radius' then begin FNoise.Radius := ToInt(key, Next, 1, MAX_NOISE_RADIUS); noiseOption := key; end
+    else if NoiseParameter then begin noiseGiven[param] := Next; noiseOption := key; end
+    else if key = '--noise-space' then begin
+      value := Next;
+      if not NoiseSpaceFromName(value, FNoise.Space) then raise TUsageError.Create('--noise-space must be 2d or 3d: ' + value);
+      noiseOption := key;
+    end
+    else if key = '--noise-tolerance' then begin
+      FNoise.Tolerance := ToInt(key, Next, 1, 100);
+      noiseOption := key;
+      toleranceGiven := true;
+    end
     else if key = '--noise-detail' then begin FNoise.Detail := ToInt(key, Next, 0, 100); noiseOption := key; end
     else if key = '--speckles' then FNoise.Speckles := ToInt(key, Next, 0, 100)
     else if (key = '-i') or (key = '--index') then FIndex := ToInt(key, Next, 1, MaxInt)
@@ -200,6 +227,14 @@ begin
   if FAll and ((FIndex > 0) or (FName <> '')) then
     raise TUsageError.Create('--all cannot be used with --index or --name');
   if (noiseOption <> '') and (FNoise.Method = nmNone) then raise TUsageError.Create(noiseOption + ' needs --noise');
+  for param := Low(TNoiseParam) to High(TNoiseParam) do begin
+    if noiseGiven[param] = '' then continue;
+    key := '--noise-' + NoiseParamNames[param];
+    if not FNoise.Has(param) then
+      raise TUsageError.Create(key + ' is not a parameter of ' + NoiseMethodNames[FNoise.Method]);
+    with NoiseRanges[FNoise.Method, param] do FNoise.Params[param] := ToInt(key, noiseGiven[param], Low, High);
+  end;
+  if toleranceGiven and (FNoise.Space = nsFlat) then raise TUsageError.Create('--noise-tolerance needs --noise-space 3d');
   key := LowerCase(ExtractFileExt(FOutput));
   if (key <> '.png') and (key <> '.jpg') and (key <> '.jpeg') and (key <> '.bmp') then
     raise TUsageError.Create('the output image must be .png, .jpg or .bmp: ' + FOutput);
@@ -208,6 +243,10 @@ begin
 end;
 
 procedure TConsoleJob.ShowHelp;
+var
+  m: TNoiseMethod;
+  p: TNoiseParam;
+  line: string;
 begin
   Say(APP_NAME + ' ' + APP_VERSION + ' ' + APP_BUILD + ' - fractal flame renderer');
   Say('');
@@ -232,8 +271,29 @@ begin
   Say('                         adaptive+nlm  both, the smoothest');
   Say('                         bilateral     averages near pixels with similar colours');
   Say('                         median        middle value of the near pixels');
-  Say('      --noise-strength N 0 to 100 (default: 50)');
-  Say('      --noise-radius N   1 to 20 pixels (default: 8)');
+  Say('  Parameters of each method, with the default value:');
+  for m := Succ(nmNone) to High(TNoiseMethod) do begin
+    line := '';
+    for p := Low(TNoiseParam) to High(TNoiseParam) do
+      with NoiseRanges[m, p] do
+        if High > 0 then begin
+          if line <> '' then line := line + ', ';
+          line := line + Format('%s %d-%d (%d)', [NoiseParamNames[p], Low, High, Default]);
+        end;
+    Say(Format('    %-14s%s', [NoiseMethodNames[m], line]));
+  end;
+  Say('      --noise-points N   points gathered in each disc: more of them, smoother picture');
+  Say('      --noise-spread N   widest disc, in pixels');
+  Say('      --noise-minimum N  narrowest disc, in tenths of a pixel: it softens the dense parts too');
+  Say('      --noise-strength N how different the pixels averaged together can be');
+  Say('      --noise-radius N   how far the pixels are searched, in pixels');
+  Say('      --noise-patch N    pixels compared on each side: 1 for grain, 3 for regular textures');
+  Say('      --noise-falloff N  weight of the far pixels, % of the radius');
+  Say('      --noise-threshold N  smaller differences are left as they are');
+  Say('  For every method:');
+  Say('      --noise-space S    2d: near points are treated alike (default)');
+  Say('                         3d: what is in front or behind is kept apart, for flames with depth');
+  Say(Format('      --noise-tolerance N  3d: distance that separates two parts, 1 to 100 %% of the depth (default: %d)', [DEFAULT_TOLERANCE]));
   Say('      --noise-detail N   0 to 100, percentage of the original left (default: 0)');
   Say('      --speckles N       0 to 100, removal of isolated points (default: 0)');
   Say('');
@@ -388,7 +448,7 @@ begin
 
     FLastStep := 0;
     start := Now;
-    // the multi-threaded worker never ends with only one thread
+    // with only one thread there is nothing to share
     if FThreads > 1 then begin
       renderer := TRenderWorkerMT.Create;
       renderer.NumThreads := FThreads;

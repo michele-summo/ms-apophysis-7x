@@ -54,6 +54,7 @@ type
     FBucketWidth: integer;
     FMargin: integer;             // buckets to skip on the top and on the left
     FNoise: TNoiseSettings;
+    FDepths: TDepthGuide;
     FThreads: integer;
     FReduced: boolean;            // the counters come from the noise reduction: they are not integers
     FBuckets: TBucketArray;
@@ -90,13 +91,14 @@ type
     property Reduced: boolean write FReduced;
     // filters on the developed picture; the adaptive density is up to the renderer
     property Noise: TNoiseSettings write FNoise;
+    property Depths: TDepthGuide write FDepths;
     property Threads: integer write FThreads;
   end;
 
 implementation
 
 uses
-  Math, SysUtils, Global, Types;
+  Math, SysUtils, Global, Types, FastMath;
 
 { TImageMaker }
 
@@ -398,8 +400,23 @@ var
   var
     x, y, c: integer;
     background: TNoiseColor;
+    distances: TDepthGuide;
+    row, column: integer;
   begin
     SetLength(pixels, fcp.Height + 2 * border, fcp.Width + 2 * border);
+    distances := NoDepths;
+    if (FDepths.Mean <> nil) and FNoise.InDepth and FNoise.Filters then begin
+      SetLength(distances.Mean, Length(pixels), Length(pixels[0]));
+      SetLength(distances.Spread, Length(pixels), Length(pixels[0]));
+      for y := 0 to High(pixels) do begin
+        row := EnsureRange((FMargin + (y - border) * FOversample + FFilterSize div 2) div FDepths.Cell, 0, High(FDepths.Mean));
+        for x := 0 to High(pixels[0]) do begin
+          column := EnsureRange((FMargin + (x - border) * FOversample + FFilterSize div 2) div FDepths.Cell, 0, High(FDepths.Mean[0]));
+          distances.Mean[y][x] := FDepths.Mean[row][column];
+          distances.Spread[y][x] := FDepths.Spread[row][column];
+        end;
+      end;
+    end;
     for y := 0 to High(pixels) do
       for x := 0 to High(pixels[0]) do begin
         Accumulate(FMargin + (x - border) * FOversample, FMargin + (y - border) * FOversample);
@@ -408,7 +425,7 @@ var
     for c := 0 to 2 do
       if fcp.Transparency then background[c] := 0
       else background[c] := fcp.background[c] / 255;
-    ReducePixels(pixels, fcp.Width, fcp.Height, border, FNoise, gamma, fcp.vibrancy, background, FThreads);
+    ReducePixels(pixels, distances, fcp.Width, fcp.Height, border, FNoise, gamma, fcp.vibrancy, background, FThreads);
   end;
 
 begin

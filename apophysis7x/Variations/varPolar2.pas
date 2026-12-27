@@ -51,7 +51,7 @@ type
 implementation
 
 uses
-  Math;
+  Math, FastMath;
 
 ///////////////////////////////////////////////////////////////////////////////
 procedure TVariationPolar2.Prepare;

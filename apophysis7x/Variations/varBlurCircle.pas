@@ -52,7 +52,7 @@ type
 implementation
 
 uses
-  Math;
+  Math, FastMath;
 
 ///////////////////////////////////////////////////////////////////////////////
 procedure TVariationBlurCircle.Prepare;

@@ -66,7 +66,7 @@ type
 implementation
 
 uses
-  math;
+  math, FastMath;
 
 // TVariationRadialBlur
 

@@ -22,10 +22,11 @@
 }
 unit RenderingInterface;
 
+{$inline on}
 interface
 
 uses
-  NoiseReduction,
+  NoiseReduction, FastRandom,
   LCLIntf, LCLType, WinCompat, Graphics, Classes, RenderingCommon,
   ControlPoint, ImageMaker, PngImage, Translation;
 
@@ -67,6 +68,25 @@ type
 
 const
   MAX_FILTER_WIDTH = 25;
+  BANDS = 16;
+
+type
+  // The picture is divided in horizontal bands, each with its lock: the threads that calculate the points
+  // seldom need the same one
+  TBandLocks = array[0..BANDS - 1] of TRTLCriticalSection;
+  PBandLocks = ^TBandLocks;
+
+  TPlacedPoint = record
+    x, y: integer;      // bucket
+    color: integer;
+    z: double;
+  end;
+
+  // memory of one thread
+  TPointWork = record
+    placed: array of TPlacedPoint;
+    order: array of integer;     // the points of each band together
+  end;
 
 //const
   //SizeOfBucket: array[0..3] of byte = (32, 32, 32, 32);
@@ -83,7 +103,9 @@ type
     destroyed: boolean;
   protected
     Buckets: TBucketArray;
-    ZBuffer: TZBuffer;
+    Depths: TDepthArray;        // empty if nobody needs it
+    FDepthMiddle, FDepthScale: double;
+    FDepthGuide: TDepthGuide;   // made from them when it is needed
 
     procedure AllocateBuckets;
     procedure ClearBuckets;
@@ -102,7 +124,7 @@ type
     FMargin: integer;           // buckets around the picture, for the noise reduction
     FNoise: TNoiseSettings;
     FReserve: integer;
-    FKeepBuckets, FBucketsReduced: boolean;
+    FKeepBuckets, FKeepDepths, FBucketsReduced: boolean;
 
     sample_density: extended;
     oversample: integer;
@@ -159,6 +181,11 @@ type
     procedure TimeTrace(const str: string);
     procedure Develop(YOffset: integer = 0);
     procedure CalcMargin;
+    procedure PrepareDepth;
+    procedure AddDepth(x, y: integer; z, count: double); inline;
+    // locks is nil if there is only one thread
+    procedure AddPoints(const points: TPointsArray; var work: TPointWork; var chance: TRandomState; locks: PBandLocks);
+    function HasDepths: boolean;
   public
     constructor Create; virtual;
     destructor Destroy; override;
@@ -213,6 +240,12 @@ type
     // ...and true to keep the counters as they were (the adaptive density needs a second buffer)
     property KeepBuckets: boolean
        write FKeepBuckets;
+    // the same for the distances, that the reduction in 3D needs
+    property KeepDepths: boolean
+       write FKeepDepths;
+    // false if they were not kept, or if the flame is flat
+    property DepthsKnown: boolean
+        read HasDepths;
     property NumThreads: integer
         read FNumThreads
        write FNumThreads;
@@ -353,6 +386,7 @@ begin
   image_Height := fcp.Height;
   image_Width := fcp.Width;
   oversample := fcp.spatial_oversample;
+  PrepareDepth;     // of the whole picture: the slices must agree
 
   // entered memory - imagesize
   MaxMemory := FMaxMem * 1024 * 1024 - 4 * image_Height * int64(image_Width);
@@ -428,13 +462,16 @@ var
   i, j: integer;
 begin
   SetLength(buckets, BucketHeight, BucketWidth);
-  SetLength(zbuffer, BucketHeight, BucketWidth);
-
-  for i := 0 to BucketHeight - 1 do
-  for j := 0 to BucketWidth - 1 do
-  begin
-    zbuffer[i, j] := 10e10;
-  end;
+  if FRenderOver and (Depths <> nil) then
+    // more points on the same ones
+  else if FDepthScale > 0 then begin
+    SetLength(Depths, BucketHeight, BucketWidth);
+    for i := 0 to BucketHeight - 1 do
+      for j := 0 to BucketWidth - 1 do Depths[i][j] := NO_DEPTH;
+  end
+  else
+    Depths := nil;
+  FDepthGuide := NoDepths;
 end;
 procedure TBaseRenderer.ClearBuckets;
 var
@@ -448,6 +485,187 @@ begin
         Blue  := 0;
         Count := 0;
       end;
+  for j := 0 to High(Depths) do
+    for i := 0 to High(Depths[j]) do Depths[j][i] := NO_DEPTH;
+  FDepthGuide := NoDepths;
+end;
+
+function TBaseRenderer.HasDepths: boolean;
+begin
+  Result := Depths <> nil;
+end;
+
+// The mean without the sum: with millions of points a single would no longer notice the next one
+procedure TBaseRenderer.AddDepth(x, y: integer; z, count: double);
+begin
+  z := (z - FDepthMiddle) * FDepthScale;
+  if z > 8 then z := 8
+  else if not (z > -8) then z := -8;
+  if count <= 1 then Depths[y][x] := z
+  else Depths[y][x] := Depths[y][x] + (z - Depths[y][x]) / count;
+end;
+
+procedure TBaseRenderer.AddPoints(const points: TPointsArray; var work: TPointWork; var chance: TRandomState; locks: PBandLocks);
+const
+  AHEAD = 12;
+var
+  first: array[0..BANDS] of integer;
+  i, n, band, turn, start: integer;
+  px, py: double;
+  rotated, deep: boolean;
+
+  procedure Add(const p: TPlacedPoint); inline;
+  var
+    bucket: PBucket;
+    color: PColorMapColor;
+  begin
+    bucket := @Buckets[p.y][p.x];
+    color := @ColorMap[p.color];
+    bucket.Red := bucket.Red + color.Red;
+    bucket.Green := bucket.Green + color.Green;
+    bucket.Blue := bucket.Blue + color.Blue;
+    bucket.Count := bucket.Count + 1;
+    if deep then AddDepth(p.x, p.y, p.z, bucket.Count);
+  end;
+
+begin
+  rotated := FCP.FAngle <> 0;
+  deep := FDepthScale > 0;
+  if Length(work.placed) < Length(points) then begin
+    SetLength(work.placed, Length(points));
+    SetLength(work.order, Length(points));
+  end;
+
+  // where they fall: without locks
+  n := 0;
+  for i := 0 to High(points) do
+    with points[i] do begin
+      if rotated then begin
+        px := x * cosa + y * sina + rcX;
+        py := y * cosa - x * sina + rcY;
+      end else begin
+        px := x - camX0;
+        py := y - camY0;
+      end;
+      if not ((px >= 0) and (px <= camW) and (py >= 0) and (py <= camH)) then continue;
+      if (o < 1) and (chance.Real >= o) then continue;
+      work.placed[n].x := Round(bws * px);
+      work.placed[n].y := Round(bhs * py);
+      // some plugins bring the colour out of its range
+      if not (c > 0) then work.placed[n].color := 0
+      else if c >= 1 then work.placed[n].color := 255
+      else work.placed[n].color := Round(c * 255);
+      if deep then work.placed[n].z := z;
+      inc(n);
+    end;
+
+  if locks = nil then begin
+    for i := 0 to n - 1 do begin
+      // the buckets are too many for the cache: the next ones are asked for in advance
+      if i + AHEAD < n then Prefetch(Buckets[work.placed[i + AHEAD].y][work.placed[i + AHEAD].x]);
+      Add(work.placed[i]);
+    end;
+    exit;
+  end;
+
+  for band := 0 to BANDS do first[band] := 0;
+  for i := 0 to n - 1 do inc(first[work.placed[i].y * BANDS div BucketHeight + 1]);
+  for band := 1 to BANDS do inc(first[band], first[band - 1]);
+  for i := 0 to n - 1 do begin
+    band := work.placed[i].y * BANDS div BucketHeight;
+    work.order[first[band]] := i;
+    inc(first[band]);        // now it is the end of the band, that is the start of the next one
+  end;
+  start := chance.Below(BANDS);
+  for turn := 0 to BANDS - 1 do begin
+    band := (start + turn) mod BANDS;
+    if band = 0 then i := 0 else i := first[band - 1];
+    if i = first[band] then continue;
+    EnterCriticalSection(locks[band]);
+    try
+      for i := i to first[band] - 1 do begin
+        if i + AHEAD < n then
+          with work.placed[work.order[i + AHEAD]] do Prefetch(Buckets[y][x]);
+        Add(work.placed[work.order[i]]);
+      end;
+    finally
+      LeaveCriticalSection(locks[band]);
+    end;
+  end;
+end;
+
+procedure SortDepths(var a: array of double; first, last: integer);
+var
+  i, j: integer;
+  pivot, t: double;
+begin
+  while first < last do begin
+    i := first;
+    j := last;
+    pivot := a[(first + last) div 2];
+    repeat
+      while a[i] < pivot do inc(i);
+      while pivot < a[j] do dec(j);
+      if i <= j then begin
+        t := a[i]; a[i] := a[j]; a[j] := t;
+        inc(i);
+        dec(j);
+      end;
+    until i > j;
+    SortDepths(a, first, j);
+    first := i;
+  end;
+end;
+
+// How deep the visible part of the flame is: the distances are measured with it. Nine tenths of the
+// points count, because a few can be anywhere. A flat flame has no depth, and is treated in 2D.
+procedure TBaseRenderer.PrepareDepth;
+const
+  WANTED = 50000;
+var
+  cp: TControlPoint;
+  points: TPointsArray;
+  found: array of double;
+  i, n, turn: integer;
+  scale, x, y, c, s, deep: double;
+begin
+  if FRenderOver then exit;
+  FDepthScale := 0;
+  FDepthMiddle := 0;
+  if not (FKeepDepths or FNoise.InDepth) then exit;
+  cp := FCP.Clone;
+  try
+    cp.Prepare;
+    SetLength(points, SUB_BATCH_SIZE);
+    SetLength(found, WANTED);
+    scale := cp.pixels_per_unit * power(2, cp.zoom);
+    c := cos(cp.FAngle);
+    s := sin(cp.FAngle);
+    n := 0;
+    for turn := 1 to 40 do begin
+      FillChar(points[0], Length(points) * SizeOf(points[0]), 0);
+      cp.IterateXYC(SUB_BATCH_SIZE, points);
+      for i := 0 to High(points) do begin
+        if (n = WANTED) or (points[i].o <= 0) then continue;
+        x := points[i].x - cp.center[0];
+        y := points[i].y - cp.center[1];
+        if not (Abs(x * c + y * s) * scale <= cp.Width / 2) then continue;
+        if not (Abs(y * c - x * s) * scale <= cp.Height / 2) then continue;
+        if not (Abs(points[i].z) < 1e100) then continue;
+        found[n] := points[i].z;
+        inc(n);
+      end;
+      if n = WANTED then break;
+    end;
+    if n < 100 then exit;
+    SortDepths(found, 0, n - 1);
+    deep := found[n * 19 div 20] - found[n div 20];
+    FDepthMiddle := found[n div 2];
+    if deep * scale < 1 then exit;     // less than a pixel
+    FDepthScale := 1 / deep;
+  finally
+    cp.Free;
+  end;
 end;
 procedure TBaseRenderer.SetBucketsPtr(ptr: pointer);
 begin
@@ -485,7 +703,7 @@ begin
     FImageMaker.Free;
 
     SetLength(buckets, 1, 1);
-    SetLength(zbuffer, 1, 1);
+    Depths := nil;
 
     if assigned(FCP) then
       FCP.Free;
@@ -846,6 +1064,7 @@ var
 begin
   work := Buckets;
   if FNoise.Active then TimeTrace(TextByKey('common-trace-reducingnoise'));
+  if FNoise.InDepth and (FDepthGuide.Mean = nil) then FDepthGuide := BuildDepths(Buckets, Depths, oversample);
   if FNoise.OnBuckets and not FBucketsReduced then begin
     if FKeepBuckets then begin
       work := nil;
@@ -854,11 +1073,12 @@ begin
     end
     else
       FBucketsReduced := true;
-    ReduceBuckets(work, BucketWidth, BucketHeight, FNoise, oversample, FNumThreads);
+    ReduceBuckets(work, FDepthGuide, BucketWidth, BucketHeight, FNoise, oversample, FNumThreads);
   end;
   FImageMaker.SetBucketData(work, BucketWidth, BucketHeight, 64, FMargin);
   FImageMaker.Reduced := FBucketsReduced or (work <> Buckets);
   FImageMaker.Noise := FNoise;
+  FImageMaker.Depths := FDepthGuide;
   FImageMaker.Threads := FNumThreads;
   FImageMaker.OnProgress := FOnProgress;
   FImageMaker.CreateImage(YOffset);
@@ -886,6 +1106,7 @@ begin
   FImageMaker.SetCP(FCP);
   FImageMaker.Init;
 
+  PrepareDepth;
   InitBuffers;
   if FStop <> 0 then exit; // memory allocation error?
 

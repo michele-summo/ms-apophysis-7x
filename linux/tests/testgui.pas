@@ -224,7 +224,7 @@ var w: TNoiseWindow; t: QWord; n: TNoiseSettings; b: TBitmap; m: Integer;
 begin
   n := DefaultNoise; w := TNoiseWindow.Create(Application); b := TBitmap.Create;
   try
-    w.Noise := n; MainCp.sample_density := 5; w.StartPreview(MainCp, 320, 240); w.Show; t := GetTickCount64;
+    w.Noise := n; MainCp.sample_density := 5; MainCp.cameraPitch := 0.8; w.StartPreview(MainCp, 320, 240); w.Show; t := GetTickCount64;
     repeat Pump(50) until (w.Ready <> nil) or (GetTickCount64 - t > 20000);
     AssertTrue('anteprima non calcolata', w.Ready <> nil);
     Pump(400); AssertTrue('senza algoritmo resta l''originale', SameBitmap(w.Original, w.Reduced));
@@ -234,14 +234,23 @@ begin
       AssertFalse(w.cbMethod.Items[m] + ': l''anteprima non cambia', SameBitmap(b, w.Reduced));
       AssertFalse(w.cbMethod.Items[m] + ': descrizione', w.lblHint.Caption = '');
     end;
-    w.cbMethod.ItemIndex := 1; w.tbStrength.Position := 70; w.tbRadius.Position := 12; w.tbSpeckles.Position := 30; Pump(500);
-    AssertEquals(70, w.Noise.Strength); AssertEquals(12, w.Noise.Radius); AssertEquals(30, w.Noise.Speckles);
-    AssertTrue(Pos('12', NoiseSummary(w.Noise)) > 0);
+    // ogni algoritmo ricorda i suoi valori; il tasto riporta solo quello scelto ai predefiniti
+    w.cbMethod.ItemIndex := 2; w.SettingsChange(w.cbMethod); w.Sliders[npStrength].Position := 70; Pump(300);
+    w.cbMethod.ItemIndex := 1; w.SettingsChange(w.cbMethod); AssertFalse('parametro di un altro', w.Sliders[npStrength].Visible); AssertTrue(w.Sliders[npPoints].Visible);
+    w.Sliders[npPoints].Position := 40; w.Sliders[npSpread].Position := 12; w.tbSpeckles.Position := 30; Pump(500);
+    AssertEquals(40, w.Noise.Params[npPoints]); AssertEquals(12, w.Noise.Params[npSpread]); AssertEquals(30, w.Noise.Speckles);
+    AssertTrue(w.btnReset.Enabled); AssertTrue(Pos('30', NoiseSummary(w.Noise)) > 0);
+    // 2D e 3D
+    AssertTrue('profondita non calcolata', w.Ready.DepthsKnown); b.Assign(w.Reduced);
+    w.cbSpace.ItemIndex := 1; w.SettingsChange(w.cbSpace); Pump(600); AssertTrue(w.tbTolerance.Visible); AssertFalse('3D uguale a 2D', SameBitmap(b, w.Reduced));
+    AssertTrue(Pos('3D', NoiseSummary(w.Noise)) > 0);
     for m := 0 to 3 do begin w.cbZoom.ItemIndex := m; w.ZoomChange(nil); Pump(60); end;
-    w.btnReset.Click; Pump(400); AssertEquals(DefaultNoise.Radius, w.Noise.Radius); AssertTrue(w.Noise.Method = nmAdaptive);
-    Photograph(w);
+    w.cbMethod.ItemIndex := 3; w.SettingsChange(w.cbMethod); Pump(600); Photograph(w);
+    w.cbMethod.ItemIndex := 1; w.SettingsChange(w.cbMethod); w.btnReset.Click; Pump(400);
+    AssertEquals(16, w.Noise.Params[npPoints]); AssertTrue(w.Noise.Method = nmAdaptive); AssertFalse(w.btnReset.Enabled); AssertFalse(w.tbTolerance.Visible);
+    w.cbMethod.ItemIndex := 2; w.SettingsChange(w.cbMethod); AssertEquals('gli altri non cambiano', 70, w.Sliders[npStrength].Position); Pump(400);
     AssertEquals(LastError, '', LastError);
-  finally b.Free; w.Free; end;
+  finally b.Free; w.Free; MainCp.cameraPitch := 0; end;
   // chiusa durante il calcolo
   w := TNoiseWindow.Create(Application); MainCp.sample_density := 2000; w.StartPreview(MainCp, 320, 240); w.Show; Pump(200); w.Close; w.Free;
   MainCp.sample_density := 5;
@@ -252,7 +261,7 @@ var r: TBaseRenderer; w: TNoiseWindow; n: TNoiseSettings;
 begin
   r := TRenderWorkerST.Create; w := nil;
   try
-    r.KeepBuckets := True; r.ReserveMargin := 40; MainCp.sample_density := 5; r.SetCP(MainCp); r.Render;
+    r.KeepBuckets := True; r.ReserveMargin := MAX_NOISE_MARGIN; r.KeepDepths := True; MainCp.sample_density := 5; r.SetCP(MainCp); r.Render;
     n := DefaultNoise; n.Method := nmNonLocal; w := TNoiseWindow.Create(Application); w.Noise := n; w.UseRenderer(r, MainCp); w.Show; Pump(1500);
     AssertFalse('riduzione non applicata', SameBitmap(w.Original, w.Reduced));
     AssertEquals(LastError, '', LastError);

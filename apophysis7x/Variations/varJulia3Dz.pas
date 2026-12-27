@@ -67,7 +67,7 @@ type
 implementation
 
 uses
-  Math;
+  Math, FastMath;
 
 // TVariationJulia3D
 
@@ -101,7 +101,7 @@ var
   sina, cosa: extended;
 begin
   r2d := sqr(FTx^) + sqr(FTy^);
-  r := vvar * Math.Power(r2d, cN);
+  r := vvar * Power(r2d, cN);
 
   FPz^ := FPz^ + r * FTz^ / (sqrt(r2d) * absN);
 

@@ -53,7 +53,7 @@ type
 implementation
 
 uses
-  Math;
+  Math, FastMath;
 
 ///////////////////////////////////////////////////////////////////////////////
 procedure TVariationLazysusan.Prepare;

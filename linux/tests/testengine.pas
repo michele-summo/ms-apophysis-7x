@@ -4,7 +4,7 @@ unit testengine;
 interface
 uses Classes, SysUtils, Graphics, fpcunit, testregistry, testutils,
   ControlPoint, XForm, XFormMan, cmap, Global, RenderingCommon, RenderingInterface, RenderingImplementation, RndFlame,
-  Main, ScanBuf, BucketFillerThread;
+  Main, ScanBuf, BucketFillerThread, Math, FastMath, FastRandom;
 type
   TTestEngine = class(TTestCase)
   private
@@ -25,6 +25,10 @@ type
     procedure RenderIgnoresLeftoverMemory;
     procedure RenderMultiThreadMatchesSingle;
     procedure RenderUsesPalette;
+    procedure RandomNumbersAreUniform;
+    procedure FastFunctionsMatchTheOthers;
+    procedure BlursNeedNoSeed;
+    procedure EveryBatchIsCounted;
   end;
 function ParseFlame(const xml: string): TControlPoint;
 function FLAME_TEXT: string;      // da completare con Palette
@@ -249,6 +253,65 @@ begin
     end;
     AssertTrue('la palette blu deve dare un''immagine blu', (b > 0) and (r < b div 10) and (g < b div 10));
   finally a.Free; s.Free; end;
+end;
+
+procedure TTestEngine.RandomNumbersAreUniform;
+var r, q: TRandomState; i, same: Integer; m, v, x: Double; n: array[0..6] of Integer;
+begin
+  r.Seed; q.Seed; m := 0; v := 0; same := 0; FillChar(n, SizeOf(n), 0);
+  for i := 1 to 700000 do begin
+    x := r.Real; if (x < 0) or (x >= 1) then Fail('fuori intervallo'); m := m + x; v := v + x * x; if x = q.Real then Inc(same);
+    Inc(n[r.Below(7)]);
+  end;
+  AssertEquals('media', 0.5, m / 700000, 0.002); AssertEquals('varianza', 1 / 12, v / 700000 - Sqr(m / 700000), 0.001);
+  AssertTrue('due calcoli con gli stessi numeri', same < 5);
+  for i := 0 to 6 do AssertEquals('interi', 100000, n[i], 1600);
+end;
+
+procedure TTestEngine.FastFunctionsMatchTheOthers;
+var i: Integer; x, s, c, a, b: Double; p, q: Extended;
+begin
+  for i := -400 to 400 do begin
+    x := i * 0.0371 + 0.001; FastMath.SinCos(x, s, c); AssertEquals(System.Sin(x), s, 1e-14); AssertEquals(System.Cos(x), c, 1e-14);
+    FastMath.SinCos(x, p, q); AssertEquals(s, p, 0); AssertEquals(c, q, 0);
+    AssertEquals(System.Sin(x), FastMath.Sin(x), 1e-14); AssertEquals(System.Cos(x), FastMath.Cos(x), 1e-14);
+    AssertEquals(Math.ArcTan2(x, 1.3 - x), FastMath.ArcTan2(x, 1.3 - x), 1e-14);
+    a := System.Exp(x); AssertEquals(1, FastMath.Exp(x) / a, 1e-13); a := Abs(x);
+    AssertEquals(System.Ln(a), FastMath.Ln(a), 1e-13); AssertEquals(Math.Log10(a), FastMath.Log10(a), 1e-13);
+    b := Math.Power(a, 0.37); AssertEquals(1, FastMath.Power(a, 0.37) / b, 1e-13);
+  end;
+  AssertEquals(0, FastMath.Power(0, 0.5), 0); AssertEquals(1, FastMath.Power(0, 0), 0); AssertEquals(-8, FastMath.Power(-2, 3), 0);
+end;
+
+// le sfocature ripartivano dallo stesso numero a ogni punto: con un solo thread l'immagine usciva quasi vuota
+procedure TTestEngine.BlursNeedNoSeed;
+const N: array[0..4] of string = ('blur', 'gaussian_blur', 'pre_blur', 'noise', 'blur3D');
+var i, t, y, x, lit: Integer; cp: TControlPoint; s: TScanBuffer;
+begin
+  for i := 0 to High(N) do for t := 1 to 2 do begin
+    cp := ParseFlame('<flame name="b" size="80 60" center="0 0" scale="20" oversample="1" filter="0.2" quality="40" background="0 0 0" brightness="4" gamma="4" new_linear="1">' +
+      '<xform weight="1" color="0.5" linear="0.4" ' + N[i] + '="1" coefs="1 0 0 1 0.3 0.2"/>' + Palette(200, 200, 200) + '</flame>');
+    s := nil;
+    try
+      s := Shot(cp, t); lit := 0;
+      for y := 0 to 59 do for x := 0 to 79 do if PByte(s[y])[x * 3] > 20 then Inc(lit);
+      AssertTrue(Format('%s con %d thread: %d pixel accesi', [N[i], t, lit]), lit > 250);
+    finally s.Free; cp.Free; end;
+  end;
+end;
+
+// quanti punti cadono nell'immagine non deve dipendere dai thread, neppure da uno solo
+procedure TTestEngine.EveryBatchIsCounted;
+var t: Integer; r: TBaseRenderer; cp: TControlPoint; n: array[0..4] of Integer;
+begin
+  cp := Sample;
+  try
+    cp.sample_density := 20;
+    for t := 0 to 4 do begin
+      if t = 0 then r := TRenderWorkerST.Create else begin r := TRenderWorkerMT.Create; r.NumThreads := t; end;
+      try r.SetCP(cp); r.Render; n[t] := r.NrBatches; AssertEquals('lotti', r.NrBatches, r.Batch); AssertEquals('con ' + IntToStr(t), n[0], n[t]); finally r.Free; end;
+    end;
+  finally cp.Free; end;
 end;
 
 initialization

@@ -53,7 +53,7 @@ type
     FMinDensity: double;
     FNoise: TNoiseSettings;
     FReserve: integer;
-    FKeepBuckets: boolean;
+    FKeepBuckets, FKeepDepths: boolean;
     FOutput: TStrings;
     FExportBuffer: boolean;
 
@@ -128,6 +128,8 @@ type
        write FReserve;
     property KeepBuckets: boolean
        write FKeepBuckets;
+    property KeepDepths: boolean
+       write FKeepDepths;
     property ExportBuffer: boolean
         read GetExportBuffer
        write SetExportBuffer;
@@ -251,6 +253,7 @@ begin
   FRenderer.Noise := FNoise;
   FRenderer.ReserveMargin := FReserve;
   FRenderer.KeepBuckets := FKeepBuckets;
+  FRenderer.KeepDepths := FKeepDepths;
   FRenderer.OnProgress := ThreadProgress;
   FRenderer.Output := FOutput;
 end;

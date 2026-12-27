@@ -23,7 +23,11 @@
 
 unit BaseVariation;
 
+{$inline on}
 interface
+
+uses
+  FastRandom;
 
 type
   TCalcFunction = procedure of object;
@@ -34,7 +38,12 @@ type
   protected
     procedure CalcFunction; virtual; abstract;
 
+    // these hide those of the system in all the descendants; without a calculation they are the same
+    function Random: double; overload; inline;
+    function Random(n: integer): integer; overload; inline;
+
   public
+    RandomState: PRandomState;   // of the calculation, set by the transform
     vvar:  double;
     FTx, FTy: ^double;
     FPx, FPy: ^double;
@@ -100,6 +109,19 @@ begin
 end;
 
 { TBaseVariation }
+
+function TBaseVariation.Random: double;
+begin
+  if RandomState <> nil then Result := RandomState.Real
+  else Result := System.Random;
+end;
+
+function TBaseVariation.Random(n: integer): integer;
+begin
+  if RandomState <> nil then Result := RandomState.Below(n)
+  else Result := System.Random(n);
+end;
+
 
 ///////////////////////////////////////////////////////////////////////////////
 function TBaseVariation.GetNrVariables: integer;

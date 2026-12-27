@@ -1,13 +1,13 @@
 object NoiseWindow: TNoiseWindow
   Left = 200
   Top = 120
-  Width = 924
-  Height = 500
+  Width = 1010
+  Height = 580
   Caption = 'Noise reduction'
-  ClientHeight = 500
-  ClientWidth = 924
-  Constraints.MinHeight = 500
-  Constraints.MinWidth = 600
+  ClientHeight = 580
+  ClientWidth = 1010
+  Constraints.MinHeight = 580
+  Constraints.MinWidth = 700
   OnCloseQuery = FormCloseQuery
   OnCreate = FormCreate
   OnDestroy = FormDestroy
@@ -16,15 +16,16 @@ object NoiseWindow: TNoiseWindow
   object pnlSide: TPanel
     Left = 652
     Top = 0
-    Width = 272
-    Height = 500
+    Width = 358
+    Height = 580
     Align = alRight
     BevelOuter = bvNone
+    ShowHint = True
     TabOrder = 0
     object lblMethod: TLabel
       Left = 12
       Top = 12
-      Width = 248
+      Width = 334
       Height = 15
       AutoSize = False
       Caption = 'Algorithm'
@@ -32,7 +33,7 @@ object NoiseWindow: TNoiseWindow
     object cbMethod: TComboBox
       Left = 12
       Top = 30
-      Width = 248
+      Width = 334
       Height = 25
       Style = csDropDownList
       OnChange = SettingsChange
@@ -41,64 +42,24 @@ object NoiseWindow: TNoiseWindow
     object lblHint: TLabel
       Left = 12
       Top = 62
-      Width = 248
-      Height = 62
+      Width = 334
+      Height = 48
       AutoSize = False
       Caption = ''
       WordWrap = True
     end
-    object lblStrength: TLabel
-      Left = 12
-      Top = 130
-      Width = 248
-      Height = 15
-      AutoSize = False
-      Caption = 'Strength'
-    end
-    object tbStrength: TTrackBar
-      Left = 6
-      Top = 146
-      Width = 258
-      Height = 26
-      Max = 100
-      Min = 0
-      Position = 0
-      TickStyle = tsNone
-      OnChange = SettingsChange
-      TabOrder = 1
-    end
-    object lblRadius: TLabel
-      Left = 12
-      Top = 178
-      Width = 248
-      Height = 15
-      AutoSize = False
-      Caption = 'Radius'
-    end
-    object tbRadius: TTrackBar
-      Left = 6
-      Top = 194
-      Width = 258
-      Height = 26
-      Max = 20
-      Min = 1
-      Position = 1
-      TickStyle = tsNone
-      OnChange = SettingsChange
-      TabOrder = 2
-    end
     object lblSpeckles: TLabel
       Left = 12
-      Top = 226
-      Width = 248
+      Top = 278
+      Width = 196
       Height = 15
       AutoSize = False
       Caption = 'Speckles'
     end
     object tbSpeckles: TTrackBar
-      Left = 6
-      Top = 242
-      Width = 258
+      Left = 208
+      Top = 274
+      Width = 142
       Height = 26
       Max = 100
       Min = 0
@@ -109,16 +70,16 @@ object NoiseWindow: TNoiseWindow
     end
     object lblDetail: TLabel
       Left = 12
-      Top = 274
-      Width = 248
+      Top = 304
+      Width = 196
       Height = 15
       AutoSize = False
       Caption = 'Detail'
     end
     object tbDetail: TTrackBar
-      Left = 6
-      Top = 290
-      Width = 258
+      Left = 208
+      Top = 300
+      Width = 142
       Height = 26
       Max = 100
       Min = 0
@@ -127,18 +88,55 @@ object NoiseWindow: TNoiseWindow
       OnChange = SettingsChange
       TabOrder = 4
     end
+    object lblSpace: TLabel
+      Left = 12
+      Top = 330
+      Width = 130
+      Height = 15
+      AutoSize = False
+      Caption = 'Space'
+    end
+    object cbSpace: TComboBox
+      Left = 150
+      Top = 326
+      Width = 196
+      Height = 25
+      Style = csDropDownList
+      OnChange = SettingsChange
+      TabOrder = 5
+    end
+    object lblTolerance: TLabel
+      Left = 12
+      Top = 356
+      Width = 196
+      Height = 15
+      AutoSize = False
+      Caption = 'Tolerance'
+    end
+    object tbTolerance: TTrackBar
+      Left = 208
+      Top = 352
+      Width = 142
+      Height = 26
+      Max = 100
+      Min = 1
+      Position = 1
+      TickStyle = tsNone
+      OnChange = SettingsChange
+      TabOrder = 6
+    end
     object lblZoom: TLabel
       Left = 12
-      Top = 328
+      Top = 411
       Width = 90
       Height = 15
       AutoSize = False
       Caption = 'Zoom'
     end
     object cbZoom: TComboBox
-      Left = 108
-      Top = 323
-      Width = 152
+      Left = 150
+      Top = 406
+      Width = 196
       Height = 25
       Style = csDropDownList
       Items.Strings = (
@@ -152,8 +150,8 @@ object NoiseWindow: TNoiseWindow
     end
     object chkCompare: TCheckBox
       Left = 12
-      Top = 356
-      Width = 248
+      Top = 436
+      Width = 334
       Height = 21
       Caption = 'Compare'
       Checked = True
@@ -163,8 +161,8 @@ object NoiseWindow: TNoiseWindow
     end
     object lblInfo: TLabel
       Left = 12
-      Top = 388
-      Width = 248
+      Top = 464
+      Width = 334
       Height = 48
       AutoSize = False
       Caption = ''
@@ -172,24 +170,24 @@ object NoiseWindow: TNoiseWindow
     end
     object Progress: TProgressBar
       Left = 12
-      Top = 440
-      Width = 248
+      Top = 518
+      Width = 334
       Height = 14
       TabOrder = 7
     end
     object btnReset: TButton
       Left = 12
-      Top = 464
-      Width = 76
+      Top = 542
+      Width = 104
       Height = 26
       Caption = 'Defaults'
       OnClick = btnResetClick
       TabOrder = 8
     end
     object btnOK: TButton
-      Left = 98
-      Top = 464
-      Width = 76
+      Left = 150
+      Top = 542
+      Width = 94
       Height = 26
       Caption = 'OK'
       Default = True
@@ -197,9 +195,9 @@ object NoiseWindow: TNoiseWindow
       TabOrder = 9
     end
     object btnCancel: TButton
-      Left = 184
-      Top = 464
-      Width = 76
+      Left = 252
+      Top = 542
+      Width = 94
       Height = 26
       Caption = 'Cancel'
       Cancel = True
@@ -211,7 +209,7 @@ object NoiseWindow: TNoiseWindow
     Left = 0
     Top = 0
     Width = 652
-    Height = 500
+    Height = 580
     Align = alClient
     Color = clAppWorkSpace
     ParentColor = False

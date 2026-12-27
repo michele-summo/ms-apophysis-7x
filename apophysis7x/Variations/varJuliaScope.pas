@@ -69,7 +69,7 @@ type
 implementation
 
 uses
-  math;
+  math, FastMath;
 
 // TVariationJuliaScope
 
@@ -111,7 +111,7 @@ begin
     sincos( (2*pi*rnd + arctan2(FTy^, FTx^)) / N, sina, cosa)
   else
     sincos( (2*pi*rnd - arctan2(FTy^, FTx^)) / N, sina, cosa);
-  r := vvar * Math.Power(sqr(FTx^) + sqr(FTy^), cn);
+  r := vvar * Power(sqr(FTx^) + sqr(FTy^), cn);
   FPx^ := FPx^ + r * cosa;
   FPy^ := FPy^ + r * sina;
   FPz^ := FPz^ + vvar * FTz^;

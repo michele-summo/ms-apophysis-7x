@@ -33,10 +33,28 @@ after the points have been calculated; it is off by default, and the editor prev
 | `bilateral` | averages near pixels with similar colours | soft surfaces with sharp edges |
 | `median` | takes the middle value of the near pixels | strong grain without thin lines |
 
-Parameters: `--noise-strength` (0-100, default 50), `--noise-radius` (1-20 pixels, default 8), `--noise-detail` (percentage
-of the original left, default 0) and `--speckles` (0-100, removes isolated points, also without an algorithm):
+Each algorithm has its own parameters, kept when another one is chosen; *Defaults* in the window resets only the one in use.
 
-    ApophysisMS flame.flame -o image.png -w 1920 -q 200 --noise adaptive --noise-strength 60
+| Parameter | Used by | Range (default) | What it does |
+|---|---|---|---|
+| `--noise-points` | adaptive | 2-200 (16) | points gathered in each disc: more of them, smoother picture |
+| `--noise-spread` | adaptive | 1-20 pixels (8) | widest disc: lower it if thin lines fade |
+| `--noise-minimum` | adaptive | 0-30 tenths of a pixel (0) | narrowest disc: it softens the dense parts too |
+| `--noise-strength` | nlm, bilateral | 1-100 (50; 25 in `adaptive+nlm`) | how different the pixels averaged together can be |
+| `--noise-radius` | nlm, bilateral, median | 1-12 (8), 1-20 (8), 1-5 (2) pixels | how far they are searched |
+| `--noise-patch` | nlm | 1-3 pixels (1) | area compared: 1 for grain, 3 for regular textures |
+| `--noise-falloff` | bilateral | 10-200 % of the radius (50) | weight of the far pixels |
+| `--noise-threshold` | median | 0-100 (0) | smaller differences are left as they are |
+
+`adaptive+nlm` has the parameters of both. For all of them: `--noise-detail` (percentage of the original left, default 0) and
+`--speckles` (0-100, removes isolated points, also without an algorithm).
+
+`--noise-space 3d` is for flames with depth. In `2d`, the default, near points of the picture are treated alike; in `3d`
+those at another distance from the camera count less, so what is in front does not mix with what is behind.
+`--noise-tolerance` (1-100 % of the depth of the flame, default 10) says how far apart two parts must be. Where the flame is a
+cloud, with points at every distance in the same place, and in flat flames, the result is close to that in 2D.
+
+    ApophysisMS flame.flame -o image.png -w 1920 -q 200 --noise adaptive --noise-points 30 --noise-space 3d
 
 In the render window, *Settings and preview...* calculates a small picture with the quality of the final one, so the grain is
 the same, and shows it next to the original while the parameters change. With *Post-process after completion*, the same

@@ -67,7 +67,7 @@ type
 implementation
 
 uses
-  Math;
+  Math, FastMath;
 
 // TVariationJulia3DJF
 
@@ -102,7 +102,7 @@ var
 begin
   z := FTz^ / absN;
   r2d := sqr(FTx^) + sqr(FTy^);
-  r := vvar * Math.Power(r2d + sqr(z), cN); // r^n / sqrt(r)  -->  r^(n-0.5)
+  r := vvar * Power(r2d + sqr(z), cN); // r^n / sqrt(r)  -->  r^(n-0.5)
 
   FPz^ := FPz^ + r * z;
 

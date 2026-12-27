@@ -46,7 +46,7 @@ type
 implementation
 
 uses
-  Math;
+  Math, FastMath;
 
 // TVariationJulian
 
@@ -85,7 +85,7 @@ var
   sina, cosa: extended;
 begin
   sincos((arctan2(FTy^, FTx^) + 2*pi*random(absN)) / N, sina, cosa);
-  r := vvar * Math.Power(sqr(FTx^) + sqr(FTy^), cN);
+  r := vvar * Power(sqr(FTx^) + sqr(FTy^), cN);
 
   FPx^ := FPx^ + r * cosa;
   FPy^ := FPy^ + r * sina;

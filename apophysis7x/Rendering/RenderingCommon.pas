@@ -35,13 +35,18 @@ type
   end;
   PBucket = ^TBucket;
   TBucketArray = array of array of TBucket;
-  TZBuffer = array of array of double;
+
+  // mean distance from the camera of the points of each bucket, in depths of the flame (see TBaseRenderer.PrepareDepth)
+  TDepthArray = array of array of single;
 
   TBucketStats = record
     MaxR, MaxG, MaxB, MaxA,
     TotalA: double;
   end;
   
+const
+  NO_DEPTH = 1e9;     // no point has fallen there
+
 procedure TrimWorkingSet;
 
 implementation

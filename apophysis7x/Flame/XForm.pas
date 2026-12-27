@@ -27,9 +27,11 @@
 
 unit XForm;
 
+{$inline on}
 interface
 
 uses
+  FastRandom,
   XFormMan, BaseVariation, Classes, Generics.Collections,
   VariationDictionary;
 
@@ -66,6 +68,7 @@ type
 type
   TXForm = class
   public
+    RandomState: PRandomState;           // of the calculation; nil: that of the system
 
     c: array[0..2, 0..1] of double;      // the coefs to the affine part of the function
     p: array[0..2, 0..1] of double;      // post-transform coefs!
@@ -98,6 +101,8 @@ type
     FFunctionList: array of TCalcFunction;
     FCalcFunctionList: array of TCalcFunction;
 
+    amount: array[0..NRLOCVAR - 1] of double;    // vars of the built-in variations, without searching for them at each point
+
     FTx, FTy: double; // must remain in this order
     FPx, FPy: double; // some asm code relies on this
 
@@ -125,6 +130,8 @@ type
     FRegVariations: array of TBaseVariation;
 
     //UsedTrans : TStringList;
+
+    function Random: double; inline;
 
     procedure PrecalcAngle;
     procedure PrecalcSinCos;
@@ -223,7 +230,7 @@ type
 implementation
 
 uses
-  SysUtils, Math, StrUtils;
+  SysUtils, Math, StrUtils, FastMath;
 
 const
   EPS: double = 1E-300;
@@ -314,6 +321,7 @@ begin
   colorC2 := color*(1 - symmetry)/2;
 
   FNrFunctions := 0;
+  for i := 0 to NRLOCVAR - 1 do amount[i] := vars[i];
 
   for i := 0 to High(FRegVariations) do begin
     FRegVariations[i].FPX := @FPX;
@@ -329,6 +337,7 @@ begin
     FRegVariations[i].e := c20;
     FRegVariations[i].f := c21;
     FRegVariations[i].color := @vc;
+    FRegVariations[i].RandomState := RandomState;
 
     FRegVariations[i].vvar := vars[i + NRLOCVAR];
     FRegVariations[i].Prepare;
@@ -443,6 +452,12 @@ begin
   FCalcFunctionList[0] := DoInvalidOperation;
 end;
 
+function TXForm.Random: double;
+begin
+  if RandomState <> nil then Result := RandomState.Real
+  else Result := System.Random;
+end;
+
 procedure TXForm.PrecalcAngle;
 begin
   FAngle := arctan2(FTx, FTy);
@@ -480,9 +495,9 @@ end;
 //--0--////////////////////////////////////////////////////////////////////////
 procedure TXForm.Linear3D;
 begin
-  FPx := FPx + vars[0] * FTx;
-  FPy := FPy + vars[0] * FTy;
-  FPz := FPz + vars[0] * FTz;
+  FPx := FPx + amount[0] * FTx;
+  FPy := FPy + amount[0] * FTy;
+  FPz := FPz + amount[0] * FTz;
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -494,9 +509,9 @@ end;
 //--1--////////////////////////////////////////////////////////////////////////
 procedure TXForm.Sinusoidal;
 begin
-  FPx := FPx + vars[2] * sin(FTx);
-  FPy := FPy + vars[2] * sin(FTy);
-  FPz := FPz + FTz * vars[2];
+  FPx := FPx + amount[2] * sin(FTx);
+  FPy := FPy + amount[2] * sin(FTy);
+  FPz := FPz + FTz * amount[2];
 end;
 
 //--2--////////////////////////////////////////////////////////////////////////
@@ -504,10 +519,10 @@ procedure TXForm.Spherical;
 var
   r: double;
 begin
-  r := vars[3] / (sqr(FTx) + sqr(FTy) + EPS);
+  r := amount[3] / (sqr(FTx) + sqr(FTy) + EPS);
   FPx := FPx + FTx * r;
   FPy := FPy + FTy * r;
-  FPz := FPz + FTz * vars[3];
+  FPz := FPz + FTz * amount[3];
 end;
 
 //--3--////////////////////////////////////////////////////////////////////////
@@ -516,9 +531,9 @@ var
   sinr, cosr: double;
 begin
   SinCos(sqr(FTx) + sqr(FTy), sinr, cosr);
-  FPx := FPx + vars[4] * (sinr * FTx - cosr * FTy);
-  FPy := FPy + vars[4] * (cosr * FTx + sinr * FTy);
-  FPz := FPz + FTz * vars[4];
+  FPx := FPx + amount[4] * (sinr * FTx - cosr * FTy);
+  FPy := FPy + amount[4] * (cosr * FTx + sinr * FTy);
+  FPz := FPz + FTz * amount[4];
 end;
 
 //--4--////////////////////////////////////////////////////////////////////////
@@ -526,18 +541,18 @@ procedure TXForm.Horseshoe;
 var
   r: double;
 begin
-  r := vars[5] / (sqrt(sqr(FTx) + sqr(FTy)) + EPS);
+  r := amount[5] / (sqrt(sqr(FTx) + sqr(FTy)) + EPS);
   FPx := FPx + (FTx - FTy) * (FTx + FTy) * r;
   FPy := FPy + (2*FTx*FTy) * r;
-  FPz := FPz + FTz * vars[5];
+  FPz := FPz + FTz * amount[5];
 end;
 
 //--5--////////////////////////////////////////////////////////////////////////
 procedure TXForm.Polar;
 begin
-  FPx := FPx + polar_vpi * FAngle; //vars[5] * FAngle / PI;
-  FPy := FPy + vars[6] * (sqrt(sqr(FTx) + sqr(FTy)) - 1.0);
-  FPz := FPz + FTz * vars[6];
+  FPx := FPx + polar_vpi * FAngle; //amount[5] * FAngle / PI;
+  FPy := FPy + amount[6] * (sqrt(sqr(FTx) + sqr(FTy)) - 1.0);
+  FPz := FPz + FTz * amount[6];
 end;
 
 //--6--////////////////////////////////////////////////////////////////////////
@@ -546,10 +561,10 @@ var
   r, sinr, cosr: double;
 begin
   SinCos(PI * sqrt(sqr(FTx) + sqr(FTy)), sinr, cosr);
-  r := disc_vpi * FAngle; //vars[7] * FAngle / PI;
+  r := disc_vpi * FAngle; //amount[7] * FAngle / PI;
   FPx := FPx + sinr * r;
   FPy := FPy + cosr * r;
-  FPz := FPz + FTz * vars[7];
+  FPz := FPz + FTz * amount[7];
 end;
 
 //--7--////////////////////////////////////////////////////////////////////////
@@ -559,18 +574,18 @@ var
 begin
   r := Flength + 1E-6;
   SinCos(r, sinr, cosr);
-  r := vars[8] / r;
+  r := amount[8] / r;
   FPx := FPx + (FCosA + sinr) * r;
   FPy := FPy + (FsinA - cosr) * r;
-  FPz := FPz + FTz * vars[8];
+  FPz := FPz + FTz * amount[8];
 end;
 
 //--10--///////////////////////////////////////////////////////////////////////
 procedure TXForm.Hyperbolic;
 begin
-  FPx := FPx + vars[9] * FTx / (sqr(FTx) + sqr(FTy) + EPS);
-  FPy := FPy + vars[9] * FTy;
-  FPz := FPz + FTz * vars[9];
+  FPx := FPx + amount[9] * FTx / (sqr(FTx) + sqr(FTy) + EPS);
+  FPy := FPy + amount[9] * FTy;
+  FPz := FPz + FTz * amount[9];
 end;
 
 //--11--///////////////////////////////////////////////////////////////////////
@@ -579,9 +594,9 @@ var
   sinr, cosr: double;
 begin
   SinCos(FLength, sinr, cosr);
-  FPx := FPx + vars[10] * FSinA * cosr;
-  FPy := FPy + vars[10] * FCosA * sinr;
-  FPz := FPz + FTz * vars[10];
+  FPx := FPx + amount[10] * FSinA * cosr;
+  FPy := FPy + amount[10] * FCosA * sinr;
+  FPz := FPz + FTz * amount[10];
 end;
 
 //--12--///////////////////////////////////////////////////////////////////////
@@ -589,10 +604,10 @@ procedure TXForm.Eyefish;
 var
   r: double;
 begin
-  r := 2 * vars[11] / (sqrt(sqr(FTx) + sqr(FTy)) + 1);
+  r := 2 * amount[11] / (sqrt(sqr(FTx) + sqr(FTy)) + 1);
   FPx := FPx + r * FTx;
   FPy := FPy + r * FTy;
-  FPz := FPz + FTz * vars[11];
+  FPz := FPz + FTz * amount[11];
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -601,9 +616,9 @@ var
   r: double;
 begin
   r := (sqr(FTx) + sqr(FTy))/4 + 1;
-  FPz := FPz + vars[12] * (2 / r - 1);
+  FPz := FPz + amount[12] * (2 / r - 1);
 
-  r := vars[12] / r;
+  r := amount[12] / r;
 
   FPx := FPx + r * FTx;
   FPy := FPy + r * FTy;
@@ -612,9 +627,9 @@ end;
 ///////////////////////////////////////////////////////////////////////////////
 procedure TXForm.Cylinder;
 begin
-  FPx := FPx + vars[13] * sin(FTx);
-  FPy := FPy + vars[13] * FTy;
-  FPz := FPz + vars[13] * cos(FTx);
+  FPx := FPx + amount[13] * sin(FTx);
+  FPy := FPy + amount[13] * FTy;
+  FPz := FPz + amount[13] * cos(FTx);
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -622,9 +637,8 @@ procedure TXForm.Noise;
 var
   r, s, sinr, cosr: double;
 begin
-  // Randomize here = HACK! Fix me...
-  Randomize; SinCos(random * 2*pi, sinr, cosr);
-  s := vars[14];
+  SinCos(random * 2*pi, sinr, cosr);
+  s := amount[14];
   r := s * random;
   FPx := FPx + FTx * r * cosr;
   FPy := FPy + FTy * r * sinr;
@@ -636,9 +650,8 @@ procedure TXForm.Blur;
 var
   r, s, z, sina, cosa: double;
 begin
-  // Randomize here = HACK! Fix me...
-  Randomize; SinCos(random * 2*pi, sina, cosa);
-  s := vars[15]; z := FTz;
+  SinCos(random * 2*pi, sina, cosa);
+  s := amount[15]; z := FTz;
   r := s * random;
   FPx := FPx + r * cosa;
   FPy := FPy + r * sina;
@@ -650,9 +663,8 @@ procedure TXForm.Gaussian;
 var
   r, s, z, sina, cosa: double;
 begin
-  // Randomize here = HACK! Fix me...
-  Randomize; SinCos(random * 2*pi, sina, cosa);
-  s := vars[16]; z := FTz;
+  SinCos(random * 2*pi, sina, cosa);
+  s := amount[16]; z := FTz;
   r := s * (gauss_rnd[0] + gauss_rnd[1] + gauss_rnd[2] + gauss_rnd[3] - 2);
   gauss_rnd[gauss_N] := random;
   gauss_N := (gauss_N+1) and $3;
@@ -665,7 +677,7 @@ end;
 ///////////////////////////////////////////////////////////////////////////////
 procedure TXForm.ZBlur;
 begin
-  FPz := FPz + vars[17] * (gauss_rnd[0] + gauss_rnd[1] + gauss_rnd[2] + gauss_rnd[3] - 2);
+  FPz := FPz + amount[17] * (gauss_rnd[0] + gauss_rnd[1] + gauss_rnd[2] + gauss_rnd[3] - 2);
   gauss_rnd[gauss_N] := random;
   gauss_N := (gauss_N+1) and $3;
 end;
@@ -675,9 +687,8 @@ procedure TXForm.Blur3D;
 var
   r, sina, cosa, sinb, cosb: double;
 begin
-  // Randomize here = HACK! Fix me...
-  Randomize; SinCos(random * 2*pi, sina, cosa);
-  r := vars[18] * (gauss_rnd[0] + gauss_rnd[1] + gauss_rnd[2] + gauss_rnd[3] - 2);
+  SinCos(random * 2*pi, sina, cosa);
+  r := amount[18] * (gauss_rnd[0] + gauss_rnd[1] + gauss_rnd[2] + gauss_rnd[3] - 2);
   gauss_rnd[gauss_N] := random;
   gauss_N := (gauss_N+1) and $3;
 
@@ -692,9 +703,8 @@ procedure TXForm.PreBlur;
 var
   r, sina, cosa: double;
 begin
-  // Randomize here = HACK! Fix me...
-  Randomize; SinCos(random * 2*pi, sina, cosa);
-  r := vars[19] * (gauss_rnd[0] + gauss_rnd[1] + gauss_rnd[2] + gauss_rnd[3] - 2);
+  SinCos(random * 2*pi, sina, cosa);
+  r := amount[19] * (gauss_rnd[0] + gauss_rnd[1] + gauss_rnd[2] + gauss_rnd[3] - 2);
   gauss_rnd[gauss_N] := random;
   gauss_N := (gauss_N+1) and $3;
 
@@ -706,13 +716,13 @@ end;
 ///////////////////////////////////////////////////////////////////////////////
 procedure TXForm.PreZScale;
 begin
-  FTz := FTz * vars[20];
+  FTz := FTz * amount[20];
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
 procedure TXForm.PreZTranslate;
 begin
-  FTz := FTz + vars[21];
+  FTz := FTz + amount[21];
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -738,19 +748,19 @@ end;
 ///////////////////////////////////////////////////////////////////////////////
 procedure TXForm.ZScale;
 begin
-  FPz := FPz + vars[24] * FTz;
+  FPz := FPz + amount[24] * FTz;
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
 procedure TXForm.ZTranslate;
 begin
-  FPz := FPz + vars[25];
+  FPz := FPz + amount[25];
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
 procedure TXForm.ZCone;
 begin
-  FPz := FPz + vars[26] * sqrt(sqr(FTx) + sqr(FTy));
+  FPz := FPz + amount[26] * sqrt(sqr(FTx) + sqr(FTy));
 end;
 
 ///////////////////////////////////////////////////////////////////////////////

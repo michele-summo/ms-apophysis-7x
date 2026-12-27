@@ -23,13 +23,14 @@
 
 unit ControlPoint;
 
+{$inline on}
 interface
 
 //{$define VAR_STR}
 
 uses
   Classes, LCLIntf, LCLType, WinCompat, cmap, XForm, XFormMan, Binary,
-  SysUtils, math, Bezier;
+  SysUtils, math, Bezier, FastRandom;
 
 const
   SUB_BATCH_SIZE = 10000;
@@ -100,6 +101,7 @@ type
     cameraPitch, cameraYaw, cameraPersp, cameraDOF: double;
     cameraZpos: double;
     ProjectionFunc: procedure(pPoint: PCPPoint) of object;
+    Chance: TRandomState;     // each calculation has its own copy of the flame, and its own random numbers
 
     xform: array[0..NXFORMS] of TXForm;
 
@@ -244,7 +246,7 @@ function CalcBinaryFlameSize(cp: TControlPoint): integer;
 
 implementation
 
-uses Global, Generics.Collections;
+uses Global, Generics.Collections, FastMath;
 
 var
   var_distrib: array of integer;
@@ -416,6 +418,9 @@ begin
   n := NumXforms;
   assert(n > 0);
 
+  Chance.Seed;
+  for i := 0 to n do xform[i].RandomState := @Chance;
+
   finalXform := xform[n];
   finalXform.Prepare;
   useFinalXform := FinalXformEnabled and HasFinalXform;
@@ -475,10 +480,10 @@ begin
   CameraMatrix[1, 2] := sin(CameraPitch) * cos(-CameraYaw);
   CameraMatrix[2, 2] := cos(CameraPitch);
   DofCoef := 0.1 * CameraDOF;
-  gauss_rnd[0] := random;
-  gauss_rnd[1] := random;
-  gauss_rnd[2] := random;
-  gauss_rnd[3] := random;
+  gauss_rnd[0] := Chance.Real;
+  gauss_rnd[1] := Chance.Real;
+  gauss_rnd[2] := Chance.Real;
+  gauss_rnd[3] := Chance.Real;
   gauss_N := 0;
 
   if (CameraDOF <> 0) then begin
@@ -504,13 +509,13 @@ var
 
   xf: TXform;
 begin
-  px := 2 * random - 1;
-  py := 2 * random - 1;
+  px := 2 * Chance.Real - 1;
+  py := 2 * Chance.Real - 1;
 
   try
     xf := xform[0];//random(NumXForms)];
     for i := 0 to FUSE do begin
-      xf := xf.PropTable[Random(PROP_TABLE_SIZE)];
+      xf := xf.PropTable[Chance.Below(PROP_TABLE_SIZE)];
       xf.NextPointXY(px,py);
     end;
 
@@ -518,7 +523,7 @@ begin
 
     if UseFinalXform then
       for i := 0 to NrPoints - 1 do begin
-        xf := xf.PropTable[Random(PROP_TABLE_SIZE)];
+        xf := xf.PropTable[Chance.Below(PROP_TABLE_SIZE)];
         xf.NextPointXY(px,py);
         if (xf.transOpacity = 0) then
           pPoint^.x := MaxDouble // hack
@@ -531,7 +536,7 @@ begin
       end
     else
       for i := 0 to NrPoints - 1 do begin
-        xf := xf.PropTable[Random(PROP_TABLE_SIZE)];
+        xf := xf.PropTable[Chance.Below(PROP_TABLE_SIZE)];
         xf.NextPointXY(px,py);
         if (xf.transOpacity = 0) then
           pPoint^.x := MaxDouble // hack
@@ -549,55 +554,53 @@ begin
 end;
 
 procedure TControlPoint.IterateXYC(NrPoints: integer; var Points: TPointsArray);
+const
+  MAX_RESTARTS = 100;
 var
-  i: Integer;
+  i, done, restarts: Integer;
   p: TCPPoint;
   pPoint: PCPPoint;
-  depth: double;
-
   xf: TXform;
 begin
-  p.x := 2 * random - 1;
-  p.y := 2 * random - 1;
-  p.c := random;
-  p.z := 0;
+  done := 0;
+  // a point that ends where the formulas have no value is followed by another one, started elsewhere
+  for restarts := 0 to MAX_RESTARTS do begin
+    p.x := 2 * Chance.Real - 1;
+    p.y := 2 * Chance.Real - 1;
+    p.c := Chance.Real;
+    p.z := 0;
+    p.o := 0;
 
-  try
-    xf := xform[0];//random(NumXForms)];
-    for i := 0 to FUSE do begin
-      xf := xf.PropTable[Random(PROP_TABLE_SIZE)];
-      xf.NextPoint(p);
-    end;
-
-    pPoint := @Points[0];
-
-    if UseFinalXform then
-      for i := 0 to NrPoints - 1 do begin
-        xf := xf.PropTable[Random(PROP_TABLE_SIZE)];
+    try
+      xf := xform[0];
+      for i := 0 to FUSE do begin
+        xf := xf.PropTable[Chance.Below(PROP_TABLE_SIZE)];
         xf.NextPoint(p);
-
-        //if random >= xf.transOpacity then continue;
-        finalXform.NextPointTo(p, pPoint^);
-
-        ProjectionFunc(pPoint);
-        pPoint^.o := xf.transOpacity;
-        Inc(pPoint);
-      end
-    else
-      for i := 0 to NrPoints - 1 do begin
-        xf := xf.PropTable[Random(PROP_TABLE_SIZE)];
-        xf.NextPoint(p);
-
-        //if random >= xf.transOpacity then continue;
-        pPoint^ := p;
-        ProjectionFunc(pPoint);
-        pPoint^.o := xf.transOpacity;
-        Inc(pPoint);
       end;
-  except
-    on EMathError do begin
+
+      pPoint := @Points[done];
+      while done < NrPoints do begin
+        xf := xf.PropTable[Chance.Below(PROP_TABLE_SIZE)];
+        xf.NextPoint(p);
+        if UseFinalXform then finalXform.NextPointTo(p, pPoint^)
+        else pPoint^ := p;
+        ProjectionFunc(pPoint);
+        pPoint^.o := xf.transOpacity;
+        Inc(pPoint);
+        Inc(done);
+      end;
       exit;
+    except
+      on EMathError do ;
     end;
+  end;
+  // invisible
+  for i := done to NrPoints - 1 do begin
+    Points[i].x := 0;
+    Points[i].y := 0;
+    Points[i].z := 0;
+    Points[i].c := 0;
+    Points[i].o := 0;
   end;
 end;
 
@@ -614,31 +617,31 @@ end;
 
 procedure TControlPoint.ProjectPitch(pPoint: PCPPoint);
 var
-  y, z, zr: double;
+  y, z, zc, zr: double;
 begin
   z := pPoint^.z - CameraZpos;
   y := CameraMatrix[1,1]*pPoint^.y + CameraMatrix[2,1]*z;
-  zr := 1 - cameraPersp *
-    (CameraMatrix[1,2]*pPoint^.y + CameraMatrix[2,2]*z);
+  zc := CameraMatrix[1,2]*pPoint^.y + CameraMatrix[2,2]*z;     // towards the camera
+  zr := 1 - cameraPersp * zc;
 
   pPoint^.x := pPoint^.x / zr;
   pPoint^.y := y / zr;
-  pPoint^.z := pPoint^.z - CameraZpos;
+  pPoint^.z := zc;
 end;
 
 procedure TControlPoint.ProjectPitchYaw(pPoint: PCPPoint);
 var
-  x, y, z, zr: double;
+  x, y, z, zc, zr: double;
 begin
   z := pPoint^.z - CameraZpos;
   x := CameraMatrix[0,0]*pPoint^.x + CameraMatrix[1,0]*pPoint^.y;
   y := CameraMatrix[0,1]*pPoint^.x + CameraMatrix[1,1]*pPoint^.y + CameraMatrix[2,1]*z;
-  zr := 1 - cameraPersp *
-    (CameraMatrix[0,2]*pPoint^.x + CameraMatrix[1,2]*pPoint^.y + CameraMatrix[2,2]*z);
+  zc := CameraMatrix[0,2]*pPoint^.x + CameraMatrix[1,2]*pPoint^.y + CameraMatrix[2,2]*z;
+  zr := 1 - cameraPersp * zc;
 
   pPoint^.x := x / zr;
   pPoint^.y := y / zr;
-  pPoint^.z := pPoint^.z - CameraZpos;
+  pPoint^.z := zc;
 end;
 
 procedure TControlPoint.ProjectPitchDOF(pPoint: PCPPoint);
@@ -679,10 +682,10 @@ begin
     fstp    qword ptr [dsin]
   end;
 {$else}
-  //sincos(random*2*pi, dsin, dcos);
-  t := random*2*pi;
+  //sincos(Chance.Real*2*pi, dsin, dcos);
+  t := Chance.Real*2*pi;
   dsin := sin(t); dcos := cos(t);
-  dr := random * dofCoef * z;
+  dr := Chance.Real * dofCoef * z;
 {
   asm
     fld     qword ptr [z]
@@ -704,7 +707,7 @@ begin
 
   pPoint^.x := (pPoint^.x + dr*dcos) / zr;
   pPoint^.y := (y + dr*dsin) / zr;
-  pPoint^.z := pPoint^.z - CameraZpos;
+  pPoint^.z := z;
 end;
 
 procedure TControlPoint.ProjectPitchYawDOF(pPoint: PCPPoint);
@@ -745,10 +748,10 @@ begin
     fstp    qword ptr [dsin]
   end;
 {$else}
-  //sincos(random*2*pi, dsin, dcos);
-  t := random * 2 * pi;
+  //sincos(Chance.Real*2*pi, dsin, dcos);
+  t := Chance.Real * 2 * pi;
   dsin := sin(t); dcos := cos(t);
-  dr := random * dofCoef * z;
+  dr := Chance.Real * dofCoef * z;
 {
   asm
     fld     qword ptr [z]
@@ -770,7 +773,7 @@ begin
 
   pPoint^.x := (x + dr*dcos) / zr;
   pPoint^.y := (y + dr*dsin) / zr;
-  pPoint^.z := pPoint^.z - CameraZpos;
+  pPoint^.z := z;
 end;
 
 {
@@ -783,22 +786,22 @@ var
 
   xf: TXform;
 begin
-  p.x := 2 * random - 1;
-  p.y := 2 * random - 1;
-  p.c1 := random;
-  p.c2 := random;
+  p.x := 2 * Chance.Real - 1;
+  p.y := 2 * Chance.Real - 1;
+  p.c1 := Chance.Real;
+  p.c2 := Chance.Real;
 
   try
-    xf := xform[random(NumXForms)];
+    xf := xform[Chance.Below(NumXForms)];
     for i := 0 to FUSE do begin
-      xf := xf.PropTable[Random(PROP_TABLE_SIZE)];
+      xf := xf.PropTable[Chance.Below(PROP_TABLE_SIZE)];
       xf.NextPoint2C(p);//px, py, pc1, pc2);
     end;
 
     CurrentPoint := @Points[0];
 if UseFinalXform then
     for i := 0 to NrPoints - 1 do begin
-      xf := xf.PropTable[Random(PROP_TABLE_SIZE)];
+      xf := xf.PropTable[Chance.Below(PROP_TABLE_SIZE)];
       xf.NextPoint2C(p);//px, py, pc1, pc2);
       CurrentPoint.X := p.x;
       CurrentPoint.Y := p.y;
@@ -809,7 +812,7 @@ if UseFinalXform then
     end
 else
     for i := 0 to NrPoints - 1 do begin
-      xf := xf.PropTable[Random(PROP_TABLE_SIZE)];
+      xf := xf.PropTable[Chance.Below(PROP_TABLE_SIZE)];
       xf.NextPoint2C(p);
       CurrentPoint.X := p.x;
       CurrentPoint.Y := p.y;

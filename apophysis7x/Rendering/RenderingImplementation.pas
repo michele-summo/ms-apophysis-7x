@@ -29,49 +29,36 @@ uses
   LCLIntf, LCLType, WinCompat, Classes, Forms, Graphics, Global,
   RenderingInterface, XForm, Math, Translation,
   Binary, RenderingCommon, ControlPoint, Sysutils,
-  BucketFillerThread;
+  FastRandom, BucketFillerThread;
 
 type
-  TBatchProc = procedure of object;
   TRenderWorkerST = class(TBaseRenderer)
 
   protected
-    PropTable: array[0..PROP_TABLE_SIZE] of TXform;
-    finalXform: TXform;
-    UseFinalXform: boolean;
-
     procedure Prepare; override;
     procedure SetPixels; override;
 
-  protected
-    procedure IterateBatch;
-    procedure IterateBatchAngle;
-    procedure IterateBatchFX;
-    procedure IterateBatchAngleFX;
 end;
 
 type
   TRenderWorkerMT = class(TBaseRenderer)
 
   protected
-    batchcounter: Integer;
+    FStarted, FDone: longint;       // batches
+    FLocks: TBandLocks;
     WorkingThreads: array of TBucketFillerThread;
-    CriticalSection: TRTLCriticalSection;
 
-    function NewThread: TBucketFillerThread;
     procedure Prepare; override;
     procedure SetPixels; override;
-    
-  protected
-    procedure AddPointsToBuckets(const points: TPointsArray);
-    procedure AddPointsToBucketsAngle(const points: TPointsArray);
-    
+    procedure AddBatch(const points: TPointsArray; var work: TPointWork; var chance: TRandomState);
+
   public
     procedure Stop; override;
     procedure BreakRender; override;
 
     procedure Pause; override;
     procedure UnPause; override;
+
 end;
 
 type
@@ -99,21 +86,7 @@ implementation
 // PREPARE
 ////////////////////////////////////////////////////////////////////////////////
 procedure TRenderWorkerST.Prepare;
-var
-  i, n: Integer;
-  propsum: double;
-  LoopValue: double;
-  j: integer;
-  TotValue: double;
 begin
-  totValue := 0;
-  n := fcp.NumXforms;
-  assert(n > 0);
-
-  finalXform := fcp.xform[n];
-  finalXform.Prepare;
-  useFinalXform := fcp.FinalXformEnabled and fcp.HasFinalXform;
-
   fcp.Prepare;
 end;
 procedure TRenderWorkerMT.Prepare;
@@ -128,28 +101,15 @@ procedure TRenderWorkerST.SetPixels;
 var
   i: integer;
   nsamples: int64;
-  IterateBatchProc: procedure of object;
+  points: TPointsArray;
+  work: TPointWork;
 begin
   if FNumSlices > 1 then
     TimeTrace(Format(TextByKey('common-trace-rendering-multipleslices'), [FSlice + 1, FNumSlices]))
   else
     TimeTrace(TextByKey('common-trace-rendering-oneslice'));
 
-  Randomize;
-
-  if FCP.FAngle = 0 then begin
-    if UseFinalXform then
-      IterateBatchProc := IterateBatchFX
-    else
-      IterateBatchProc := IterateBatch;
-  end
-  else begin
-    if UseFinalXform then
-      IterateBatchProc := IterateBatchAngleFX
-    else
-      IterateBatchProc := IterateBatchAngle;
-  end;
-
+  SetLength(points, SUB_BATCH_SIZE);
   NSamples := Round(sample_density * NrSlices * SampledSize / (oversample * oversample));
   FNumBatches := Round(nsamples / (fcp.nbatches * SUB_BATCH_SIZE));
   if FNumBatches = 0 then FNumBatches := 1;
@@ -167,7 +127,8 @@ begin
     if ((i and $1F) = 0) then Progress(i / FNumBatches);
     while FPaused and (FStop = 0) do Sleep(50);
 
-    IterateBatchProc;
+    fcp.IterateXYC(SUB_BATCH_SIZE, points);
+    AddPoints(points, work, fcp.Chance, nil);
     Inc(FBatch);
   end;
 
@@ -177,9 +138,9 @@ begin
 end;
 procedure TRenderWorkerMT.SetPixels;
 var
-  i: integer;
+  i, running: integer;
   nSamples: Int64;
-  bc : integer;
+  shown: QWord;
 begin
   if FNumSlices > 1 then
     TimeTrace(Format(TextByKey('common-trace-rendering-multipleslices'), [FSlice + 1, FNumSlices]))
@@ -191,30 +152,32 @@ begin
   if FNumBatches = 0 then FNumBatches := 1;
   FMinBatches := Round(FNumBatches * FMinDensity / fcp.sample_density);
 
-  batchcounter := 1;
-  Randomize;
-
-  InitializeCriticalSection(CriticalSection);
-
-  SetLength(WorkingThreads, NumThreads);
-  for i := 0 to NumThreads - 1 do
-    WorkingThreads[i] := NewThread;
-
-  for i := 0 to NumThreads - 1 do
-    WorkingThreads[i].Resume;
-
-  bc := 1;
-  while (FStop = 0) and (bc <= FNumBatches) do begin
-    sleep(250);
-    try
-      EnterCriticalSection(CriticalSection);
-
-      Progress(batchcounter / FNumBatches);
-      bc := batchcounter;
-    finally
-      LeaveCriticalSection(CriticalSection);
-    end;
+  FStarted := 0;
+  FDone := 0;
+  for i := 0 to High(FLocks) do InitializeCriticalSection(FLocks[i]);
+  SetLength(WorkingThreads, Max(1, NumThreads));
+  for i := 0 to High(WorkingThreads) do begin
+    WorkingThreads[i] := TBucketFillerThread.Create(fcp);
+    WorkingThreads[i].AddBatch := AddBatch;
+    WorkingThreads[i].Batches := FNumBatches;
+    WorkingThreads[i].Started := @FStarted;
+    WorkingThreads[i].Done := @FDone;
   end;
+  for i := 0 to High(WorkingThreads) do
+    WorkingThreads[i].Start;
+
+  // short waits, so that a small picture is ready at once; the progress is shown less often
+  shown := GetTickCount64;
+  repeat
+    Sleep(5);
+    running := 0;
+    for i := 0 to High(WorkingThreads) do
+      if not WorkingThreads[i].Finished then inc(running);
+    if GetTickCount64 - shown >= 200 then begin
+      shown := GetTickCount64;
+      Progress(FDone / FNumBatches);
+    end;
+  until (running = 0) or (FStop <> 0);
 
   for i := 0 to High(WorkingThreads) do begin
     WorkingThreads[i].Terminate;
@@ -222,13 +185,19 @@ begin
     WorkingThreads[i].Free;
   end;
   SetLength(WorkingThreads, 0);
+  for i := 0 to High(FLocks) do DeleteCriticalSection(FLocks[i]);
 
   fcp.actual_density := fcp.actual_density +
-                        fcp.sample_density * BatchCounter / FNumBatches; // actual quality of incomplete render
-  FNumBatches := BatchCounter;
+                        fcp.sample_density * FDone / FNumBatches; // actual quality of incomplete render
+  FNumBatches := FDone;
+  FBatch := FDone;
 
-  DeleteCriticalSection(CriticalSection);
   Progress(1);
+end;
+
+procedure TRenderWorkerMT.AddBatch(const points: TPointsArray; var work: TPointWork; var chance: TRandomState);
+begin
+  AddPoints(points, work, chance, @FLocks);
 end;
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -249,348 +218,6 @@ end;
 procedure TRenderWorkerMT_MM.Render;
 begin
   RenderMM;
-end;
-
-////////////////////////////////////////////////////////////////////////////////
-// BATCH ITERATION
-////////////////////////////////////////////////////////////////////////////////
-procedure TRenderWorkerST.IterateBatch;
-var
-  i: integer;
-  px, py: double;
-  Bucket: PBucket;
-  ZBufPos: PDouble;
-  MapColor: PColorMapColor;
-
-  ix, iy: integer;
-  BmpColor: TColor;
-
-  p, q: TCPPoint;
-  xf: TXForm;
-begin
-  p.z := 0; // was left uninitialized: the image could come out empty
-  p.x := 2 * random - 1;
-  p.y := 2 * random - 1;
-  p.c := random;
-
-  try
-    xf := fcp.xform[0];
-    for i := 0 to FUSE do begin
-      xf := xf.PropTable[Random(PROP_TABLE_SIZE)];
-      xf.NextPoint(p);
-    end;
-
-    for i := 0 to SUB_BATCH_SIZE-1 do begin
-      xf := xf.PropTable[Random(PROP_TABLE_SIZE)];
-      xf.NextPoint(p);
-
-      if random >= xf.transOpacity then continue;
-
-      q := p;
-      fcp.ProjectionFunc(@q); // 3d hack
-
-      px := q.x - camX0;
-      if (px < 0) or (px > camW) then continue;
-      py := q.y - camY0;
-      if (py < 0) or (py > camH) then continue;
-
-      Bucket := @buckets[Round(bhs * py)][Round(bws * px)];
-      MapColor := @ColorMap[Round(p.c * 255)];
-      {$ifdef ENABLEZBUF}
-      ZBufPos := @zbuffer[Round(bhs * py)][Round(bws * px)];
-      if (q.z < ZBufPos^) then
-      begin
-        ZBufPos^ := q.z;
-        Bucket.Red := Bucket.Red + MapColor.Red;
-        Bucket.Green := Bucket.Green + MapColor.Green;
-        Bucket.Blue := Bucket.Blue + MapColor.Blue;
-        Bucket.Count := Bucket.Count + 1;
-      end;
-      {$else}
-        Bucket.Red := Bucket.Red + MapColor.Red;
-        Bucket.Green := Bucket.Green + MapColor.Green;
-        Bucket.Blue := Bucket.Blue + MapColor.Blue;
-        Bucket.Count := Bucket.Count + 1;
-      {$endif}
-    end;
-
-  except
-    on EMathError do begin
-      exit;
-    end;
-  end;
-end;
-procedure TRenderWorkerST.IterateBatchAngle;
-var
-  i: integer;
-  px, py: double;
-  Bucket: PBucket;
-  MapColor: PColorMapColor;
-  ZBufPos: PDouble;
-  ix, iy: integer;
-  BmpColor: TColor;
-
-  p, q: TCPPoint;
-  xf: TXForm;
-begin
-  p.z := 0; // was left uninitialized: the image could come out empty
-  p.x := 2 * random - 1;
-  p.y := 2 * random - 1;
-  p.c := random;
-
-  try
-    xf := fcp.xform[0];
-    for i := 0 to FUSE do begin
-      xf := xf.PropTable[Random(PROP_TABLE_SIZE)];
-      xf.NextPoint(p);
-    end;
-
-    for i := 0 to SUB_BATCH_SIZE-1 do begin
-      xf := xf.PropTable[Random(PROP_TABLE_SIZE)];
-      xf.NextPoint(p);
-
-      if random >= xf.transOpacity then continue;
-
-      q := p;
-      fcp.ProjectionFunc(@q);
-
-      px := q.x * cosa + q.y * sina + rcX;
-      if (px < 0) or (px > camW) then continue;
-      py := q.y * cosa - q.x * sina + rcY;
-      if (py < 0) or (py > camH) then continue;
-
-      Bucket := @buckets[Round(bhs * py)][Round(bws * px)];
-      MapColor := @ColorMap[Round(p.c * 255)];
-
-      {$ifdef ENABLEZBUF}
-      ZBufPos := @zbuffer[Round(bhs * py)][Round(bws * px)];
-      if (q.z < ZBufPos^) then
-      begin
-        ZBufPos^ := q.z;
-        Bucket.Red := Bucket.Red + MapColor.Red;
-        Bucket.Green := Bucket.Green + MapColor.Green;
-        Bucket.Blue := Bucket.Blue + MapColor.Blue;
-        Bucket.Count := Bucket.Count + 1;
-      end;
-      {$else}
-        Bucket.Red := Bucket.Red + MapColor.Red;
-        Bucket.Green := Bucket.Green + MapColor.Green;
-        Bucket.Blue := Bucket.Blue + MapColor.Blue;
-        Bucket.Count := Bucket.Count + 1;
-      {$endif}
-    end;
-
-  except
-    on EMathError do begin
-      exit;
-    end;
-  end;
-end;
-procedure TRenderWorkerST.IterateBatchFX;
-var
-  i: integer;
-  px, py: double;
-  Bucket: PBucket;
-  MapColor: PColorMapColor;
-  ZbufPos: PDouble;
-  ix, iy: integer;
-  BmpColor: TColor;
-
-  p, q: TCPPoint;
-  xf: TXForm;
-begin
-  p.z := 0; // was left uninitialized: the image could come out empty
-  p.x := 2 * random - 1;
-  p.y := 2 * random - 1;
-  p.c := random;
-
-  try
-    xf := fcp.xform[0];
-    for i := 0 to FUSE do begin
-      xf := xf.PropTable[Random(PROP_TABLE_SIZE)];
-      xf.NextPoint(p);
-    end;
-
-    for i := 0 to SUB_BATCH_SIZE-1 do begin
-      xf := xf.PropTable[Random(PROP_TABLE_SIZE)];
-      xf.NextPoint(p);
-
-      if random >= xf.transOpacity then continue;
-
-      finalXform.NextPointTo(p, q);
-      fcp.ProjectionFunc(@q);
-
-      px := q.x - camX0;
-      if (px < 0) or (px > camW) then continue;
-      py := q.y - camY0;
-      if (py < 0) or (py > camH) then continue;
-
-      Bucket := @buckets[Round(bhs * py)][Round(bws * px)];
-      MapColor := @ColorMap[Round(q.c * 255)];
-
-      {$ifdef ENABLEZBUF}
-      ZBufPos := @zbuffer[Round(bhs * py)][Round(bws * px)];
-      if (q.z < ZBufPos^) then
-      begin
-        ZBufPos^ := q.z;
-        Bucket.Red := Bucket.Red + MapColor.Red;
-        Bucket.Green := Bucket.Green + MapColor.Green;
-        Bucket.Blue := Bucket.Blue + MapColor.Blue;
-        Bucket.Count := Bucket.Count + 1;
-      end;
-      {$else}
-        Bucket.Red := Bucket.Red + MapColor.Red;
-        Bucket.Green := Bucket.Green + MapColor.Green;
-        Bucket.Blue := Bucket.Blue + MapColor.Blue;
-        Bucket.Count := Bucket.Count + 1;
-      {$endif}
-    end;
-
-  except
-    on EMathError do begin
-      exit;
-    end;
-  end;
-end;
-procedure TRenderWorkerST.IterateBatchAngleFX;
-var
-  i: integer;
-  px, py: double;
-  Bucket: PBucket;
-  MapColor: PColorMapColor;
-  ZBufPos: PDouble;
-  ix, iy: integer;
-  BmpColor: TColor;
-
-  p, q: TCPPoint;
-  xf: TXForm;
-begin
-  p.z := 0; // was left uninitialized: the image could come out empty
-  p.x := 2 * random - 1;
-  p.y := 2 * random - 1;
-  p.c := random;
-
-  try
-    xf := fcp.xform[0];
-    for i := 0 to FUSE do begin
-      xf := xf.PropTable[Random(PROP_TABLE_SIZE)];
-      xf.NextPoint(p);
-    end;
-
-    for i := 0 to SUB_BATCH_SIZE-1 do begin
-      xf := xf.PropTable[Random(PROP_TABLE_SIZE)];
-      xf.NextPoint(p);
-
-      if random >= xf.transOpacity then continue;
-
-      finalXform.NextPointTo(p, q);
-      fcp.ProjectionFunc(@q);
-
-      px := q.x * cosa + q.y * sina + rcX;
-      if (px < 0) or (px > camW) then continue;
-      py := q.y * cosa - q.x * sina + rcY;
-      if (py < 0) or (py > camH) then continue;
-
-      Bucket := @buckets[Round(bhs * py)][Round(bws * px)];
-      MapColor := @ColorMap[Round(q.c * 255)];
-
-      {$ifdef ENABLEZBUF}
-      ZBufPos := @zbuffer[Round(bhs * py)][Round(bws * px)];
-      if (q.z < ZBufPos^) then
-      begin
-        ZBufPos^ := q.z;
-        Bucket.Red := Bucket.Red + MapColor.Red;
-        Bucket.Green := Bucket.Green + MapColor.Green;
-        Bucket.Blue := Bucket.Blue + MapColor.Blue;
-        Bucket.Count := Bucket.Count + 1;
-      end;
-      {$else}
-        Bucket.Red := Bucket.Red + MapColor.Red;
-        Bucket.Green := Bucket.Green + MapColor.Green;
-        Bucket.Blue := Bucket.Blue + MapColor.Blue;
-        Bucket.Count := Bucket.Count + 1;
-      {$endif}
-    end;
-
-  except
-    on EMathError do begin
-      exit;
-    end;
-  end;
-end;
-procedure TRenderWorkerMT.AddPointsToBuckets(const points: TPointsArray);
-var
-  i: integer;
-  px, py: double;
-  Bucket: PBucket;
-  ZBufPos: PDouble;
-  MapColor: PColorMapColor;
-begin
-  for i := SUB_BATCH_SIZE - 1 downto 0 do begin
-    px := points[i].x - camX0;
-    if (px < 0) or (px > camW) then continue;
-    py := points[i].y - camY0;
-    if (py < 0) or (py > camH) then continue;
-
-    Bucket := @buckets[Round(bhs * py)][Round(bws * px)];
-    MapColor := @ColorMap[Round(points[i].c * 255)];
-
-    if random >= points[i].o then continue;
-
-    {$ifdef ENABLEZBUF}
-    ZBufPos := @zbuffer[Round(bhs * py)][Round(bws * px)];
-    if (points[i].z < ZBufPos^) then
-    begin
-      ZBufPos^ := points[i].z;
-      Bucket.Red := Bucket.Red + MapColor.Red;
-      Bucket.Green := Bucket.Green + MapColor.Green;
-      Bucket.Blue := Bucket.Blue + MapColor.Blue;
-      Bucket.Count := Bucket.Count + 1;
-    end;
-    {$else}
-      Bucket.Red := Bucket.Red + MapColor.Red;
-      Bucket.Green := Bucket.Green + MapColor.Green;
-      Bucket.Blue := Bucket.Blue + MapColor.Blue;
-      Bucket.Count := Bucket.Count + 1;
-    {$endif}
-  end;
-end;
-procedure TRenderWorkerMT.AddPointsToBucketsAngle(const points: TPointsArray);
-var
-  i: integer;
-  px, py: double;
-  Bucket: PBucket;
-  MapColor: PColorMapColor;
-  ZBufPos: PDouble;
-begin
-  for i := SUB_BATCH_SIZE - 1 downto 0 do begin
-    px := points[i].x * cosa + points[i].y * sina + rcX;
-    if (px < 0) or (px > camW) then continue;
-    py := points[i].y * cosa - points[i].x * sina + rcY;
-    if (py < 0) or (py > camH) then continue;
-
-    Bucket := @buckets[Round(bhs * py)][Round(bws * px)];
-    MapColor := @ColorMap[Round(points[i].c * 255)];
-
-    if random >= points[i].o then continue;
-
-    {$ifdef ENABLEZBUF}
-    ZBufPos := @zbuffer[Round(bhs * py)][Round(bws * px)];
-    if (points[i].z < ZBufPos^) then
-    begin
-      ZBufPos^ := points[i].z;
-      Bucket.Red := Bucket.Red + MapColor.Red;
-      Bucket.Green := Bucket.Green + MapColor.Green;
-      Bucket.Blue := Bucket.Blue + MapColor.Blue;
-      Bucket.Count := Bucket.Count + 1;
-    end;
-    {$else}
-      Bucket.Red := Bucket.Red + MapColor.Red;
-      Bucket.Green := Bucket.Green + MapColor.Green;
-      Bucket.Blue := Bucket.Blue + MapColor.Blue;
-      Bucket.Count := Bucket.Count + 1;
-    {$endif}
-  end;
 end;
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -631,20 +258,6 @@ begin
 
   for i := 0 to High(WorkingThreads) do
     WorkingThreads[i].Paused := false;
-end;
-function TRenderWorkerMT.NewThread: TBucketFillerThread;
-begin
-  Result := TBucketFillerThread.Create(fcp);
-  assert(Result<>nil);
-
-  if FCP.FAngle = 0 then
-    Result.AddPointsProc := self.AddPointsToBuckets
-  else
-    Result.AddPointsProc := self.AddPointsToBucketsAngle;
-
-  Result.CriticalSection := @CriticalSection;
-  Result.Nrbatches := FNumBatches;
-  Result.batchcounter := @batchcounter;
 end;
 
 end.

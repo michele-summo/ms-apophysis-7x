@@ -9,6 +9,14 @@
   before gamma, curves and background: they compare the pixels as they will be seen, and average the
   values with the precision of the renderer.
 
+  Each method has its own parameters (NoiseRanges), kept when another one is chosen.
+
+  In 2D the near points of the picture are treated alike, whatever they belong to. In 3D what is near in
+  the picture but at another distance from the camera counts less, or nothing: the grain of a surface is not
+  mixed with what is in front of it or behind it. The distance of a single point says little, because a flame is
+  often a cloud seen through: each place has a mean distance and a spread, and two places are kept apart
+  only when they differ by more than their spreads (see BuildDepths).
+
   This program is free software; you can redistribute it and/or modify it under the terms of the
   GNU General Public License as published by the Free Software Foundation; either version 2 of the
   License, or (at your option) any later version.
@@ -25,19 +33,45 @@ uses
 type
   TNoiseMethod = (nmNone, nmAdaptive, nmNonLocal, nmAdaptiveNonLocal, nmBilateral, nmMedian);
 
+  TNoiseSpace = (nsFlat, nsDepth);
+
+  TNoiseParam = (
+    npPoints,      // adaptive: points gathered in each disc
+    npSpread,      // adaptive: widest disc, pixels
+    npMinimum,     // adaptive: narrowest disc, tenths of a pixel; it softens the dense parts too
+    npStrength,    // non-local means, bilateral: how different the averaged pixels can be
+    npRadius,      // the others: pixels searched on each side
+    npPatch,       // non-local means: pixels compared on each side
+    npFalloff,     // bilateral: how fast the far pixels lose weight, % of the radius
+    npThreshold);  // median: smallest difference that is corrected
+
   TNoiseSettings = record
+  private
+    function GetParam(p: TNoiseParam): integer;
+    procedure SetParam(p: TNoiseParam; value: integer);
+  public
     Method: TNoiseMethod;
-    Strength: integer;    // 0 to 100
-    Radius: integer;      // pixels of the picture, 1 to MAX_NOISE_RADIUS
+    Values: array[TNoiseMethod, TNoiseParam] of integer;
     Speckles: integer;    // removal of isolated bright points, 0 (none) to 100
     Detail: integer;      // part of the original left in the result, 0 to 100 %
+    Space: TNoiseSpace;
+    Tolerance: integer;   // 3D: distance at which two points are no longer together, 1 to 100 % of the depth of the flame
+    function Has(p: TNoiseParam): boolean;    // the method has this parameter
     function Active: boolean;
     function OnBuckets: boolean;   // the method changes the counters
     function OnPixels: boolean;    // the method or the speckles change the picture
     function Filters: boolean;     // the method is one of those that work on the picture
+    function InDepth: boolean;     // the distances are needed
     function PixelBorder: integer; // pixels needed around the picture
     function Margin(oversample: integer): integer;   // buckets needed around the picture
     procedure Limit;               // brings every value into its range
+    procedure Reset;               // default values for this method and for what is common to all
+    function Changed: boolean;     // some of those values is not the default one
+    property Params[p: TNoiseParam]: integer read GetParam write SetParam;   // of the method in use
+  end;
+
+  TNoiseRange = record
+    Low, High, Default: integer;   // High = 0: the method does not have it
   end;
 
   // developed pixel: red, green, blue, opacity
@@ -46,29 +80,68 @@ type
   TNoiseColor = array[0..2] of single;
 
 const
-  MAX_NOISE_RADIUS = 20;
-  // command line and settings names, in the order of TNoiseMethod
+  MAX_NOISE_MARGIN = 60;   // pixels around the picture that are enough for all the settings
+  DEFAULT_TOLERANCE = 10;
+  // command line and settings names, in the order of the types
   NoiseMethodNames: array[TNoiseMethod] of string = ('none', 'adaptive', 'nlm', 'adaptive+nlm', 'bilateral', 'median');
-  DefaultNoise: TNoiseSettings = (Method: nmNone; Strength: 50; Radius: 8; Speckles: 0; Detail: 0);
+  NoiseParamNames: array[TNoiseParam] of string = ('points', 'spread', 'minimum', 'strength', 'radius', 'patch', 'falloff', 'threshold');
+  NoiseSpaceNames: array[TNoiseSpace] of string = ('2d', '3d');
 
+  NoiseRanges: array[TNoiseMethod, TNoiseParam] of TNoiseRange = (
+    // none
+    ((Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0),
+     (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0)),
+    // adaptive
+    ((Low: 2; High: 200; Default: 16), (Low: 1; High: 20; Default: 8), (Low: 0; High: 30; Default: 0), (Low: 0; High: 0; Default: 0),
+     (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0)),
+    // non-local means
+    ((Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0), (Low: 1; High: 100; Default: 50),
+     (Low: 1; High: 12; Default: 8), (Low: 1; High: 3; Default: 1), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0)),
+    // both: the adaptive density has already removed most of the grain, the second step is lighter
+    ((Low: 2; High: 200; Default: 16), (Low: 1; High: 20; Default: 8), (Low: 0; High: 30; Default: 0), (Low: 1; High: 100; Default: 25),
+     (Low: 1; High: 12; Default: 8), (Low: 1; High: 3; Default: 1), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0)),
+    // bilateral
+    ((Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0), (Low: 1; High: 100; Default: 50),
+     (Low: 1; High: 20; Default: 8), (Low: 0; High: 0; Default: 0), (Low: 10; High: 200; Default: 50), (Low: 0; High: 0; Default: 0)),
+    // median: a wider one erases the shapes
+    ((Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0),
+     (Low: 1; High: 5; Default: 2), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0), (Low: 0; High: 100; Default: 0)));
+
+function DefaultNoise: TNoiseSettings;
 function NoiseMethodFromName(const s: string; out method: TNoiseMethod): boolean;
+function NoiseSpaceFromName(const s: string; out space: TNoiseSpace): boolean;
 
-// Adaptive density. The buckets are changed in place.
-procedure ReduceBuckets(buckets: TBucketArray; width, height: integer; const noise: TNoiseSettings;
+type
+  TDepthGuide = record
+    Mean, Spread: TDepthArray;     // distance and its variance; nil if they are not known
+    Cell: integer;                 // buckets on each side of a place
+  end;
+
+const
+  NoDepths: TDepthGuide = (Mean: nil; Spread: nil; Cell: 1);
+
+// One place for each pixel, from the distances of the buckets
+function BuildDepths(buckets: TBucketArray; depths: TDepthArray; oversample: integer): TDepthGuide;
+// Adaptive density. The buckets are changed in place. Without distances it works in 2D.
+procedure ReduceBuckets(buckets: TBucketArray; const depths: TDepthGuide; width, height: integer; const noise: TNoiseSettings;
   oversample, threads: integer);
-// The other methods. The array includes "border" pixels on each side, which are only read.
-procedure ReducePixels(pixels: TNoisePixels; width, height, border: integer; const noise: TNoiseSettings;
+// The other methods. The arrays include "border" pixels on each side, which are only read.
+procedure ReducePixels(pixels: TNoisePixels; const depths: TDepthGuide; width, height, border: integer; const noise: TNoiseSettings;
   gamma, vibrancy: double; const background: TNoiseColor; threads: integer);
 
 implementation
 
 uses
-  Classes, SysUtils, Math;
+  Types, Classes, SysUtils, Math, FastMath;
 
 const
   STEPS = 4;    // kernels for each bucket of radius
+  DECAY_STEPS = 1024;
+  DECAY_END = 8;     // beyond this exponent the weight is nothing
 
 type
+  TDecay = array[0..DECAY_STEPS - 1] of single;    // exp(-x), x from 0 to DECAY_END
+
   TKernel = record
     half: integer;
     span: array of integer;             // half width of each row
@@ -82,8 +155,18 @@ type
     sums: array of array of double;     // summed area table of the counters
     kernels: array of TKernel;
     keep: double;                       // part of the original in the result
-    constructor Create(ABuckets: TBucketArray; w, h: integer; const noise: TNoiseSettings; oversample: integer);
+    narrowest: integer;                 // kernel of the dense parts
+    // 3D only, instead of the summed area table
+    deep: boolean;
+    depths: TDepthGuide;
+    place: array of integer;            // column of each bucket in it
+    counts: array of array of single;
+    tolerance: single;
+    decay: TDecay;
+    constructor Create(ABuckets: TBucketArray; const ADepths: TDepthGuide; w, h: integer; const noise: TNoiseSettings; oversample: integer);
     function CountAround(x, y, r: integer): double;
+    function Alike(own, spread, other, otherSpread: single): single;   // 1 at the same distance, 0 when far away
+    function RingAround(x, y, r: integer): double;
   end;
 
   // One horizontal band of the result. The rows of the neighbours it needs are copied beforehand,
@@ -93,7 +176,9 @@ type
     first, last: integer;               // last is excluded
     above, below: TBucketArray;
     ring: TBucketArray;
+    function Kernel(x, y: integer; count: double; var r: integer): integer;
     procedure Spread(y: integer; row: PBucket);
+    procedure SpreadInDepth(x, y, k: integer; const source: TBucket);
     procedure Store(y: integer);
     procedure Execute; override;
     constructor Create(AJob: TNoiseJob; AFirst, ALast: integer);
@@ -101,14 +186,29 @@ type
 
 { TNoiseSettings }
 
+function TNoiseSettings.Has(p: TNoiseParam): boolean;
+begin
+  Result := NoiseRanges[Method, p].High > 0;
+end;
+
+function TNoiseSettings.GetParam(p: TNoiseParam): integer;
+begin
+  Result := Values[Method, p];
+end;
+
+procedure TNoiseSettings.SetParam(p: TNoiseParam; value: integer);
+begin
+  with NoiseRanges[Method, p] do Values[Method, p] := EnsureRange(value, Low, High);
+end;
+
 function TNoiseSettings.OnBuckets: boolean;
 begin
-  Result := (Method in [nmAdaptive, nmAdaptiveNonLocal]) and (Strength > 0);
+  Result := Method in [nmAdaptive, nmAdaptiveNonLocal];
 end;
 
 function TNoiseSettings.Filters: boolean;
 begin
-  Result := (Strength > 0) and not (Method in [nmNone, nmAdaptive]);
+  Result := not (Method in [nmNone, nmAdaptive]);
 end;
 
 function TNoiseSettings.OnPixels: boolean;
@@ -121,21 +221,17 @@ begin
   Result := OnBuckets or OnPixels;
 end;
 
-function PixelRadius(const noise: TNoiseSettings): integer;
+function TNoiseSettings.InDepth: boolean;
 begin
-  Result := noise.Radius;
-  // wider windows cost more and find nothing better
-  case noise.Method of
-    nmNonLocal, nmAdaptiveNonLocal: Result := Min(Result, 10);
-    nmMedian: Result := (Result + 3) div 4;    // 1 to 5: a wider median erases the shapes
-  end;
+  // an isolated point is such at any distance
+  Result := (Space = nsDepth) and (Method <> nmNone);
 end;
 
 function TNoiseSettings.PixelBorder: integer;
 begin
   Result := 0;
   if not OnPixels then exit;
-  if Filters then Result := PixelRadius(self) + 1;
+  if Filters then Result := Params[npRadius] + Max(1, Params[npPatch]);
   if Speckles > 0 then inc(Result, 2);
 end;
 
@@ -143,16 +239,65 @@ function TNoiseSettings.Margin(oversample: integer): integer;
 begin
   Result := PixelBorder;
   // the points that reach the picture, and those that decide how wide their discs are
-  if OnBuckets then inc(Result, 2 * Radius);
+  if OnBuckets then inc(Result, 2 * Params[npSpread]);
   Result := Result * oversample;
 end;
 
 procedure TNoiseSettings.Limit;
+var
+  m: TNoiseMethod;
+  p: TNoiseParam;
 begin
-  Strength := EnsureRange(Strength, 0, 100);
-  Radius := EnsureRange(Radius, 1, MAX_NOISE_RADIUS);
+  for m := Low(TNoiseMethod) to High(TNoiseMethod) do
+    for p := Low(TNoiseParam) to High(TNoiseParam) do
+      Values[m, p] := EnsureRange(Values[m, p], NoiseRanges[m, p].Low, NoiseRanges[m, p].High);
   Speckles := EnsureRange(Speckles, 0, 100);
   Detail := EnsureRange(Detail, 0, 100);
+  Tolerance := EnsureRange(Tolerance, 1, 100);
+end;
+
+procedure TNoiseSettings.Reset;
+var
+  p: TNoiseParam;
+begin
+  for p := Low(TNoiseParam) to High(TNoiseParam) do Values[Method, p] := NoiseRanges[Method, p].Default;
+  Speckles := 0;
+  Detail := 0;
+  Space := nsFlat;
+  Tolerance := DEFAULT_TOLERANCE;
+end;
+
+function TNoiseSettings.Changed: boolean;
+var
+  p: TNoiseParam;
+begin
+  Result := (Speckles <> 0) or (Detail <> 0) or (Space <> nsFlat) or (Tolerance <> DEFAULT_TOLERANCE);
+  for p := Low(TNoiseParam) to High(TNoiseParam) do
+    if Values[Method, p] <> NoiseRanges[Method, p].Default then Result := true;
+end;
+
+function DefaultNoise: TNoiseSettings;
+var
+  m: TNoiseMethod;
+begin
+  Result := Default(TNoiseSettings);
+  for m := High(TNoiseMethod) downto Low(TNoiseMethod) do begin
+    Result.Method := m;    // the last one is nmNone
+    Result.Reset;
+  end;
+end;
+
+function NoiseSpaceFromName(const s: string; out space: TNoiseSpace): boolean;
+var
+  n: TNoiseSpace;
+begin
+  for n := Low(TNoiseSpace) to High(TNoiseSpace) do
+    if SameText(s, NoiseSpaceNames[n]) then begin
+      space := n;
+      exit(true);
+    end;
+  space := nsFlat;
+  Result := false;
 end;
 
 function NoiseMethodFromName(const s: string; out method: TNoiseMethod): boolean;
@@ -168,9 +313,154 @@ begin
   Result := false;
 end;
 
+procedure BuildDecay(out decay: TDecay);
+var
+  i: integer;
+begin
+  for i := 0 to High(decay) do decay[i] := Exp(-DECAY_END * i / Length(decay));
+end;
+
+// Position in TDecay for two places; tolerance is twice the square of that of the settings
+function DepthStep(own, spread, other, otherSpread, tolerance: single): single; inline;
+begin
+  Result := Sqr(own - other) / (tolerance + 2 * (spread + otherSpread)) * (DECAY_STEPS / DECAY_END);
+end;
+
+function ToleranceOf(const noise: TNoiseSettings): single;
+begin
+  Result := 2 * Sqr(noise.Tolerance / 100);
+end;
+
+// Gives the places without points the distance of the nearest one that has it
+procedure FillDepths(var guide: TDepthGuide);
+const
+  SIDE = 1;
+  CORNER = 1.41421356;
+var
+  away: array of array of single;    // how far the nearest known distance is
+  x, y, w, h: integer;
+
+  procedure Take(dx, dy: integer; step: single);
+  begin
+    if (x + dx < 0) or (x + dx >= w) or (y + dy < 0) or (y + dy >= h) then exit;
+    if away[y + dy][x + dx] + step < away[y][x] then begin
+      away[y][x] := away[y + dy][x + dx] + step;
+      guide.Mean[y][x] := guide.Mean[y + dy][x + dx];
+      guide.Spread[y][x] := guide.Spread[y + dy][x + dx];
+    end;
+  end;
+
+begin
+  h := Length(guide.Mean);
+  w := Length(guide.Mean[0]);
+  SetLength(away, h, w);
+  for y := 0 to h - 1 do
+    for x := 0 to w - 1 do begin
+      if guide.Mean[y][x] <> NO_DEPTH then continue;    // zero
+      away[y][x] := 1e9;
+      Take(-1, 0, SIDE); Take(0, -1, SIDE); Take(-1, -1, CORNER); Take(1, -1, CORNER);
+    end;
+  for y := h - 1 downto 0 do
+    for x := w - 1 downto 0 do begin
+      if away[y][x] = 0 then continue;
+      Take(1, 0, SIDE); Take(0, 1, SIDE); Take(1, 1, CORNER); Take(-1, 1, CORNER);
+    end;
+end;
+
+// Mean and variance around each place. Of nine squares that contain it, the one with the most uniform
+// distance is used: next to an edge it lies on one side only. With few points a low variance can be
+// a coincidence: it is corrected with that of the whole surroundings. A place with points of its own does
+// not take the distance of a surface it does not belong to.
+function BuildDepths(buckets: TBucketArray; depths: TDepthArray; oversample: integer): TDepthGuide;
+const
+  HALF = 2;
+  PRIOR = 6;     // points that the variance of the surroundings is worth
+type
+  TSums = record
+    count, sum, squares: double;
+  end;
+var
+  table: array of array of TSums;
+  x, y, w, h, dx, dy: integer;
+  around, square, own: TSums;
+  variance, wide, best, cost, away: double;
+
+  function Within(cx, cy, r: integer): TSums;
+  var
+    x0, x1, y0, y1: integer;
+  begin
+    x0 := Max(cx - r, 0);
+    y0 := Max(cy - r, 0);
+    x1 := Min(cx + r + 1, w);
+    y1 := Min(cy + r + 1, h);
+    Result.count := 0;
+    if (x0 >= x1) or (y0 >= y1) then exit;
+    Result.count := table[y1][x1].count - table[y0][x1].count - table[y1][x0].count + table[y0][x0].count;
+    Result.sum := table[y1][x1].sum - table[y0][x1].sum - table[y1][x0].sum + table[y0][x0].sum;
+    Result.squares := table[y1][x1].squares - table[y0][x1].squares - table[y1][x0].squares + table[y0][x0].squares;
+  end;
+
+begin
+  Result := NoDepths;
+  if (depths = nil) or (buckets = nil) then exit;
+  h := (Length(depths) + oversample - 1) div oversample;
+  w := (Length(depths[0]) + oversample - 1) div oversample;
+  SetLength(table, h + 1, w + 1);
+  for y := 0 to High(depths) do
+    for x := 0 to High(depths[0]) do
+      if (buckets[y][x].Count > 0) and (depths[y][x] <> NO_DEPTH) then
+        with table[y div oversample + 1][x div oversample + 1] do begin
+          count := count + buckets[y][x].Count;
+          sum := sum + buckets[y][x].Count * depths[y][x];
+          squares := squares + buckets[y][x].Count * Sqr(depths[y][x]);
+        end;
+  for y := 1 to h do
+    for x := 1 to w do
+      with table[y][x] do begin
+        count := count + table[y - 1][x].count + table[y][x - 1].count - table[y - 1][x - 1].count;
+        sum := sum + table[y - 1][x].sum + table[y][x - 1].sum - table[y - 1][x - 1].sum;
+        squares := squares + table[y - 1][x].squares + table[y][x - 1].squares - table[y - 1][x - 1].squares;
+      end;
+
+  Result.Cell := oversample;
+  SetLength(Result.Mean, h, w);
+  SetLength(Result.Spread, h, w);
+  for y := 0 to h - 1 do
+    for x := 0 to w - 1 do begin
+      Result.Mean[y][x] := NO_DEPTH;
+      around := Within(x, y, 2 * HALF);
+      if around.count < PRIOR then around := Within(x, y, 4 * HALF);
+      if around.count < 0.5 then continue;
+      wide := Max(0, around.squares / around.count - Sqr(around.sum / around.count));
+      best := -1;
+      own := Within(x, y, 0);
+      for dy := -1 to 1 do
+        for dx := -1 to 1 do begin
+          square := Within(x + dx * HALF, y + dy * HALF, HALF);
+          if square.count < 0.5 then continue;
+          variance := Max(0, square.squares - Sqr(square.sum) / square.count);
+          variance := (variance + PRIOR * wide) / (square.count + PRIOR);
+          cost := variance;
+          if own.count >= 0.5 then begin
+            away := square.sum / square.count - own.sum / own.count;
+            cost := cost + Sqr(away);
+          end;
+          if (best >= 0) and (cost >= best) then continue;
+          best := cost;
+          Result.Mean[y][x] := square.sum / square.count;
+          Result.Spread[y][x] := variance;
+        end;
+      if best < 0 then begin
+        Result.Mean[y][x] := around.sum / around.count;
+        Result.Spread[y][x] := wide;
+      end;
+    end;
+  FillDepths(Result);
+end;
+
 { TNoiseJob }
 
-constructor TNoiseJob.Create(ABuckets: TBucketArray; w, h: integer; const noise: TNoiseSettings; oversample: integer);
+constructor TNoiseJob.Create(ABuckets: TBucketArray; const ADepths: TDepthGuide; w, h: integer; const noise: TNoiseSettings; oversample: integer);
 var
   x, y, i, dx, dy: integer;
   line, radius, d, total: double;
@@ -179,12 +469,25 @@ begin
   width := w;
   height := h;
   keep := noise.Detail / 100;
-  maxRadius := Min(noise.Radius * oversample, 100);   // the kernels of wider discs would be huge
-  // 50 gives 16 points for each disc: the grain falls to a quarter and the thin lines stay
-  needed := 1 + 60 * Power(noise.Strength / 100, 2);
+  maxRadius := Min(noise.Params[npSpread] * oversample, 100);   // the kernels of wider discs would be huge
+  // the default of 16 points lowers the grain to a quarter and leaves the thin lines
+  needed := noise.Params[npPoints];
+  narrowest := Min(Round(noise.Params[npMinimum] / 10 * oversample * STEPS), maxRadius * STEPS);
 
-  SetLength(sums, height + 1, width + 1);
-  for y := 0 to height - 1 do begin
+  deep := noise.InDepth and (ADepths.Mean <> nil);
+  if deep then begin
+    depths := ADepths;
+    tolerance := ToleranceOf(noise);
+    BuildDecay(decay);
+    SetLength(place, width);
+    for x := 0 to width - 1 do place[x] := x div depths.Cell;
+    SetLength(counts, height, width);
+    for y := 0 to height - 1 do
+      for x := 0 to width - 1 do counts[y][x] := buckets[y][x].Count;
+  end
+  else
+    SetLength(sums, height + 1, width + 1);
+  if not deep then for y := 0 to height - 1 do begin
     line := 0;
     for x := 0 to width - 1 do begin
       line := line + buckets[y][x].Count;
@@ -226,6 +529,38 @@ begin
   Result := sums[y1][x1] - sums[y0][x1] - sums[y1][x0] + sums[y0][x0];
 end;
 
+function TNoiseJob.Alike(own, spread, other, otherSpread: single): single;
+var
+  d: single;
+begin
+  d := DepthStep(own, spread, other, otherSpread, tolerance);
+  if d < DECAY_STEPS then Result := decay[Trunc(d)]
+  else Result := 0;
+end;
+
+// points on the sides of the square, as many as they are at the distance of the middle
+function TNoiseJob.RingAround(x, y, r: integer): double;
+var
+  own, spread: single;
+  row, column, step: integer;
+  mean, spreads: PSingle;
+begin
+  Result := 0;
+  own := depths.Mean[y div depths.Cell][place[x]];
+  spread := depths.Spread[y div depths.Cell][place[x]];
+  for row := Max(y - r, 0) to Min(y + r, height - 1) do begin
+    mean := @depths.Mean[row div depths.Cell][0];
+    spreads := @depths.Spread[row div depths.Cell][0];
+    if Abs(row - y) = r then step := 1 else step := 2 * r;
+    column := x - r;
+    while column <= x + r do begin
+      if (column >= 0) and (column < width) and (counts[row][column] > 0) then
+        Result := Result + counts[row][column] * Alike(own, spread, mean[place[column]], spreads[place[column]]);
+      inc(column, step);
+    end;
+  end;
+end;
+
 { TNoiseBand }
 
 constructor TNoiseBand.Create(AJob: TNoiseJob; AFirst, ALast: integer);
@@ -245,10 +580,86 @@ begin
   SetLength(ring, 2 * job.maxRadius + 1, job.width);   // starts at zero
 end;
 
+// The disc for a bucket with "count" points. r is where the last search ended: a good start for the next one.
+function TNoiseBand.Kernel(x, y: integer; count: double; var r: integer): integer;
+var
+  inside, before: double;
+begin
+  Result := 0;
+  if count < job.needed then begin
+    // smallest square around the point with enough points
+    if job.deep then begin
+      r := 0;
+      inside := count;
+    end
+    else begin
+      while (r > 0) and (job.CountAround(x, y, r) >= job.needed) do dec(r);
+      inside := job.CountAround(x, y, r);
+    end;
+    before := inside;
+    while (inside < job.needed) and (r < job.maxRadius) do begin
+      inc(r);
+      before := inside;
+      if job.deep then inside := inside + job.RingAround(x, y, r)
+      else inside := job.CountAround(x, y, r);
+    end;
+    if inside < job.needed then Result := High(job.kernels)
+    else if inside > before then Result := Round((r - 1 + (job.needed - before) / (inside - before)) * STEPS)
+    else Result := r * STEPS;
+  end;
+  Result := EnsureRange(Result, job.narrowest, High(job.kernels));
+end;
+
+// The same disc, where what is at another distance receives less. All the points stay in the picture.
+procedure TNoiseBand.SpreadInDepth(x, y, k: integer; const source: TBucket);
+var
+  dy, dx, dx0, dx1: integer;
+  own, spread, w, total: single;
+  target: PBucket;
+  mean, spreads, factor: PSingle;
+begin
+  own := job.depths.Mean[y div job.depths.Cell][job.place[x]];
+  spread := job.depths.Spread[y div job.depths.Cell][job.place[x]];
+  with job.kernels[k] do begin
+    total := 1;
+    for dy := Max(-half, -y) to Min(half, job.height - 1 - y) do begin
+      dx0 := Max(-span[dy + half], -x);
+      dx1 := Min(span[dy + half], job.width - 1 - x);
+      if dx0 > dx1 then continue;
+      mean := @job.depths.Mean[(y + dy) div job.depths.Cell][0];
+      spreads := @job.depths.Spread[(y + dy) div job.depths.Cell][0];
+      factor := @weight[dy + half][dx0 + half];
+      for dx := dx0 to dx1 do begin
+        total := total - factor^ * (1 - job.Alike(own, spread, mean[job.place[x + dx]], spreads[job.place[x + dx]]));
+        inc(factor);
+      end;
+    end;
+    total := 1 / Max(total, weight[half][half]);     // the middle always receives its part
+    for dy := Max(-half, first - y) to Min(half, last - 1 - y) do begin
+      dx0 := Max(-span[dy + half], -x);
+      dx1 := Min(span[dy + half], job.width - 1 - x);
+      if dx0 > dx1 then continue;
+      target := @ring[(y + dy) mod Length(ring)][x + dx0];
+      mean := @job.depths.Mean[(y + dy) div job.depths.Cell][0];
+      spreads := @job.depths.Spread[(y + dy) div job.depths.Cell][0];
+      factor := @weight[dy + half][dx0 + half];
+      for dx := dx0 to dx1 do begin
+        w := factor^ * job.Alike(own, spread, mean[job.place[x + dx]], spreads[job.place[x + dx]]) * total;
+        target.Red := target.Red + w * source.Red;
+        target.Green := target.Green + w * source.Green;
+        target.Blue := target.Blue + w * source.Blue;
+        target.Count := target.Count + w * source.Count;
+        inc(target);
+        inc(factor);
+      end;
+    end;
+  end;
+end;
+
 procedure TNoiseBand.Spread(y: integer; row: PBucket);
 var
   x, r, dy, dx0, dx1, dx, n, k: integer;
-  inside, before, w: double;
+  w: double;
   source: TBucket;
   target: PBucket;
   factor: PSingle;
@@ -258,22 +669,7 @@ begin
   for x := 0 to job.width - 1 do begin
     source := row[x];
     if source.Count <= 0 then continue;
-    k := 0;
-    if source.Count < job.needed then begin
-      // smallest square around the point with enough points; the last search is a good start
-      while (r > 0) and (job.CountAround(x, y, r) >= job.needed) do dec(r);
-      inside := job.CountAround(x, y, r);
-      before := inside;
-      while (inside < job.needed) and (r < job.maxRadius) do begin
-        inc(r);
-        before := inside;
-        inside := job.CountAround(x, y, r);
-      end;
-      if inside < job.needed then k := High(job.kernels)
-      else if inside > before then k := Round((r - 1 + (job.needed - before) / (inside - before)) * STEPS)
-      else k := r * STEPS;
-      k := EnsureRange(k, 0, High(job.kernels));
-    end;
+    k := Kernel(x, y, source.Count, r);
 
     if k = 0 then begin
       if (y < first) or (y >= last) then continue;
@@ -282,6 +678,10 @@ begin
       target.Green := target.Green + source.Green;
       target.Blue := target.Blue + source.Blue;
       target.Count := target.Count + source.Count;
+      continue;
+    end;
+    if job.deep then begin
+      SpreadInDepth(x, y, k, source);
       continue;
     end;
 
@@ -370,14 +770,15 @@ begin
   if problem <> '' then raise Exception.Create(what + ': ' + problem);
 end;
 
-procedure ReduceBuckets(buckets: TBucketArray; width, height: integer; const noise: TNoiseSettings; oversample, threads: integer);
+procedure ReduceBuckets(buckets: TBucketArray; const depths: TDepthGuide; width, height: integer; const noise: TNoiseSettings;
+  oversample, threads: integer);
 var
   job: TNoiseJob;
   bands: TThreads;
   i, n: integer;
 begin
   if not noise.OnBuckets or (width < 1) or (height < 1) then exit;
-  job := TNoiseJob.Create(buckets, width, height, noise, oversample);
+  job := TNoiseJob.Create(buckets, depths, width, height, noise, oversample);
   try
     n := BandCount(height, 2 * job.maxRadius, threads);
     SetLength(bands, n);
@@ -406,7 +807,11 @@ type
     gamma, vibrancy: double;
     background: TNoiseColor;         // 0 to 1; black if the picture is transparent
     radius: integer;
-    decay: array[0..1023] of single; // exp(-x), x from 0 to 8
+    deep: boolean;
+    depths: TDepthGuide;             // with the border
+    tolerance: single;
+    decay: TDecay;
+    function DepthBetween(x0, y0, x1, y1: integer): single;
     procedure Run(stage: TPixelStage; first, last, threads: integer);
   end;
 
@@ -421,6 +826,11 @@ type
     procedure Median;
     procedure Execute; override;
   end;
+
+function TPixelJob.DepthBetween(x0, y0, x1, y1: integer): single;
+begin
+  Result := DepthStep(depths.Mean[y0][x0], depths.Spread[y0][x0], depths.Mean[y1][x1], depths.Spread[y1][x1], tolerance);
+end;
 
 procedure TPixelJob.Run(stage: TPixelStage; first, last, threads: integer);
 var
@@ -532,59 +942,80 @@ begin
     end;
 end;
 
-// Average of the pixels whose surroundings (3x3) look alike, wherever they are in the window
+// Average of the pixels whose surroundings look alike, wherever they are in the window
 procedure TPixelBand.NonLocalMeans;
 var
-  x, y, dx, dy, r, w, b, i, k: integer;
-  diff: array[0..2] of array of single;
+  x, y, row, dx, dy, r, w, b, i, half, side: integer;
+  diff: array of single;
+  lines: array of array of single;     // differences of the last rows, each already summed along x
+  near: array of single;
   sum: array of array of single;
   total: TNoisePixels;
   h, scale, d, weight: single;
+  running: double;
   p, q: ^TGuidePixel;
   t, s: ^TNoisePixel;
-  d0, d1, d2: PSingle;
+  zp, zq, vp, vq: PSingle;
 begin
   r := job.radius;
   w := job.width;
   b := job.border;
-  h := job.noise.Strength / 100;
-  // the adaptive density has already removed most of the grain
-  if job.noise.Method = nmAdaptiveNonLocal then h := h / 2;
-  h := 0.01 + 0.24 * Power(h, 1.5);
-  scale := 1 / (27 * h * h) * (Length(job.decay) / 8);
-  for i := 0 to 2 do SetLength(diff[i], w + 2);
+  half := job.noise.Params[npPatch];
+  side := 2 * half + 1;
+  h := 0.01 + 0.24 * Power(job.noise.Params[npStrength] / 100, 1.5);
+  scale := 1 / (3 * side * side * h * h) * (DECAY_STEPS / DECAY_END);
+  SetLength(diff, w + 2 * half);
+  SetLength(lines, side, w);
+  SetLength(near, w);
   SetLength(sum, last - first, w);
   SetLength(total, last - first, w);
+  zp := nil;
+  zq := nil;
+  vp := nil;
+  vq := nil;
 
   for dy := -r to r do
     for dx := -r to r do
-      for y := first - 1 to last do begin
+      for y := first - half to last - 1 + half do begin
         // squared differences between this row and the shifted one
-        p := @job.guide[y + b][b - 1];
-        q := @job.guide[y + dy + b][b - 1 + dx];
-        d0 := @diff[(y + 3) mod 3][0];
-        for x := 0 to w + 1 do begin
-          d0^ := Sqr(p^[0] - q^[0]) + Sqr(p^[1] - q^[1]) + Sqr(p^[2] - q^[2]);
-          inc(p); inc(q); inc(d0);
+        p := @job.guide[y + b][b - half];
+        q := @job.guide[y + dy + b][b - half + dx];
+        for x := 0 to High(diff) do begin
+          diff[x] := Sqr(p^[0] - q^[0]) + Sqr(p^[1] - q^[1]) + Sqr(p^[2] - q^[2]);
+          inc(p); inc(q);
         end;
-        if y < first + 1 then continue;
-        // the previous row now has its three rows
-        d0 := @diff[0][0];
-        d1 := @diff[1][0];
-        d2 := @diff[2][0];
-        s := @job.source[y - 1 + dy + b][b + dx];
-        t := @total[y - 1 - first][0];
+        running := 0;
+        for x := 0 to side - 2 do running := running + diff[x];
+        i := (y + side) mod side;
         for x := 0 to w - 1 do begin
-          d := d0[x] + d0[x + 1] + d0[x + 2] + d1[x] + d1[x + 1] + d1[x + 2] + d2[x] + d2[x + 1] + d2[x + 2];
-          d := d * scale;
-          if d < Length(job.decay) then begin
-            k := Trunc(d);
-            weight := job.decay[k];
+          running := running + diff[x + side - 1];
+          lines[i][x] := running;
+          running := running - diff[x];
+        end;
+        row := y - half;
+        if row < first then continue;
+        // all the lines around this row are ready
+        for x := 0 to w - 1 do near[x] := lines[0][x] + lines[1][x] + lines[2][x];
+        for i := 3 to side - 1 do
+          for x := 0 to w - 1 do near[x] := near[x] + lines[i][x];
+        s := @job.source[row + dy + b][b + dx];
+        t := @total[row - first][0];
+        if job.deep then begin
+          zp := @job.depths.Mean[row + b][b];
+          zq := @job.depths.Mean[row + dy + b][b + dx];
+          vp := @job.depths.Spread[row + b][b];
+          vq := @job.depths.Spread[row + dy + b][b + dx];
+        end;
+        for x := 0 to w - 1 do begin
+          d := near[x] * scale;
+          if zp <> nil then d := d + DepthStep(zp[x], vp[x], zq[x], vq[x], job.tolerance);
+          if d < DECAY_STEPS then begin
+            weight := job.decay[Max(0, Trunc(d))];
             t^[0] := t^[0] + weight * s^[0];
             t^[1] := t^[1] + weight * s^[1];
             t^[2] := t^[2] + weight * s^[2];
             t^[3] := t^[3] + weight * s^[3];
-            sum[y - 1 - first][x] := sum[y - 1 - first][x] + weight;
+            sum[row - first][x] := sum[row - first][x] + weight;
           end;
           inc(s); inc(t);
         end;
@@ -619,9 +1050,9 @@ begin
       end;
   SetLength(near, 2 * r + 1, 2 * r + 1);
   for dy := -r to r do
-    for dx := -r to r do near[dy + r][dx + r] := Exp(-2 * (dx * dx + dy * dy) / (r * r));
-  d := 0.01 + 0.12 * Power(job.noise.Strength / 100, 1.5);
-  scale := 1 / (2 * d * d) * (Length(job.decay) / 8);
+    for dx := -r to r do near[dy + r][dx + r] := Exp(-(dx * dx + dy * dy) / (2 * Sqr(r * job.noise.Params[npFalloff] / 100)));
+  d := 0.01 + 0.12 * Power(job.noise.Params[npStrength] / 100, 1.5);
+  scale := 1 / (2 * d * d) * (DECAY_STEPS / DECAY_END);
 
   for y := first to last - 1 do
     for x := 0 to job.width - 1 do begin
@@ -633,7 +1064,8 @@ begin
         s := @job.source[y + dy + b][x - r + b];
         for dx := 0 to 2 * r do begin
           d := (Sqr(p^[0] - q^[0]) + Sqr(p^[1] - q^[1]) + Sqr(p^[2] - q^[2])) * scale;
-          if d < Length(job.decay) then begin
+          if job.deep then d := d + job.DepthBetween(x + b, y + b, x - r + dx + b, y + dy + b);
+          if d < DECAY_STEPS then begin
             k := Trunc(d);
             weight := job.decay[k] * near[dy + r][dx];
             total[0] := total[0] + weight * s^[0];
@@ -649,55 +1081,80 @@ begin
     end;
 end;
 
+// The middle one of n values, without sorting everything. Their order changes.
+function MiddleOf(var v: array of single; n: integer): single;
+var
+  lo, hi, l, h: integer;
+  pivot, t: single;
+begin
+  lo := 0;
+  hi := n - 1;
+  while lo < hi do begin
+    pivot := v[n div 2];
+    l := lo;
+    h := hi;
+    repeat
+      while v[l] < pivot do inc(l);
+      while pivot < v[h] do dec(h);
+      if l <= h then begin
+        t := v[l]; v[l] := v[h]; v[h] := t;
+        inc(l);
+        dec(h);
+      end;
+    until l > h;
+    if h < n div 2 then lo := l;
+    if n div 2 < l then hi := h;
+  end;
+  Result := v[n div 2];
+end;
+
 procedure TPixelBand.Median;
 var
-  x, y, dx, dy, r, b, i, n, lo, hi, l, h: integer;
+  x, y, dx, dy, r, b, i, n: integer;
   v: array of single;
-  pivot, t, mix: single;
+  near: array of TPoint;       // the pixels of the window at the same distance as the middle one
+  own, limit: single;
+
+  function Light(const p: TGuidePixel): single;
+  begin
+    Result := p[0] + p[1] + p[2];
+  end;
+
 begin
   r := job.radius;
   b := job.border;
-  mix := job.noise.Strength / 100;
+  limit := 1.5 * Sqr(job.noise.Params[npThreshold] / 100);
   SetLength(v, Sqr(2 * r + 1));
+  SetLength(near, Sqr(2 * r + 1));
   for y := first to last - 1 do
-    for x := 0 to job.width - 1 do
-      for i := 0 to 3 do begin
-        n := 0;
-        for dy := -r to r do
-          for dx := -r to r do begin
-            v[n] := job.source[y + dy + b][x + dx + b][i];
-            inc(n);
-          end;
-        // the middle value, without sorting everything
-        lo := 0;
-        hi := n - 1;
-        while lo < hi do begin
-          pivot := v[n div 2];
-          l := lo;
-          h := hi;
-          repeat
-            while v[l] < pivot do inc(l);
-            while pivot < v[h] do dec(h);
-            if l <= h then begin
-              t := v[l]; v[l] := v[h]; v[h] := t;
-              inc(l);
-              dec(h);
-            end;
-          until l > h;
-          if h < n div 2 then lo := l;
-          if n div 2 < l then hi := h;
+    for x := 0 to job.width - 1 do begin
+      n := 0;
+      for dy := y - r + b to y + r + b do
+        for dx := x - r + b to x + r + b do begin
+          // two tolerances, where the other methods give nearly no weight
+          if job.deep and (job.DepthBetween(x + b, y + b, dx, dy) > 2 * DECAY_STEPS / DECAY_END) then continue;
+          near[n].X := dx;
+          near[n].Y := dy;
+          inc(n);
         end;
-        t := job.source[y + b][x + b][i];
-        job.target[y + b][x + b][i] := t + (v[n div 2] - t) * mix;
+      if limit > 0 then begin
+        own := Light(job.guide[y + b][x + b]);
+        for i := 0 to n - 1 do v[i] := Light(job.guide[near[i].Y][near[i].X]);
+        if Abs(MiddleOf(v, n) - own) <= limit then continue;     // the target already has the original
       end;
+      for i := 0 to 3 do begin
+        for dx := 0 to n - 1 do v[dx] := job.source[near[dx].Y][near[dx].X][i];
+        job.target[y + b][x + b][i] := MiddleOf(v, n);
+      end;
+    end;
 end;
 
-procedure ReducePixels(pixels: TNoisePixels; width, height, border: integer; const noise: TNoiseSettings;
+procedure ReducePixels(pixels: TNoisePixels; const depths: TDepthGuide; width, height, border: integer; const noise: TNoiseSettings;
   gamma, vibrancy: double; const background: TNoiseColor; threads: integer);
 var
   job: TPixelJob;
   original: TNoisePixels;
-  i, x, y, c, inner: integer;
+  x, y, c, inner: integer;
 
   function CopyOf(const a: TNoisePixels): TNoisePixels;
   var
@@ -718,8 +1175,11 @@ begin
     job.gamma := gamma;
     job.vibrancy := EnsureRange(vibrancy, 0, 1);
     job.background := background;
-    job.radius := PixelRadius(noise);
-    for i := 0 to High(job.decay) do job.decay[i] := Exp(-8 * i / Length(job.decay));
+    job.radius := noise.Params[npRadius];
+    BuildDecay(job.decay);
+    job.deep := noise.InDepth and (depths.Mean <> nil);
+    job.depths := depths;
+    job.tolerance := ToleranceOf(noise);
     original := nil;
     if noise.Detail > 0 then original := CopyOf(pixels);
     SetLength(job.guide, height + 2 * border, width + 2 * border);

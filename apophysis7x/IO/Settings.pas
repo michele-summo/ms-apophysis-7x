@@ -101,6 +101,9 @@ end;
 
 procedure ReadSettings;
 var
+  noiseMethod: TNoiseMethod;
+  noiseParam: TNoiseParam;
+  noiseKey: string;
   Registry: TRegistry;
   DefaultPath: string;
   i, maxVars: integer;
@@ -1015,8 +1018,13 @@ begin
       end;
       renderNoise := DefaultNoise;
       if Registry.ValueExists('NoiseMethod') then NoiseMethodFromName(Registry.ReadString('NoiseMethod'), renderNoise.Method);
-      if Registry.ValueExists('NoiseStrength') then renderNoise.Strength := Registry.ReadInteger('NoiseStrength');
-      if Registry.ValueExists('NoiseRadius') then renderNoise.Radius := Registry.ReadInteger('NoiseRadius');
+      for noiseMethod := Low(TNoiseMethod) to High(TNoiseMethod) do
+        for noiseParam := Low(TNoiseParam) to High(TNoiseParam) do begin
+          noiseKey := 'Noise-' + NoiseMethodNames[noiseMethod] + '-' + NoiseParamNames[noiseParam];
+          if Registry.ValueExists(noiseKey) then renderNoise.Values[noiseMethod, noiseParam] := Registry.ReadInteger(noiseKey);
+        end;
+      if Registry.ValueExists('NoiseSpace') then NoiseSpaceFromName(Registry.ReadString('NoiseSpace'), renderNoise.Space);
+      if Registry.ValueExists('NoiseTolerance') then renderNoise.Tolerance := Registry.ReadInteger('NoiseTolerance');
       if Registry.ValueExists('NoiseSpeckles') then renderNoise.Speckles := Registry.ReadInteger('NoiseSpeckles');
       if Registry.ValueExists('NoiseDetail') then renderNoise.Detail := Registry.ReadInteger('NoiseDetail');
       renderNoise.Limit;
@@ -1325,6 +1333,8 @@ end;
 
 procedure SaveSettings;
 var
+  noiseMethod: TNoiseMethod;
+  noiseParam: TNoiseParam;
   Registry: TRegistry;
   i: integer;
 begin
@@ -1507,8 +1517,12 @@ begin
       Registry.WriteInteger('Oversample', renderOversample);
       Registry.WriteFloat('FilterRadius', renderFilterRadius);
       Registry.WriteString('NoiseMethod', NoiseMethodNames[renderNoise.Method]);
-      Registry.WriteInteger('NoiseStrength', renderNoise.Strength);
-      Registry.WriteInteger('NoiseRadius', renderNoise.Radius);
+      for noiseMethod := Low(TNoiseMethod) to High(TNoiseMethod) do
+        for noiseParam := Low(TNoiseParam) to High(TNoiseParam) do
+          if NoiseRanges[noiseMethod, noiseParam].High > 0 then
+            Registry.WriteInteger('Noise-' + NoiseMethodNames[noiseMethod] + '-' + NoiseParamNames[noiseParam], renderNoise.Values[noiseMethod, noiseParam]);
+      Registry.WriteString('NoiseSpace', NoiseSpaceNames[renderNoise.Space]);
+      Registry.WriteInteger('NoiseTolerance', renderNoise.Tolerance);
       Registry.WriteInteger('NoiseSpeckles', renderNoise.Speckles);
       Registry.WriteInteger('NoiseDetail', renderNoise.Detail);
       Registry.WriteInteger('Width', renderWidth);

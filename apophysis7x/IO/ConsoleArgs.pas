@@ -13,11 +13,12 @@ function ConsoleRequested: boolean;
 implementation
 
 const
-  OptionNames: array[0..34] of string = (
+  OptionNames: array[0..42] of string = (
     '-o', '--output', '-w', '--width', '-H', '--height', '-q', '--quality', '-s', '--oversample',
     '-f', '--filter', '-i', '--index', '-n', '--name', '-j', '--threads', '--jpeg-quality',
     '-a', '--all', '-t', '--transparent', '--quiet', '--info', '--variations', '--plugins',
-    '--noise', '--noise-strength', '--noise-radius', '--noise-detail', '--speckles',
+    '--noise', '--noise-points', '--noise-spread', '--noise-minimum', '--noise-strength', '--noise-radius',
+    '--noise-patch', '--noise-falloff', '--noise-threshold', '--noise-detail', '--noise-space', '--noise-tolerance', '--speckles',
     '-h', '--help', '--version');
 
 function IsOption(const s: string): boolean;
