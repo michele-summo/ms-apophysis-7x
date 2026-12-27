@@ -5,7 +5,7 @@ If you are interested in Fractals, please visit https://www.michelesummo.it
 
 Fork of: https://github.com/xyrus02/apophysis-7x and https://github.com/xyrus02/apophysis-plugins
 
-Version 1.0. Adds pre-linked transforms, more plugins, noise reduction, a command line and builds for Windows and Linux.
+Version 1.1. Adds pre-linked transforms, more plugins, noise reduction, a command line and builds for Windows and Linux.
 
 ## Command line
 
