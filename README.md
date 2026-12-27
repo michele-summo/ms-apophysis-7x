@@ -5,7 +5,7 @@ If you are interested in Fractals, please visit https://www.michelesummo.it
 
 Fork of: https://github.com/xyrus02/apophysis-7x and https://github.com/xyrus02/apophysis-plugins
 
-Version 1.3. Adds pre-linked transforms, more plugins, noise reduction, color reactions, seven languages, a command line and builds for Windows and Linux.
+Version 1.4. Adds pre-linked transforms, more plugins, noise reduction, color reactions, seven languages, a command line and builds for Windows and Linux.
 
 ## Command line
 
@@ -56,8 +56,9 @@ Only the intersection changes. With all the transforms in one group, as in every
 | `subtract`, `multiply` | the color above is taken away from the one below; like two inks |
 | `intersect` | only the intersection is left |
 
-All of them have `strength` (0-100 %) and `speed` (5-2000 %, default 100): when it is low only the parts where the groups are
-equally dense react, with soft edges; when it is high they react as soon as they touch. The order of the groups matters for `top-...`,
+The more points cross, the more they react. All the reactions have `strength` (0-100 %) and `speed` (5-10000 %, default 100): when it is
+low the effect is full only where many points cross, with soft edges; at the highest it is full at once, as soon as the groups
+touch. The order of the groups matters for `top-...`,
 `cover` and `subtract`.
 
 Groups and reactions are saved in the flame. The command line can replace them, from the lowest group to the highest:

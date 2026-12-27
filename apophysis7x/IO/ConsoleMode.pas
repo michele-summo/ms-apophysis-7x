@@ -311,7 +311,7 @@ begin
   Say('Colour reactions between the groups of transforms (by default those saved in the flame):');
   Say('      --reactions LIST   the groups from the lowest, each with what it does where it overlaps those below:');
   Say('                         A/B:screen:speed=300/C:gradient-color:color=FF8000   (none: no reactions)');
-  Say('  Reactions, with their parameters besides strength 0-100 (100) and speed 5-2000 (100):');
+  Say('  Reactions, with their parameters besides strength 0-100 (100) and speed 5-10000 (100):');
   reaction := DefaultReactions.Groups[0];
   for mode := Succ(rmOriginal) to High(TReactionMode) do begin
     reaction.Mode := mode;

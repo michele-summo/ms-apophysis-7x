@@ -1,5 +1,5 @@
 <flames name="gruppi">
-<flame name="due gruppi" version="Apophysis MS" size="320 320" center="0 0" scale="90" oversample="1" filter="0.4" quality="60" background="0 0 0" brightness="4" gamma="2.5" new_linear="1" reactions="A/B:exclude">
+<flame name="due gruppi" version="Apophysis MS" size="320 320" center="0 0" scale="90" oversample="1" filter="0.4" quality="60" background="0 0 0" brightness="4" gamma="2.5" new_linear="1" reactions="A/B:exclude:speed=10000">
    <xform weight="0.5" color="0.06" symmetry="-1" blur_circle="1" coefs="1 0 0 1 0 0" post="1 0 0 1 -0.45 0" opacity="1" />
    <xform weight="0.5" color="0.5" symmetry="-1" blur_circle="1" coefs="1 0 0 1 0 0" post="1 0 0 1 0.45 0" opacity="1" group="B" />
    <color index="0" rgb="255 196 60"/>
@@ -259,7 +259,7 @@
    <color index="254" rgb="254 197 60"/>
    <color index="255" rgb="255 196 60"/>
 </flame>
-<flame name="un gruppo" version="Apophysis MS" size="320 320" center="0 0" scale="90" oversample="1" filter="0.4" quality="60" background="0 0 0" brightness="4" gamma="2.5" new_linear="1" reactions="A/B:exclude">
+<flame name="un gruppo" version="Apophysis MS" size="320 320" center="0 0" scale="90" oversample="1" filter="0.4" quality="60" background="0 0 0" brightness="4" gamma="2.5" new_linear="1" reactions="A/B:exclude:speed=10000">
    <xform weight="0.5" color="0.06" symmetry="-1" blur_circle="1" coefs="1 0 0 1 0 0" post="1 0 0 1 -0.45 0" opacity="1" />
    <xform weight="0.5" color="0.5" symmetry="-1" blur_circle="1" coefs="1 0 0 1 0 0" post="1 0 0 1 0.45 0" opacity="1" />
    <color index="0" rgb="255 196 60"/>

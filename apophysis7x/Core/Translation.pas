@@ -538,7 +538,7 @@ begin
   Add('reaction-hint-original', 'No reaction: the colors are averaged, as Apophysis has always done.');
   Add('reaction-hint-gradient', 'Where the groups overlap the gradient turns by the chosen angle: 360° is the whole gradient.');
   Add('reaction-hint-gradient-to', 'The gradient moves forward to the chosen position. A color that is already past it goes on to the end, starts again and arrives there.');
-  Add('reaction-hint-gradient-color', 'The gradient turns and meanwhile becomes the chosen color, even one that it does not contain.');
+  Add('reaction-hint-gradient-color', 'The more the groups cross, the more the intersection becomes the chosen color: few points hint at it, many reach it. Meanwhile the gradient turns.');
   Add('reaction-hint-gradient-around', 'The gradient turns in rings around a point: click on the picture to choose it.');
   Add('reaction-hint-add', 'Adds the colors, like two lights: the intersection glows. Best on dark backgrounds.');
   Add('reaction-hint-screen', 'Lightens like the additive one, but more softly and without burning the colors.');
@@ -565,7 +565,7 @@ begin
   Add('reaction-param-y', 'Point, vertical');
   Add('reaction-param-radius', 'Radius');
   Add('reaction-tip-strength', 'How much of the reaction is seen: 0 leaves the original color.');
-  Add('reaction-tip-speed', 'How soon the points react when they overlap. Slow: only where the two groups are equally dense, with soft edges. Fast: as soon as they touch, with sharp edges.');
+  Add('reaction-tip-speed', 'The more points cross, the more they react: the speed says how soon. Low: the full effect only where many cross, with soft edges. Very high: it is full at once, as soon as the groups touch.');
   Add('reaction-tip-angle', 'How far the colors turn: 360° is a whole turn, negative values go the other way.');
   Add('reaction-tip-position', 'Where the colors arrive, from 0 to 1 as for the transform color. You can also click on the gradient.');
   Add('reaction-tip-color', 'The color that the intersection becomes.');

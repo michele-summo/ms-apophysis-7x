@@ -12,7 +12,7 @@ lit() { [ "$(magick "$1" -alpha off -colorspace Gray -format '%[fx:mean>0.002?1:
 grain() { magick "$1" -alpha off -colorspace Gray \( +clone -roll +1+0 \) -compose difference -composite -format '%[fx:int(mean*100000)]' info:; }
 suite() {
   cp "$F" "$T/due.flame"; cd "$T"
-  run --version;                                  ok versione     '[ $rc = 0 ] && grep -q "^Apophysis MS 1\.3" out'
+  run --version;                                  ok versione     '[ $rc = 0 ] && grep -q "^Apophysis MS 1\.4" out'
   run --help;                                     ok aiuto        '[ $rc = 0 ] && grep -q -- --output out'
   run --info due.flame;                           ok info         '[ $rc = 0 ] && [ $(wc -l < out) = 2 ] && grep -q Beta out'
   run --plugins;                                  ok plugin       '[ $rc = 0 ] && [ $(wc -l < out) -ge 1 ]'
@@ -38,7 +38,7 @@ suite() {
   hole() { magick "$1" -crop 20x20+150+150 +repage -colorspace Gray -format '%[fx:mean<0.02]' info:; }
   run gruppi.flame -i 1 -o g.png;                 ok reazioni-salvate '[ $rc = 0 ] && [ "$(hole g.png)" = 1 ]'
   run gruppi.flame -i 1 -o g.png --reactions none; ok reazioni-tolte '[ $rc = 0 ] && [ "$(hole g.png)" = 0 ]'
-  run gruppi.flame -i 1 -o g.png --reactions A/B:gradient-color:color=FF0000; ok reazioni-scelte '[ $rc = 0 ] && [ "$(magick g.png -crop 20x20+150+150 +repage -format "%[fx:mean.r>0.5&&mean.b<0.1]" info:)" = 1 ]'
+  run gruppi.flame -i 1 -o g.png --reactions A/B:gradient-color:color=FF0000:speed=2000; ok reazioni-scelte '[ $rc = 0 ] && [ "$(magick g.png -crop 20x20+150+150 +repage -format "%[fx:mean.r>0.5&&mean.b<0.1]" info:)" = 1 ]'
   run gruppi.flame -i 2 -o g.png;                 ok un-gruppo    '[ $rc = 0 ] && [ "$(hole g.png)" = 0 ]'
   run gruppi.flame -o x.png --reactions A/B:boh;  ok reazione-ignota '[ $rc = 2 ] && grep -q "invalid reactions" err'
   # piu' copie insieme non si disturbano (impostazioni ed elenco dei plugin sono in comune)

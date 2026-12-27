@@ -8,8 +8,8 @@
   The renderer keeps the points of each group apart (TReactionLayers); the picture is made from the total, as
   usual, and then the colour of each developed pixel is corrected here (TReactor), before the noise filters,
   gamma, curves and background. The amount of overlap comes from the opacity that the two parts would have
-  by themselves: it is complete where they are equally strong, whatever the brightness of the flame, and fades
-  where one of them does; the speed says how soon they react.
+  by themselves, and it is that of the weaker one: the more points cross, the more they react. The speed says how
+  soon: at its highest the reaction is complete even where few points cross.
 
   This program is free software; you can redistribute it and/or modify it under the terms of the
   GNU General Public License as published by the Free Software Foundation; either version 2 of the
@@ -42,7 +42,7 @@ type
 
   TReactionParam = (
     rpStrength,        // %
-    rpSpeed,           // %, 100 is proportional to the overlap
+    rpSpeed,           // %, 100 is proportional to the overlap, the highest is at once
     rpAngle,           // degrees; 360 is the whole gradient, or all the hues
     rpPosition,        // position in the gradient, thousandths
     rpColor,           // $RRGGBB
@@ -121,7 +121,7 @@ const
   ReactionParamNames: array[TReactionParam] of string = ('strength', 'speed', 'angle', 'position', 'color', 'x', 'y', 'radius');
 
   ReactionRanges: array[TReactionParam] of TReactionRange = (
-    (Low: 0; High: 100), (Low: 5; High: 2000), (Low: -360; High: 360), (Low: 0; High: 1000), (Low: 0; High: $FFFFFF),
+    (Low: 0; High: 100), (Low: 5; High: 10000), (Low: -360; High: 360), (Low: 0; High: 1000), (Low: 0; High: $FFFFFF),
     (Low: 0; High: 100), (Low: 0; High: 100), (Low: 1; High: 300));
 
 function DefaultReactions: TReactions;
@@ -129,8 +129,6 @@ function ReactionDefault(m: TReactionMode; p: TReactionParam): integer;
 function ReactionModeFromName(const s: string; out mode: TReactionMode): boolean;
 function GroupName(group: integer): string;
 function GroupFromName(const s: string): integer;     // -1 if there is no such group
-// How much two parts overlap: 1 when they are equally strong, 0 when one is missing
-function Balance(a, b: double): double;
 // Where a point of the gradient goes: always forward, starting again from the beginning after the end
 function GradientForward(from, target, part: double): double;
 
@@ -188,12 +186,6 @@ begin
   Result := -1;
   if Length(s) = 1 then Result := Ord(UpCase(s[1])) - Ord('A');
   if (Result < 0) or (Result >= MAX_GROUPS) then Result := -1;
-end;
-
-function Balance(a, b: double): double;
-begin
-  Result := Sqr(a) + Sqr(b);
-  if Result > 0 then Result := Min(1, 2 * a * b / Result);
 end;
 
 function GradientForward(from, target, part: double): double;
@@ -538,7 +530,8 @@ begin
     if FGroups[i].Mode = rmOriginal then strength := 0;
     overlap := 0;
     if (parts[i].Count > 0) and (count > 0) then
-      overlap := Balance(Opacity(parts[i - 1].Below) * visible, Opacity(parts[i].Light));
+      // the more points cross, the more they react
+      overlap := Min(Opacity(parts[i - 1].Below) * visible, Opacity(parts[i].Light));
     reached := 1 - Power(1 - overlap, FGroups[i].Params[rpSpeed] / 100);
 
     if parts[i].Count > 0 then begin

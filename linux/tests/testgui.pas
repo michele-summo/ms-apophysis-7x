@@ -380,7 +380,7 @@ begin
     // la striscia sceglie la posizione, l'immagine il punto
     w.cbMode.ItemIndex := Ord(rmGradientTo); w.SettingsChange(w.cbMode); w.StripMouseDown(w.Strip, mbLeft, [ssLeft], w.Strip.Width div 4, 5); Pump(300);
     AssertEquals(250, w.Flame.reactions.Groups[1].Params[rpPosition], 6); w.btnReset.Click; AssertEquals(800, w.Flame.reactions.Groups[1].Params[rpPosition]); AssertFalse(w.btnReset.Enabled);
-    w.Sliders[rpSpeed].Position := 100; Pump(200); AssertEquals(2000, w.Flame.reactions.Groups[1].Params[rpSpeed]);
+    w.Sliders[rpSpeed].Position := 100; Pump(200); AssertEquals(10000, w.Flame.reactions.Groups[1].Params[rpSpeed]);
     w.cbMode.ItemIndex := Ord(rmGradientAround); w.SettingsChange(w.cbMode); w.chkCompare.Checked := False; w.ViewMouseDown(w.View, mbLeft, [ssLeft], 0, 0); Pump(200);
     AssertEquals(0, w.Flame.reactions.Groups[1].Params[rpCenterX], 2);
     // ordine: il gruppo che scende diventa la base
