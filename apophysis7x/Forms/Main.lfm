@@ -5602,6 +5602,11 @@ object MainForm: TMainForm
         ShortCut = 119
         OnClick = ToolButton19Click
       end
+      object mnuReactions: TMenuItem
+        Caption = 'Color reactions...'
+        ShortCut = 120
+        OnClick = mnuReactionsClick
+      end
       object N5: TMenuItem
         Caption = '-'
       end

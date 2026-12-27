@@ -28,7 +28,7 @@ interface
 uses
   NoiseReduction, FastRandom,
   LCLIntf, LCLType, WinCompat, Graphics, Classes, RenderingCommon,
-  ControlPoint, ImageMaker, PngImage, Translation;
+  ControlPoint, ImageMaker, PngImage, Translation, ColorReactions;
 
 ///////////////////////////////////////////////////////////////////////////////
 //
@@ -79,6 +79,7 @@ type
   TPlacedPoint = record
     x, y: integer;      // bucket
     color: integer;
+    layer: integer;     // group, if the points of each are kept
     z: double;
   end;
 
@@ -107,6 +108,12 @@ type
     FDepthMiddle, FDepthScale: double;
     FDepthGuide: TDepthGuide;   // made from them when it is needed
 
+    FLayers: TReactionLayers;   // points of each group, if the flame needs them
+    FLayerOf: array[0..MAX_GROUPS - 1] of integer;
+    FKeepLayers: boolean;
+
+    procedure PrepareLayers;
+    procedure ReduceNoise(work: TBucketArray; const layers: TReactionLayers);
     procedure AllocateBuckets;
     procedure ClearBuckets;
     procedure SetBucketsPtr(ptr: pointer);
@@ -243,6 +250,9 @@ type
     // the same for the distances, that the reduction in 3D needs
     property KeepDepths: boolean
        write FKeepDepths;
+    // the points of each group too, if they are more than one: the reactions can then be changed
+    property KeepLayers: boolean
+       write FKeepLayers;
     // false if they were not kept, or if the flame is flat
     property DepthsKnown: boolean
         read HasDepths;
@@ -395,6 +405,7 @@ begin
     ApproxMemory := 16 * sqr(oversample) * image_Height * int64(image_Width)
   else
     ApproxMemory := 32 * sqr(oversample) * image_Height * int64(image_Width);
+  ApproxMemory := ApproxMemory + fcp.ReactionMemory * sqr(oversample) * image_Height * int64(image_Width);
 
   assert(MaxMemory > 0);
   if MaxMemory <= 0 then exit;
@@ -457,11 +468,48 @@ begin
 
   fcp.height := fcp.height * FNumSlices;
 end;
+// Which groups have their own buckets: all those that can be seen, except the first, which is what the
+// others leave of the total
+procedure TBaseRenderer.PrepareLayers;
+var
+  i, n: integer;
+  groups: TGroupSet;
+  positions: boolean;
+begin
+  if FRenderOver then exit;    // more points on the same ones
+  FLayers.Clear;
+  for i := 0 to MAX_GROUPS - 1 do FLayerOf[i] := -1;
+  if not (FKeepLayers or fcp.HasReactions) then exit;
+  positions := FKeepLayers or fcp.ReactionsUseGradient;
+  groups := fcp.VisibleGroups;
+  n := 0;
+  for i := 0 to MAX_GROUPS - 1 do
+    if i in groups then begin
+      if n = 0 then FLayers.Rest := i
+      else begin
+        FLayerOf[i] := n - 1;
+        SetLength(FLayers.Groups, n);
+        FLayers.Groups[n - 1] := i;
+      end;
+      inc(n);
+    end;
+  if n < 2 then begin
+    FLayers.Clear;
+    exit;
+  end;
+  SetLength(FLayers.Buckets, n - 1);
+  for i := 0 to n - 2 do SetLength(FLayers.Buckets[i], BucketHeight, BucketWidth);
+  if not positions then exit;
+  SetLength(FLayers.Index, n);
+  for i := 0 to n - 1 do SetLength(FLayers.Index[i], BucketHeight, BucketWidth);
+end;
+
 procedure TBaseRenderer.AllocateBuckets;
 var
   i, j: integer;
 begin
   SetLength(buckets, BucketHeight, BucketWidth);
+  PrepareLayers;
   if FRenderOver and (Depths <> nil) then
     // more points on the same ones
   else if FDepthScale > 0 then begin
@@ -485,6 +533,12 @@ begin
         Blue  := 0;
         Count := 0;
       end;
+  for i := 0 to High(FLayers.Buckets) do
+    for j := 0 to High(FLayers.Buckets[i]) do
+      FillChar(FLayers.Buckets[i][j][0], Length(FLayers.Buckets[i][j]) * SizeOf(TBucket), 0);
+  for i := 0 to High(FLayers.Index) do
+    for j := 0 to High(FLayers.Index[i]) do
+      FillChar(FLayers.Index[i][j][0], Length(FLayers.Index[i][j]) * SizeOf(double), 0);
   for j := 0 to High(Depths) do
     for i := 0 to High(Depths[j]) do Depths[j][i] := NO_DEPTH;
   FDepthGuide := NoDepths;
@@ -512,7 +566,25 @@ var
   first: array[0..BANDS] of integer;
   i, n, band, turn, start: integer;
   px, py: double;
-  rotated, deep: boolean;
+  rotated, deep, layered: boolean;
+
+  procedure AddToLayer(const p: TPlacedPoint);
+  var
+    bucket: PBucket;
+    color: PColorMapColor;
+    all: integer;
+  begin
+    all := High(FLayers.Index);
+    if all >= 0 then FLayers.Index[all][p.y][p.x] := FLayers.Index[all][p.y][p.x] + p.color / 255;
+    if p.layer < 0 then exit;
+    if all >= 0 then FLayers.Index[p.layer][p.y][p.x] := FLayers.Index[p.layer][p.y][p.x] + p.color / 255;
+    bucket := @FLayers.Buckets[p.layer][p.y][p.x];
+    color := @ColorMap[p.color];
+    bucket.Red := bucket.Red + color.Red;
+    bucket.Green := bucket.Green + color.Green;
+    bucket.Blue := bucket.Blue + color.Blue;
+    bucket.Count := bucket.Count + 1;
+  end;
 
   procedure Add(const p: TPlacedPoint); inline;
   var
@@ -526,11 +598,13 @@ var
     bucket.Blue := bucket.Blue + color.Blue;
     bucket.Count := bucket.Count + 1;
     if deep then AddDepth(p.x, p.y, p.z, bucket.Count);
+    if layered then AddToLayer(p);
   end;
 
 begin
   rotated := FCP.FAngle <> 0;
   deep := FDepthScale > 0;
+  layered := FLayers.Used;
   if Length(work.placed) < Length(points) then begin
     SetLength(work.placed, Length(points));
     SetLength(work.order, Length(points));
@@ -556,6 +630,7 @@ begin
       else if c >= 1 then work.placed[n].color := 255
       else work.placed[n].color := Round(c * 255);
       if deep then work.placed[n].z := z;
+      if layered then work.placed[n].layer := FLayerOf[g];
       inc(n);
     end;
 
@@ -704,6 +779,7 @@ begin
 
     SetLength(buckets, 1, 1);
     Depths := nil;
+    FLayers.Clear;
 
     if assigned(FCP) then
       FCP.Free;
@@ -876,6 +952,7 @@ begin
   FCP.vibrancy := cp.vibrancy;
   FCP.contrast := cp.contrast;
   FCP.brightness := cp.brightness;
+  FCP.reactions := cp.reactions;
 
   FImageMaker.SetCP(FCP);
   FImageMaker.Init;
@@ -1032,7 +1109,7 @@ begin
     if SingleBuffer then
       TimeTrace(Format(TextByKey('common-trace-allocating'), [BucketSize * 16 / 1048576]))
     else
-      TimeTrace(Format(TextByKey('common-trace-allocating'), [BucketSize * 32 / 1048576]));
+      TimeTrace(Format(TextByKey('common-trace-allocating'), [BucketSize * (32 + fcp.ReactionMemory) / 1048576]));
 
     AllocateBuckets;
 
@@ -1057,12 +1134,40 @@ begin
 end;
 
 // From the counters to the picture, with the noise reduction
+// The adaptive density, on the total and on the parts of it that belong to each group
+procedure TBaseRenderer.ReduceNoise(work: TBucketArray; const layers: TReactionLayers);
+var
+  parts: array of TBucketArray;
+  i, x, y, n: integer;
+begin
+  n := Length(layers.Buckets);
+  SetLength(parts, n + Length(layers.Index));
+  for i := 0 to n - 1 do parts[i] := layers.Buckets[i];
+  // the positions in the gradient follow their points: for a moment they are a colour
+  for i := 0 to High(layers.Index) do begin
+    SetLength(parts[n + i], BucketHeight, BucketWidth);
+    for y := 0 to BucketHeight - 1 do
+      for x := 0 to BucketWidth - 1 do
+        if layers.Index[i][y][x] > 0 then begin
+          parts[n + i][y][x].Red := layers.Index[i][y][x];
+          parts[n + i][y][x].Count := 1;
+        end;
+  end;
+  ReduceBuckets(work, parts, FDepthGuide, BucketWidth, BucketHeight, FNoise, oversample, FNumThreads);
+  for i := 0 to High(layers.Index) do
+    for y := 0 to BucketHeight - 1 do
+      for x := 0 to BucketWidth - 1 do layers.Index[i][y][x] := parts[n + i][y][x].Red;
+end;
+
 procedure TBaseRenderer.Develop(YOffset: integer);
 var
   work: TBucketArray;
-  i: integer;
+  layers: TReactionLayers;
+  i, j: integer;
 begin
   work := Buckets;
+  layers := FLayers;
+  if not fcp.HasReactions then layers.Clear;    // kept for later
   if FNoise.Active then TimeTrace(TextByKey('common-trace-reducingnoise'));
   if FNoise.InDepth and (FDepthGuide.Mean = nil) then FDepthGuide := BuildDepths(Buckets, Depths, oversample);
   if FNoise.OnBuckets and not FBucketsReduced then begin
@@ -1070,19 +1175,35 @@ begin
       work := nil;
       SetLength(work, Length(Buckets));
       for i := 0 to High(work) do work[i] := Copy(Buckets[i]);
+      layers.Buckets := Copy(layers.Buckets);
+      for i := 0 to High(layers.Buckets) do begin
+        layers.Buckets[i] := Copy(layers.Buckets[i]);
+        for j := 0 to High(layers.Buckets[i]) do layers.Buckets[i][j] := Copy(layers.Buckets[i][j]);
+      end;
+      layers.Index := Copy(layers.Index);
+      for i := 0 to High(layers.Index) do begin
+        layers.Index[i] := Copy(layers.Index[i]);
+        for j := 0 to High(layers.Index[i]) do layers.Index[i][j] := Copy(layers.Index[i][j]);
+      end;
     end
-    else
+    else begin
       FBucketsReduced := true;
-    ReduceBuckets(work, FDepthGuide, BucketWidth, BucketHeight, FNoise, oversample, FNumThreads);
+      layers := FLayers;     // all of them: this is done once
+    end;
+    ReduceNoise(work, layers);
+    if not fcp.HasReactions then layers.Clear;
   end;
   FImageMaker.SetBucketData(work, BucketWidth, BucketHeight, 64, FMargin);
   FImageMaker.Reduced := FBucketsReduced or (work <> Buckets);
+  FImageMaker.Layers := layers;
   FImageMaker.Noise := FNoise;
   FImageMaker.Depths := FDepthGuide;
   FImageMaker.Threads := FNumThreads;
   FImageMaker.OnProgress := FOnProgress;
   FImageMaker.CreateImage(YOffset);
   if work <> Buckets then FImageMaker.SetBucketData(GetBucketsPtr, BucketWidth, BucketHeight, 64, FMargin);
+  layers.Clear;
+  FImageMaker.Layers := layers;    // nobody else keeps them
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -1092,6 +1213,7 @@ begin
   imgmkr.SetCP(FCP);
   imgmkr.Init;
   imgmkr.SetBucketData(FRenderer.GetBucketsPtr, FRenderer.BucketWidth, FRenderer.BucketHeight, 64, FRenderer.FMargin);
+  if FCP.HasReactions then imgmkr.Layers := FRenderer.FLayers;
   imgmkr.CreateImage;
 end;
 

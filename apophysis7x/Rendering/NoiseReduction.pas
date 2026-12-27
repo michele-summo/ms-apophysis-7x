@@ -123,8 +123,12 @@ const
 // One place for each pixel, from the distances of the buckets
 function BuildDepths(buckets: TBucketArray; depths: TDepthArray; oversample: integer): TDepthGuide;
 // Adaptive density. The buckets are changed in place. Without distances it works in 2D.
+// "Parts" are buckets that hold a part of the same points: they are spread with the discs of the total, so that
+// they remain its parts.
 procedure ReduceBuckets(buckets: TBucketArray; const depths: TDepthGuide; width, height: integer; const noise: TNoiseSettings;
-  oversample, threads: integer);
+  oversample, threads: integer); overload;
+procedure ReduceBuckets(buckets: TBucketArray; const parts: array of TBucketArray; const depths: TDepthGuide; width, height: integer;
+  const noise: TNoiseSettings; oversample, threads: integer); overload;
 // The other methods. The arrays include "border" pixels on each side, which are only read.
 procedure ReducePixels(pixels: TNoisePixels; const depths: TDepthGuide; width, height, border: integer; const noise: TNoiseSettings;
   gamma, vibrancy: double; const background: TNoiseColor; threads: integer);
@@ -150,6 +154,7 @@ type
 
   TNoiseJob = class
     buckets: TBucketArray;
+    whole: TBucketArray;                // decides the discs
     width, height, maxRadius: integer;
     needed: double;                     // points in a disc
     sums: array of array of double;     // summed area table of the counters
@@ -466,6 +471,7 @@ var
   line, radius, d, total: double;
 begin
   buckets := ABuckets;
+  whole := ABuckets;
   width := w;
   height := h;
   keep := noise.Detail / 100;
@@ -659,7 +665,7 @@ end;
 procedure TNoiseBand.Spread(y: integer; row: PBucket);
 var
   x, r, dy, dx0, dx1, dx, n, k: integer;
-  w: double;
+  w, count: double;
   source: TBucket;
   target: PBucket;
   factor: PSingle;
@@ -669,7 +675,9 @@ begin
   for x := 0 to job.width - 1 do begin
     source := row[x];
     if source.Count <= 0 then continue;
-    k := Kernel(x, y, source.Count, r);
+    if job.whole = job.buckets then count := source.Count
+    else count := job.whole[y][x].Count;
+    k := Kernel(x, y, count, r);
 
     if k = 0 then begin
       if (y < first) or (y >= last) then continue;
@@ -772,19 +780,29 @@ end;
 
 procedure ReduceBuckets(buckets: TBucketArray; const depths: TDepthGuide; width, height: integer; const noise: TNoiseSettings;
   oversample, threads: integer);
+begin
+  ReduceBuckets(buckets, [], depths, width, height, noise, oversample, threads);
+end;
+
+procedure ReduceBuckets(buckets: TBucketArray; const parts: array of TBucketArray; const depths: TDepthGuide; width, height: integer;
+  const noise: TNoiseSettings; oversample, threads: integer);
 var
   job: TNoiseJob;
   bands: TThreads;
-  i, n: integer;
+  i, n, turn: integer;
 begin
   if not noise.OnBuckets or (width < 1) or (height < 1) then exit;
   job := TNoiseJob.Create(buckets, depths, width, height, noise, oversample);
   try
     n := BandCount(height, 2 * job.maxRadius, threads);
     SetLength(bands, n);
-    for i := 0 to n - 1 do
-      bands[i] := TNoiseBand.Create(job, int64(height) * i div n, int64(height) * (i + 1) div n);
-    RunAll(bands, 'adaptive density');
+    // the total is the last one, because the others need it as it was
+    for turn := 0 to Length(parts) do begin
+      if turn < Length(parts) then job.buckets := parts[turn] else job.buckets := buckets;
+      for i := 0 to n - 1 do
+        bands[i] := TNoiseBand.Create(job, int64(height) * i div n, int64(height) * (i + 1) div n);
+      RunAll(bands, 'adaptive density');
+    end;
   finally
     job.Free;
   end;

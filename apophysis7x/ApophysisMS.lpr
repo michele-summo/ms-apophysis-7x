@@ -18,7 +18,7 @@ uses
   varElliptic, varWaves2, varAuger, varPreSpherical, varPreSinusoidal, varPreDisc, varPreBwraps,
   varPreCrop, varPreFalloff2, varPostBwraps, varPostCurl, varPostCurl3D, varPostCrop, varPostFalloff2,
   varGenericPlugin, Main, Tracer, About, Adjust, Browser, Editor,
-  FormExport, formPostProcess, NoiseForm, FormRender, Fullscreen, ImageColoring, LoadTracker, Mutate,
+  FormExport, formPostProcess, NoiseForm, ReactionForm, FormRender, Fullscreen, ImageColoring, LoadTracker, Mutate,
   Options, Save, SavePreset, SplashForm, Template, Curves;
 
 begin

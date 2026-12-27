@@ -12,7 +12,7 @@ lit() { [ "$(magick "$1" -alpha off -colorspace Gray -format '%[fx:mean>0.002?1:
 grain() { magick "$1" -alpha off -colorspace Gray \( +clone -roll +1+0 \) -compose difference -composite -format '%[fx:int(mean*100000)]' info:; }
 suite() {
   cp "$F" "$T/due.flame"; cd "$T"
-  run --version;                                  ok versione     '[ $rc = 0 ] && grep -q "^Apophysis MS 1\.2" out'
+  run --version;                                  ok versione     '[ $rc = 0 ] && grep -q "^Apophysis MS 1\.3" out'
   run --help;                                     ok aiuto        '[ $rc = 0 ] && grep -q -- --output out'
   run --info due.flame;                           ok info         '[ $rc = 0 ] && [ $(wc -l < out) = 2 ] && grep -q Beta out'
   run --plugins;                                  ok plugin       '[ $rc = 0 ] && [ $(wc -l < out) -ge 1 ]'
@@ -34,6 +34,13 @@ suite() {
   run due.flame -o x.png --noise adaptive --noise-tolerance 5; ok rumore-tolleranza '[ $rc = 2 ]'
   run due.flame -o x.png --noise adaptive --noise-space 4d; ok rumore-spazio '[ $rc = 2 ]'
   run due.flame --noise-points 40 --noise adaptive -o x.png -w 40 -q 2; ok rumore-ordine '[ $rc = 0 ] && [ -s x.png ]'; rm -f x.png
+  cp "$D/tests/gruppi.flame" .
+  hole() { magick "$1" -crop 20x20+150+150 +repage -colorspace Gray -format '%[fx:mean<0.02]' info:; }
+  run gruppi.flame -i 1 -o g.png;                 ok reazioni-salvate '[ $rc = 0 ] && [ "$(hole g.png)" = 1 ]'
+  run gruppi.flame -i 1 -o g.png --reactions none; ok reazioni-tolte '[ $rc = 0 ] && [ "$(hole g.png)" = 0 ]'
+  run gruppi.flame -i 1 -o g.png --reactions A/B:gradient-color:color=FF0000; ok reazioni-scelte '[ $rc = 0 ] && [ "$(magick g.png -crop 20x20+150+150 +repage -format "%[fx:mean.r>0.5&&mean.b<0.1]" info:)" = 1 ]'
+  run gruppi.flame -i 2 -o g.png;                 ok un-gruppo    '[ $rc = 0 ] && [ "$(hole g.png)" = 0 ]'
+  run gruppi.flame -o x.png --reactions A/B:boh;  ok reazione-ignota '[ $rc = 2 ] && grep -q "invalid reactions" err'
   # piu' copie insieme non si disturbano (impostazioni ed elenco dei plugin sono in comune)
   p=(); for i in 1 2 3 4; do env -u WAYLAND_DISPLAY HOME="${KEEPHOME:-$T}" timeout 60 "${CMD[@]}" due.flame -o m$i.png -w 80 -q 2 --quiet >/dev/null 2>&1 & p+=($!); done
   rc=0; for i in "${p[@]}"; do wait $i || rc=1; done; ok insieme '[ $rc = 0 ] && [ -s m1.png ] && [ -s m2.png ] && [ -s m3.png ] && [ -s m4.png ]'

@@ -5,7 +5,7 @@ interface
 uses Classes, SysUtils, Math, TypInfo, Forms, Controls, StdCtrls, ComCtrls, Buttons, ExtCtrls, Menus, Graphics, LCLIntf, fpcunit, testregistry, ScanBuf,
   Main, Tracer, About, Adjust, Browser, Editor, FormExport, formPostProcess, FormRender, Fullscreen, ImageColoring,
   LoadTracker, Mutate, Options, Save, SavePreset, SplashForm, Template, Curves, Global, varGenericPlugin,
-  Translation, NoiseForm, NoiseReduction, RenderingInterface, RenderingImplementation;
+  Translation, NoiseForm, ReactionForm, ColorReactions, ControlPoint, testengine, NoiseReduction, RenderingInterface, RenderingImplementation;
 type
   TErrorSink = class procedure Handle(Sender: TObject; E: Exception); end;
   TFormCase = class(TTestCase)
@@ -26,6 +26,8 @@ type
     procedure NoisePreview;
     procedure NoisePreviewAsUsersOpenIt;
     procedure NoiseAfterTheRender;
+    procedure ReactionWindow;
+    procedure GroupInTheEditor;
   end;
 procedure CreateForms;
 procedure Pump(ms: Integer);
@@ -348,6 +350,59 @@ begin
     AssertFalse('riduzione non applicata', SameBitmap(w.Original, w.Reduced));
     AssertEquals(LastError, '', LastError);
   finally w.Free; r.Free; end;
+end;
+
+procedure WaitFor(w: TReactionWindow);
+var t: QWord;
+begin
+  t := GetTickCount64; repeat Pump(50) until (w.Ready <> nil) or (GetTickCount64 - t > 20000);
+  TAssert.AssertTrue('anteprima non calcolata', w.Ready <> nil); Pump(300);
+end;
+
+procedure TTestGui.ReactionWindow;
+var w: TReactionWindow; b: TBitmap; m: Integer; f: TStringList; cp: TControlPoint; p: TReactionParam;
+begin
+  f := TStringList.Create; f.LoadFromFile(ExtractFilePath(GetEnvironmentVariable('APO_FLAME')) + 'gruppi.flame');
+  cp := ParseFlame(Copy(f.Text, Pos('<flame ', f.Text), Pos('</flame>', f.Text) + 8 - Pos('<flame ', f.Text))); f.Free;
+  w := TReactionWindow.Create(Application); b := TBitmap.Create; LastError := '';
+  try
+    AssertTrue(cp.HasReactions); cp.reactions := DefaultReactions; w.StartPreview(cp, 320, 320); w.Show; WaitFor(w);
+    AssertTrue('senza reazioni resta l''originale', SameBitmap(w.Original, w.Changed));
+    AssertEquals(2, w.lbTransforms.Items.Count); AssertEquals(2, w.lbGroups.Items.Count); AssertEquals(21, w.cbMode.Items.Count); AssertEquals('il piu'' alto', 1, w.Group); AssertEquals(0, w.cbMode.ItemIndex);
+    for m := 1 to w.cbMode.Items.Count - 1 do begin
+      b.Assign(w.Changed); w.cbMode.ItemIndex := m; w.SettingsChange(w.cbMode); Pump(260);
+      AssertFalse(w.cbMode.Items[m] + ': l''anteprima non cambia', SameBitmap(b, w.Changed)); AssertFalse('descrizione', w.lblHint.Caption = '');
+      // le righe dei parametri non coprono il resto della finestra
+      for p := Low(p) to High(p) do if w.Sliders[p].Visible then AssertTrue(w.cbMode.Items[m], w.Sliders[p].BoundsRect.Bottom <= w.chkCompare.Top);
+      if w.Strip.Visible then AssertTrue(w.cbMode.Items[m], w.Strip.BoundsRect.Bottom <= w.chkCompare.Top);
+      if TReactionMode(m) in [rmGradientTo, rmGradientColor, rmGradientAround] then Photograph(w, '-' + ReactionModeNames[TReactionMode(m)]);
+    end;
+    // la striscia sceglie la posizione, l'immagine il punto
+    w.cbMode.ItemIndex := Ord(rmGradientTo); w.SettingsChange(w.cbMode); w.StripMouseDown(w.Strip, mbLeft, [ssLeft], w.Strip.Width div 4, 5); Pump(300);
+    AssertEquals(250, w.Flame.reactions.Groups[1].Params[rpPosition], 6); w.btnReset.Click; AssertEquals(800, w.Flame.reactions.Groups[1].Params[rpPosition]); AssertFalse(w.btnReset.Enabled);
+    w.Sliders[rpSpeed].Position := 100; Pump(200); AssertEquals(2000, w.Flame.reactions.Groups[1].Params[rpSpeed]);
+    w.cbMode.ItemIndex := Ord(rmGradientAround); w.SettingsChange(w.cbMode); w.chkCompare.Checked := False; w.ViewMouseDown(w.View, mbLeft, [ssLeft], 0, 0); Pump(200);
+    AssertEquals(0, w.Flame.reactions.Groups[1].Params[rpCenterX], 2);
+    // ordine: il gruppo che scende diventa la base
+    w.btnDown.Click; AssertEquals(1, w.Flame.reactions.Order[0]); AssertFalse(w.cbMode.Enabled); AssertFalse(w.Sliders[rpStrength].Visible); AssertFalse(w.btnDown.Enabled); w.btnUp.Click; AssertEquals(0, w.Flame.reactions.Order[0]); AssertTrue(w.cbMode.Enabled);
+    // tutto in un gruppo: si ricalcola e lo si dice
+    w.lbTransforms.ItemIndex := 1; w.lbTransformsClick(nil); w.cbGroup.ItemIndex := 0; w.cbGroupChange(nil); Pump(600); WaitFor(w);
+    AssertFalse(w.Flame.HasReactions); AssertEquals(TextByKey('reaction-onegroup'), w.lblInfo.Caption); AssertEquals(1, w.lbGroups.Items.Count);
+    w.cbGroup.ItemIndex := 3; w.cbGroupChange(nil); w.cbMode.ItemIndex := Ord(rmScreen); w.SettingsChange(w.cbMode); Pump(600); WaitFor(w); AssertEquals('A/B:gradient-around:x=0:y=0/C/D:screen', w.Flame.reactions.AsText);
+    AssertFalse(SameBitmap(w.Original, w.Changed)); AssertEquals(LastError, '', LastError);
+  finally b.Free; w.Free; end;
+  // chiusa durante il calcolo
+  w := TReactionWindow.Create(Application); cp.sample_density := 5000; w.StartPreview(cp, 600, 600); w.Show; Pump(150); w.Close; w.Free; cp.Free;
+end;
+
+procedure TTestGui.GroupInTheEditor;
+var n: Integer;
+begin
+  LastError := ''; EditForm.Show; Pump(200); EditForm.SelectedTriangle := 0; EditForm.UpdateDisplay; Pump(100);
+  AssertEquals(8, EditForm.cbGroup.Items.Count); AssertTrue(EditForm.cbGroup.Enabled); AssertEquals(0, EditForm.cbGroup.ItemIndex); n := MainForm.UndoIndex;
+  EditForm.cbGroup.ItemIndex := 2; EditForm.cbGroupChange(nil); AssertEquals(2, MainCp.xform[0].group); AssertEquals('annullabile', n + 1, MainForm.UndoIndex);
+  EditForm.PageControl.ActivePage := EditForm.tabColors; Pump(200); Photograph(EditForm, '-colors');
+  MainForm.Undo; Pump(100); AssertEquals('annulla', 0, MainCp.xform[0].group); AssertEquals(LastError, '', LastError); EditForm.Close;
 end;
 
 procedure TTestGui.RenderToFile;

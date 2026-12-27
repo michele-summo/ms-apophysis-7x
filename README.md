@@ -5,7 +5,7 @@ If you are interested in Fractals, please visit https://www.michelesummo.it
 
 Fork of: https://github.com/xyrus02/apophysis-7x and https://github.com/xyrus02/apophysis-plugins
 
-Version 1.2. Adds pre-linked transforms, more plugins, noise reduction, seven languages, a command line and builds for Windows and Linux.
+Version 1.3. Adds pre-linked transforms, more plugins, noise reduction, color reactions, seven languages, a command line and builds for Windows and Linux.
 
 ## Command line
 
@@ -29,6 +29,43 @@ command line is always in English.
 The texts are in `apophysis7x/Languages/<code>.txt`, one `key=text` for each line, and the English ones in
 `apophysis7x/Core/Translation.pas`. After a change run `linux/languages.sh`, which makes `Resources/languages.res` again. What is
 missing from a language appears in English. The `.xml` files of Apophysis 7X still work, in a folder `Languages` beside the program.
+
+## Color reactions
+
+The points of a flame overlap, and Apophysis averages their colors. Here the overlap can do something else: each transform
+belongs to a group, A to H (*Colors* tab of the editor), and each group reacts with those below it where they meet.
+*View > Color reactions...* (F9) shows the groups, their order and what each one does, with a preview and an explanation.
+Only the intersection changes. With all the transforms in one group, as in every existing flame, nothing does.
+
+| Reaction | What happens in the intersection |
+|---|---|
+| `original` | average of the colors, as always |
+| `gradient` | the gradient turns by `angle`; 360° is the whole gradient |
+| `gradient-to` | the gradient moves forward to `position` (0-1000): colors that are past it go on to the end, start again and arrive there |
+| `gradient-color` | the gradient turns by `angle` and becomes `color`, even one that it does not contain |
+| `gradient-around` | the gradient turns in rings around a point of the picture (`x`, `y`, `radius`) |
+| `add`, `screen` | lighten: like two lights, or more softly |
+| `difference` | what the two colors do not have in common |
+| `opposite` | hue opposite to that of the mixture |
+| `saturate` | the mixture, as saturated as possible |
+| `exclude` | a hole: the background is seen |
+| `vivid`, `hue` | the hue between the two, without the gray of the average; the same, turned by `angle` |
+| `gray` | no saturation |
+| `top-hue`, `top-light`, `top-color` | hue, brightness, or hue and saturation of the group above |
+| `cover` | the group above hides the others |
+| `subtract`, `multiply` | the color above is taken away from the one below; like two inks |
+| `intersect` | only the intersection is left |
+
+All of them have `strength` (0-100 %) and `speed` (5-2000 %, default 100): when it is low only the parts where the groups are
+equally dense react, with soft edges; when it is high they react as soon as they touch. The order of the groups matters for `top-...`,
+`cover` and `subtract`.
+
+Groups and reactions are saved in the flame. The command line can replace them, from the lowest group to the highest:
+
+    ApophysisMS flame.flame -o image.png --reactions A/B:screen:speed=300/C:gradient-color:color=FF8000
+
+Each group after the first takes 32 bytes more for each point of the picture multiplied by the square of the oversample; with
+the gradient reactions 8 more for each group.
 
 ## Noise reduction
 

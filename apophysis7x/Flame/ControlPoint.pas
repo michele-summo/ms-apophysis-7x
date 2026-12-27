@@ -30,7 +30,7 @@ interface
 
 uses
   Classes, LCLIntf, LCLType, WinCompat, cmap, XForm, XFormMan, Binary,
-  SysUtils, math, Bezier, FastRandom;
+  SysUtils, math, Bezier, FastRandom, ColorReactions;
 
 const
   SUB_BATCH_SIZE = 10000;
@@ -97,6 +97,7 @@ type
     curveWeights: array [0..3] of BezierWeights;
 
     Transparency: boolean;
+    reactions: TReactions;    // colours where the groups of transforms overlap
 
     cameraPitch, cameraYaw, cameraPersp, cameraDOF: double;
     cameraZpos: double;
@@ -207,6 +208,11 @@ type
 
     // CP-specific functions moved from unit Main
     function NumXForms: integer;
+    // the groups that can be seen, and what they need
+    function VisibleGroups: TGroupSet;
+    function HasReactions: boolean;              // the picture depends on them
+    function ReactionsUseGradient: boolean;
+    function ReactionMemory: integer;            // bytes for each bucket, besides those of the total
     function TrianglesFromCP(var Triangles: TTriangles): integer;
     procedure GetFromTriangles(const Triangles: TTriangles; const t: integer);
 
@@ -321,6 +327,7 @@ begin
   end;
   invalidXform := TXForm.Create;
   soloXform := -1;
+  reactions := DefaultReactions;
 
   pulse[0][0] := 0;
   pulse[0][1] := 60;
@@ -586,6 +593,7 @@ begin
         else pPoint^ := p;
         ProjectionFunc(pPoint);
         pPoint^.o := xf.transOpacity;
+        pPoint^.g := xf.group;
         Inc(pPoint);
         Inc(done);
       end;
@@ -601,6 +609,7 @@ begin
     Points[i].z := 0;
     Points[i].c := 0;
     Points[i].o := 0;
+    Points[i].g := 0;
   end;
 end;
 
@@ -1179,6 +1188,12 @@ begin
     end else if AnsiCompareText(CurrentToken, 'opacity') = 0 then begin
       Inc(ParsePos);
       xform[CurrentXForm].transOpacity := (StrToFloat(ParseValues[ParsePos]));
+    end else if AnsiCompareText(CurrentToken, 'group') = 0 then begin
+      Inc(ParsePos);
+      xform[CurrentXForm].group := Max(0, GroupFromName(ParseValues[ParsePos]));
+    end else if AnsiCompareText(CurrentToken, 'reactions') = 0 then begin
+      Inc(ParsePos);
+      reactions.FromText(ParseValues[ParsePos]);
     end else if AnsiCompareText(CurrentToken, 'var_color') = 0 then begin
       Inc(ParsePos);
       xform[CurrentXForm].pluginColor := (StrToFloat(ParseValues[ParsePos]));
@@ -1711,6 +1726,7 @@ begin
 
   Result := TControlPoint.Create;
   Result.time := Tm;
+  Result.reactions := cp1.reactions;
 
   if cp1.cmap_inter = 0 then
     for i := 0 to 255 do begin
@@ -1793,6 +1809,8 @@ begin
   for i := 0 to NXFORMS do begin
     Result.xform[i].density := c0 * cp1.xform[i].density + c1 * cp2.xform[i].density;
     if Result.xform[i].density > 0 then begin
+      if cp1.xform[i].density > 0 then Result.xform[i].group := cp1.xform[i].group
+      else Result.xform[i].group := cp2.xform[i].group;
       Result.xform[i].color := c0 * cp1.xform[i].color + c1 * cp2.xform[i].color;
       Result.xform[i].symmetry := c0 * cp1.xform[i].symmetry + c1 * cp2.xform[i].symmetry;
   //    for j := 0 to NrVar - 1 do
@@ -1950,6 +1968,7 @@ begin
     [Fbrightness * BRIGHT_ADJUST, gamma, vibrancy, gamma_threshold, hue_rotation, cmap_inter, IfThen(invert_luminance, 1, 0)]));
   sl.add(format('finalxformenabled %d', [ifthen(finalxformenabled, 1, 0)]));
   sl.add(format('soloxform %d', [soloXform]));
+  if reactions.AsText <> '' then sl.add('reactions ' + reactions.AsText);
 
   (*str := '';
   for i := 0 to used_plugins.Count-1 do begin
@@ -2000,6 +2019,7 @@ begin
 
       sl.Add(format('opacity %g', [transOpacity]));
       sl.Add(format('var_color %g', [pluginColor]));
+      if group > 0 then sl.Add('group ' + GroupName(group));
 
     end;
   FormatSettings.DecimalSeparator := OldDecimalSperator;
@@ -2245,6 +2265,7 @@ begin
   Result.nick := nick;
   Result.url := url;
   Result.Transparency := Transparency;
+  Result.reactions := reactions;
   Result.gamma_threshold := gamma_threshold;
   Result.estimator := estimator;
   Result.estimator_min := estimator_min;
@@ -2304,6 +2325,7 @@ begin
   enable_de := cp1.enable_de;
   used_plugins := cp1.used_plugins;
   xdata := cp1.xdata;
+  reactions := cp1.reactions;
 
   background[0] := cp1.background[0];
   background[1] := cp1.background[1];
@@ -2353,6 +2375,7 @@ begin
   for i := 0 to NXFORMS do xform[i].Clear;
   FinalXformEnabled := false;
   soloxform := -1;
+  reactions := DefaultReactions;
 
   for i := 0 to 3 do
   begin
@@ -2671,6 +2694,58 @@ begin
       Break;
     end;
   end;
+end;
+
+function TControlPoint.VisibleGroups: TGroupSet;
+var
+  i: integer;
+begin
+  Result := [];
+  for i := 0 to NumXForms - 1 do
+    if xform[i].transOpacity > 0 then Include(Result, xform[i].group);
+end;
+
+function TControlPoint.HasReactions: boolean;
+var
+  i, found: integer;
+  groups: TGroupSet;
+begin
+  Result := false;
+  groups := VisibleGroups;
+  found := 0;
+  // the lowest has nothing to react with
+  for i := 0 to MAX_GROUPS - 1 do
+    if reactions.Order[i] in groups then begin
+      if (found > 0) and reactions.Groups[reactions.Order[i]].Active then Result := true;
+      inc(found);
+    end;
+end;
+
+function TControlPoint.ReactionsUseGradient: boolean;
+var
+  i: integer;
+  groups: TGroupSet;
+begin
+  Result := false;
+  groups := VisibleGroups;
+  for i := 0 to MAX_GROUPS - 1 do
+    if (i in groups) and reactions.Groups[i].UsesGradient and reactions.Groups[i].Active then Result := true;
+end;
+
+function TControlPoint.ReactionMemory: integer;
+var
+  i: integer;
+  groups: TGroupSet;
+begin
+  Result := 0;
+  if not HasReactions then exit;
+  groups := VisibleGroups;
+  for i := 0 to MAX_GROUPS - 1 do
+    if i in groups then begin
+      inc(Result, 32);
+      if ReactionsUseGradient then inc(Result, 8);
+    end;
+  dec(Result, 32);
 end;
 
 function TControlPoint.TrianglesFromCP(var Triangles: TTriangles): integer;

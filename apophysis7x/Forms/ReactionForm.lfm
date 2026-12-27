@@ -1,0 +1,231 @@
+object ReactionWindow: TReactionWindow
+  Left = 200
+  Top = 120
+  Width = 1010
+  Height = 630
+  Caption = 'Color reactions'
+  ClientHeight = 630
+  ClientWidth = 1010
+  Constraints.MinHeight = 630
+  Constraints.MinWidth = 700
+  OnCloseQuery = FormCloseQuery
+  OnCreate = FormCreate
+  OnDestroy = FormDestroy
+  OnShow = FormShow
+  Position = poMainFormCenter
+  object pnlSide: TPanel
+    Left = 652
+    Top = 0
+    Width = 358
+    Height = 630
+    Align = alRight
+    BevelOuter = bvNone
+    ShowHint = True
+    TabOrder = 0
+    object lblTransforms: TLabel
+      Left = 12
+      Top = 8
+      Width = 240
+      Height = 15
+      AutoSize = False
+      Caption = 'Transforms'
+    end
+    object lbTransforms: TListBox
+      Left = 12
+      Top = 26
+      Width = 240
+      Height = 76
+      ItemHeight = 0
+      OnClick = lbTransformsClick
+      TabOrder = 0
+    end
+    object lblGroup: TLabel
+      Left = 262
+      Top = 8
+      Width = 84
+      Height = 15
+      AutoSize = False
+      Caption = 'Group'
+    end
+    object cbGroup: TComboBox
+      Left = 262
+      Top = 26
+      Width = 84
+      Height = 25
+      Style = csDropDownList
+      OnChange = cbGroupChange
+      TabOrder = 1
+    end
+    object lblGroups: TLabel
+      Left = 12
+      Top = 108
+      Width = 334
+      Height = 15
+      AutoSize = False
+      Caption = 'Groups'
+    end
+    object lbGroups: TListBox
+      Left = 12
+      Top = 126
+      Width = 240
+      Height = 68
+      ItemHeight = 0
+      OnClick = lbGroupsClick
+      TabOrder = 2
+    end
+    object btnUp: TButton
+      Left = 262
+      Top = 126
+      Width = 84
+      Height = 26
+      Caption = 'Up'
+      OnClick = MoveClick
+      TabOrder = 3
+    end
+    object btnDown: TButton
+      Left = 262
+      Top = 158
+      Width = 84
+      Height = 26
+      Caption = 'Down'
+      OnClick = MoveClick
+      TabOrder = 4
+    end
+    object lblMode: TLabel
+      Left = 12
+      Top = 200
+      Width = 334
+      Height = 15
+      AutoSize = False
+      Caption = 'Reaction'
+    end
+    object cbMode: TComboBox
+      Left = 12
+      Top = 218
+      Width = 334
+      Height = 25
+      Style = csDropDownList
+      DropDownCount = 21
+      OnChange = SettingsChange
+      TabOrder = 5
+    end
+    object lblHint: TLabel
+      Left = 12
+      Top = 248
+      Width = 334
+      Height = 66
+      AutoSize = False
+      Caption = ''
+      WordWrap = True
+    end
+    object btnColor: TColorButton
+      Left = 188
+      Top = 400
+      Width = 158
+      Height = 25
+      BorderWidth = 2
+      ButtonColorSize = 16
+      ButtonColor = clWhite
+      OnColorChanged = SettingsChange
+    end
+    object Strip: TPaintBox
+      Left = 12
+      Top = 480
+      Width = 334
+      Height = 18
+      OnMouseDown = StripMouseDown
+      OnMouseMove = StripMouseMove
+      OnPaint = StripPaint
+    end
+    object chkCompare: TCheckBox
+      Left = 12
+      Top = 508
+      Width = 334
+      Height = 21
+      Caption = 'Compare'
+      Checked = True
+      State = cbChecked
+      OnClick = chkCompareClick
+      TabOrder = 16
+    end
+    object lblInfo: TLabel
+      Left = 12
+      Top = 532
+      Width = 334
+      Height = 34
+      AutoSize = False
+      Caption = ''
+      WordWrap = True
+    end
+    object Progress: TProgressBar
+      Left = 12
+      Top = 570
+      Width = 334
+      Height = 14
+      TabOrder = 17
+    end
+    object btnReset: TButton
+      Left = 12
+      Top = 592
+      Width = 104
+      Height = 26
+      Caption = 'Defaults'
+      OnClick = btnResetClick
+      TabOrder = 18
+    end
+    object btnOK: TButton
+      Left = 150
+      Top = 592
+      Width = 94
+      Height = 26
+      Caption = 'OK'
+      Default = True
+      ModalResult = 1
+      TabOrder = 19
+    end
+    object btnCancel: TButton
+      Left = 252
+      Top = 592
+      Width = 94
+      Height = 26
+      Caption = 'Cancel'
+      Cancel = True
+      ModalResult = 2
+      TabOrder = 20
+    end
+  end
+  object pnlView: TPanel
+    Left = 0
+    Top = 0
+    Width = 652
+    Height = 630
+    Align = alClient
+    BevelOuter = bvNone
+    TabOrder = 1
+    object View: TPaintBox
+      Left = 0
+      Top = 0
+      Width = 652
+      Height = 630
+      Align = alClient
+      OnMouseDown = ViewMouseDown
+      OnMouseMove = ViewMouseMove
+      OnMouseUp = ViewMouseUp
+      OnPaint = ViewPaint
+    end
+  end
+  object Timer: TTimer
+    Enabled = False
+    Interval = 120
+    OnTimer = TimerTimer
+    Left = 16
+    Top = 16
+  end
+  object RenderTimer: TTimer
+    Enabled = False
+    Interval = 400
+    OnTimer = RenderTimerTimer
+    Left = 56
+    Top = 16
+  end
+end

@@ -1483,7 +1483,7 @@ object EditForm: TEditForm
                 Left = 6
                 Top = 2
                 Width = 281
-                Height = 199
+                Height = 233
                 Anchors = [akLeft, akTop, akRight]
                 Caption = 'Transform color'
                 TabOrder = 0
@@ -1641,6 +1641,35 @@ object EditForm: TEditForm
                   OnMouseMove = DragPanelMouseMove
                   OnMouseUp = DragPanelMouseUp
                 end
+                object lblGroup: TLabel
+                  Left = 10
+                  Top = 187
+                  Width = 94
+                  Height = 15
+                  AutoSize = False
+                  Caption = 'Group:'
+                end
+                object cbGroup: TComboBox
+                  Left = 104
+                  Top = 184
+                  Width = 56
+                  Height = 21
+                  ParentShowHint = False
+                  ShowHint = True
+                  Style = csDropDownList
+                  TabOrder = 11
+                  OnChange = cbGroupChange
+                end
+                object btnReactions: TButton
+                  Left = 166
+                  Top = 183
+                  Width = 106
+                  Height = 24
+                  Anchors = [akLeft, akTop, akRight]
+                  Caption = 'Reactions...'
+                  TabOrder = 12
+                  OnClick = btnReactionsClick
+                end
                 object txtDC: TEdit
                   Left = 104
                   Top = 125
@@ -1655,7 +1684,7 @@ object EditForm: TEditForm
               end
               object GroupBox2: TGroupBox
                 Left = 6
-                Top = 207
+                Top = 241
                 Width = 281
                 Height = 121
                 Anchors = [akLeft, akTop, akRight]

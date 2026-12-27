@@ -3,10 +3,10 @@ unit MissingPlugin;
 interface
   uses LCLIntf, LCLType, WinCompat, Global, Classes, LoadTracker, ComCtrls, SysUtils,
        ControlPoint, Translation;
-  const RegisteredAttributes : array[0..13] of string = (
+  const RegisteredAttributes : array[0..14] of string = (
     'weight', 'color', 'symmetry', 'color_speed', 'coefs', 'chaos',
     'plotmode', 'opacity', 'post', 'var', 'var1', 'var_color',
-    'name', 'linear3D'
+    'name', 'linear3D', 'group'
   );
   var  MissingPluginList : TStringList;
        Parsing : boolean;

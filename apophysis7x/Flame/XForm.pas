@@ -50,6 +50,7 @@ const
 type
   TCPpoint = record
     x, y, z, c, o: double;
+    g: integer;      // group of the transform, see ColorReactions
   end;
   PCPpoint = ^TCPpoint;
 
@@ -77,6 +78,7 @@ type
     color2: double;                      // Second color coord for this function. 0 - 1
     vc: double;                          // Calculated color to be passed to the plugin
     symmetry: double;
+    group: integer;                      // 0 to 7, see ColorReactions
     c00, c01, c10, c11, c20, c21: double;// unnecessary duplicated variables
     p00, p01, p10, p11, p20, p21: double;// :-)
     postXswap: boolean;
@@ -230,7 +232,7 @@ type
 implementation
 
 uses
-  SysUtils, Math, StrUtils, FastMath;
+  SysUtils, Math, StrUtils, FastMath, ColorReactions;
 
 const
   EPS: double = 1E-300;
@@ -275,6 +277,7 @@ begin
   density := 0;
   color := 0;
   symmetry := 0;
+  group := 0;
   postXswap := false;
   autoZscale := false;
 
@@ -1097,6 +1100,7 @@ begin
   color := XForm.color;
   color2 := XForm.color2;
   symmetry := XForm.symmetry;
+  group := XForm.group;
   Orientationtype := XForm.Orientationtype;
   TransformName := XForm.TransformName;
 
@@ -1161,6 +1165,7 @@ begin
   end;
 
   Result := Result + Format('opacity="%g" ', [transOpacity]);
+  if group > 0 then Result := Result + 'group="' + GroupName(group) + '" ';
   
   if TransformName <> '' then
     Result := Result + 'name="' + TransformName + '"';

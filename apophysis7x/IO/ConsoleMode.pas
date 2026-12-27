@@ -16,7 +16,7 @@ implementation
 
 uses
   LCLIntf, LCLType, WinCompat, Classes, SysUtils, Math, Forms, Registry, Global, XFormMan, ControlPoint, RenderingCommon,
-  RenderingInterface, RenderingImplementation, NoiseReduction, varGenericPlugin, SplashForm, Main;
+  RenderingInterface, RenderingImplementation, NoiseReduction, ColorReactions, varGenericPlugin, SplashForm, Main;
 
 type
   TConsoleError = class(Exception);
@@ -29,6 +29,8 @@ type
     FDensity, FFilter: double;
     FAll, FTransparent, FQuiet, FInfo, FVariations, FPlugins, FHelp, FVersion: boolean;
     FNoise: TNoiseSettings;
+    FReactions: TReactions;
+    FReactionsGiven: boolean;    // instead of those of the flame
     FSettings: TRegistry;
     FLastStep: integer;
     procedure ReadOptions;
@@ -201,6 +203,12 @@ begin
     end
     else if key = '--noise-detail' then begin FNoise.Detail := ToInt(key, Next, 0, 100); noiseOption := key; end
     else if key = '--speckles' then FNoise.Speckles := ToInt(key, Next, 0, 100)
+    else if key = '--reactions' then begin
+      value := Next;
+      FReactions := DefaultReactions;
+      FReactionsGiven := true;
+      if not SameText(value, 'none') and not FReactions.FromText(value) then raise TUsageError.Create('invalid reactions: ' + value);
+    end
     else if (key = '-i') or (key = '--index') then FIndex := ToInt(key, Next, 1, MaxInt)
     else if (key = '-n') or (key = '--name') then FName := Next
     else if (key = '-j') or (key = '--threads') then FThreads := ToInt(key, Next, 1, 256)
@@ -247,6 +255,9 @@ var
   m: TNoiseMethod;
   p: TNoiseParam;
   line: string;
+  mode: TReactionMode;
+  reaction: TReaction;
+  rp: TReactionParam;
 begin
   Say(APP_NAME + ' ' + APP_VERSION + ' ' + APP_BUILD + ' - fractal flame renderer');
   Say('');
@@ -296,6 +307,23 @@ begin
   Say(Format('      --noise-tolerance N  3d: distance that separates two parts, 1 to 100 %% of the depth (default: %d)', [DEFAULT_TOLERANCE]));
   Say('      --noise-detail N   0 to 100, percentage of the original left (default: 0)');
   Say('      --speckles N       0 to 100, removal of isolated points (default: 0)');
+  Say('');
+  Say('Colour reactions between the groups of transforms (by default those saved in the flame):');
+  Say('      --reactions LIST   the groups from the lowest, each with what it does where it overlaps those below:');
+  Say('                         A/B:screen:speed=300/C:gradient-color:color=FF8000   (none: no reactions)');
+  Say('  Reactions, with their parameters besides strength 0-100 (100) and speed 5-2000 (100):');
+  reaction := DefaultReactions.Groups[0];
+  for mode := Succ(rmOriginal) to High(TReactionMode) do begin
+    reaction.Mode := mode;
+    line := '';
+    for rp := rpAngle to High(TReactionParam) do
+      if reaction.Has(rp) then begin
+        if line <> '' then line := line + ', ';
+        if rp = rpColor then line := line + 'color RRGGBB (FFFFFF)'
+        else line := line + Format('%s %d-%d (%d)', [ReactionParamNames[rp], ReactionRanges[rp].Low, ReactionRanges[rp].High, reaction.Params[rp]]);
+      end;
+    Say(TrimRight(Format('    %-16s%s', [ReactionModeNames[reaction.Mode], line])));
+  end;
   Say('');
   Say('Choosing the flame in a file with more than one:');
   Say('  -i, --index N          the N-th flame, from 1 (default: 1)');
@@ -438,6 +466,7 @@ begin
     if FDensity > 0 then cp.sample_density := FDensity;
     if FOversample > 0 then cp.spatial_oversample := FOversample;
     if FFilter > 0 then cp.spatial_filter_radius := FFilter;
+    if FReactionsGiven then cp.reactions := FReactions;
     cp.Transparency := FTransparent;
     if FQuality > 0 then JPEGQuality := FQuality;
 

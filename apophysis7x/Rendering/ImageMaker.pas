@@ -26,7 +26,7 @@ unit ImageMaker;
 interface
 
 uses
-  LCLIntf, LCLType, WinCompat, Graphics, ControlPoint, RenderingCommon, PngImage, Bezier, ScanBuf, NoiseReduction;
+  LCLIntf, LCLType, WinCompat, Graphics, ControlPoint, RenderingCommon, PngImage, Bezier, ScanBuf, NoiseReduction, ColorReactions;
 
 type TPalette = record
     logpal : TLogPalette;
@@ -58,6 +58,7 @@ type
     FThreads: integer;
     FReduced: boolean;            // the counters come from the noise reduction: they are not integers
     FBuckets: TBucketArray;
+    FLayers: TReactionLayers;     // the same points, for each group; empty if they do not react
     FOnProgress: TOnProgress;
     FGetBucket: function(x, y: integer): TBucket of object;
     function GetBucket(x, y: integer): TBucket;
@@ -93,6 +94,7 @@ type
     property Noise: TNoiseSettings write FNoise;
     property Depths: TDepthGuide write FDepths;
     property Threads: integer write FThreads;
+    property Layers: TReactionLayers write FLayers;
   end;
 
 implementation
@@ -334,6 +336,8 @@ var
   bx, by: integer;
   border: integer;
   pixels: TNoisePixels;
+  reactor: TReactor;
+  parts: array of TReactionPart;
   label zero_alpha;
   // brightness for a counter which is not an integer (the reduction leaves less than one point too)
   function SmoothScale(count: double): double;
@@ -395,6 +399,78 @@ var
     end;
   end;
 
+  // brightness of a bucket for each of its points
+  function Scale(count: double): double;
+  begin
+    if count >= 1024 then Result := (k1 * log10(1 + fcp.White_level * count * k2)) / (fcp.White_level * count)
+    else if FReduced then Result := SmoothScale(count)
+    else Result := lsa[Round(count)];
+  end;
+
+  procedure Develop(const b: TBucket; weight: double; var light: TDeveloped); inline;
+  begin
+    weight := weight * Scale(b.Count) / PREFILTER_WHITE;
+    light[0] := light[0] + weight * b.Red;
+    light[1] := light[1] + weight * b.Green;
+    light[2] := light[2] + weight * b.Blue;
+    light[3] := light[3] + weight * b.Count * fcp.White_level;
+  end;
+
+  // the reactions between the groups in the pixel that has just been accumulated; column and row are in the picture
+  procedure ReactAt(bx, by, column, row: integer);
+  var
+    ii, jj, i, k, x, y: integer;
+    weight, index: double;
+    total, rest, own, sum: TBucket;
+    light: TDeveloped;
+  begin
+    if fp[3] <= 0 then exit;
+    for i := 0 to High(parts) do parts[i] := Default(TReactionPart);
+    for ii := 0 to FFilterSize - 1 do
+      for jj := 0 to FFilterSize - 1 do begin
+        x := EnsureRange(bx + jj, 0, FBucketWidth - 1);
+        y := EnsureRange(by + ii, 0, FBucketHeight - 1);
+        total := FBuckets[y][x];
+        if total.Count <= 0 then continue;
+        weight := FFilter[ii, jj];
+        rest := total;
+        for k := 0 to High(FLayers.Buckets) do
+          with FLayers.Buckets[k][y][x] do begin
+            rest.Red := rest.Red - Red;
+            rest.Green := rest.Green - Green;
+            rest.Blue := rest.Blue - Blue;
+            rest.Count := rest.Count - Count;
+          end;
+        // after the noise reduction the difference can be a rounding error
+        if rest.Count <= total.Count * 1e-9 then FillChar(rest, SizeOf(rest), 0);
+        FillChar(sum, SizeOf(sum), 0);
+        for i := 0 to High(parts) do begin
+          k := reactor.Order[i];
+          if k < 0 then own := rest else own := FLayers.Buckets[k][y][x];
+          if own.Count > 0 then begin
+            sum.Red := sum.Red + own.Red;
+            sum.Green := sum.Green + own.Green;
+            sum.Blue := sum.Blue + own.Blue;
+            sum.Count := sum.Count + own.Count;
+            parts[i].Count := parts[i].Count + weight * own.Count;
+            Develop(own, weight, parts[i].Light);
+            if FLayers.Index <> nil then begin
+              if k >= 0 then index := FLayers.Index[k][y][x]
+              else begin
+                index := FLayers.Index[High(FLayers.Index)][y][x];
+                for k := 0 to High(FLayers.Buckets) do index := index - FLayers.Index[k][y][x];
+              end;
+              parts[i].Index := parts[i].Index + weight * index;
+            end;
+          end;
+          if sum.Count > 0 then Develop(sum, weight, parts[i].Below);
+        end;
+      end;
+    for i := 0 to 3 do light[i] := fp[i];
+    reactor.React(parts, column, row, light);
+    for i := 0 to 3 do fp[i] := light[i];
+  end;
+
   // all the pixels, with those around the picture that the filters need
   procedure DevelopPixels;
   var
@@ -420,6 +496,8 @@ var
     for y := 0 to High(pixels) do
       for x := 0 to High(pixels[0]) do begin
         Accumulate(FMargin + (x - border) * FOversample, FMargin + (y - border) * FOversample);
+        if reactor <> nil then
+          ReactAt(FMargin + (x - border) * FOversample, FMargin + (y - border) * FOversample, x - border, YOffset + y - border);
         for c := 0 to 3 do pixels[y][x][c] := fp[c];
       end;
     for c := 0 to 2 do
@@ -496,6 +574,12 @@ begin
   ls := 0;
   ai := 0;
 
+  reactor := nil;
+  if FLayers.Used then begin
+    reactor := TReactor.Create(fcp.reactions, FLayers, fcp.cmap, gamma, FBitmap.Width, FBitmap.Height);
+    SetLength(parts, Length(reactor.Order));
+  end;
+  try
   if border > 0 then DevelopPixels;
 
   //bucketpos := 0;
@@ -509,8 +593,10 @@ begin
     for j := 0 to fcp.Width - 1 do begin
       if border > 0 then begin
         for ii := 0 to 3 do fp[ii] := pixels[i + border][j + border][ii];
-      end else
+      end else begin
         Accumulate(bx, by);
+        if reactor <> nil then ReactAt(bx, by, j, YOffset + i);
+      end;
 
       Inc(bx, FOversample);
 
@@ -643,6 +729,9 @@ zero_alpha:
     //Inc(bucketpos, gutter_width);
     //Inc(bucketpos, (FOversample - 1) * FBucketWidth);
     Inc(by, FOversample);
+  end;
+  finally
+    reactor.Free;
   end;
 
   FPixels.Commit(FBitmap);

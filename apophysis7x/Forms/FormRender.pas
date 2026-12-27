@@ -256,6 +256,7 @@ begin
     ApproxMemory := int64(ImageHeight) * int64(ImageWidth) * sqr(Oversample) * 16 div 1048576
   else
     ApproxMemory := int64(ImageHeight) * int64(ImageWidth) * sqr(Oversample) * 32 div 1048576;
+  inc(ApproxMemory, int64(ImageHeight) * ImageWidth * sqr(Oversample) * cp.ReactionMemory div 1048576);
   // pixels for the filters, second copy of the counters for the post-processing
   if renderNoise.OnPixels then inc(ApproxMemory, int64(ImageHeight) * ImageWidth * 64 div 1048576);
   if chkPostProcess.Checked and not IsLimitingMemory and renderNoise.OnBuckets then inc(ApproxMemory, ApproxMemory);

@@ -218,6 +218,9 @@ type
     scrlXFormColor: TScrollBar;
     pnlOpacity: TPanel;
     txtOpacity: TEdit;
+    lblGroup: TLabel;
+    cbGroup: TComboBox;
+    btnReactions: TButton;
     chkXformSolo: TCheckBox;
     pnlDC: TPanel;
     txtDC: TEdit;
@@ -322,6 +325,8 @@ type
     procedure txtDCSet(Sender: TObject);
     procedure txtDCKeyPress(Sender: TObject; var Key: Char);
     procedure txtOpacitySet(Sender: TObject);
+    procedure cbGroupChange(Sender: TObject);
+    procedure btnReactionsClick(Sender: TObject);
     procedure txtOpacityKeyPress(Sender: TObject; var Key: Char);
 
     procedure btTrgRotateLeftClick(Sender: TObject);
@@ -562,7 +567,7 @@ function ScaleTrianglePoint(t: TTriangle; x, y, scale: double): TTriangle;
 implementation
 
 uses
-  Main, Global, Adjust, Mutate, XFormMan, ScanBuf;
+  Main, Global, Adjust, Mutate, XFormMan, ScanBuf, ColorReactions;
 
 {$R *.lfm}
 
@@ -963,6 +968,9 @@ begin
     txtSymmetry.text := Format('%.6g', [symmetry]);
     txtOpacity.text := Format('%.6g', [transOpacity]);
     txtDC.Text := Format('%.6g', [pluginColor]);
+    // the final transform moves the points of all the groups
+    cbGroup.Enabled := SelectedTriangle < Transforms;
+    if cbGroup.Enabled then cbGroup.ItemIndex := group else cbGroup.ItemIndex := -1;
 
     pnlXFormColor.Color := ColorValToColor(cp.cmap, color);
     shColor.Brush.Color := pnlXformColor.Color;
@@ -1190,6 +1198,7 @@ begin
             modWeights[j] := cp.xform[t].modWeights[j];
           if (transOpacity = 0) then begin
             transOpacity := cp.xform[t].transOpacity;
+            group := cp.xform[t].group;
           end;
         end;
       end;
@@ -1934,6 +1943,11 @@ begin
 	pnlSymmetry.Caption := TextByKey('editor-tab-color-colorspeed');
 	pnlOpacity.Caption := TextByKey('editor-tab-color-opacity');
 	pnlDC.Caption := TextByKey('editor-tab-color-directcolor');
+	lblGroup.Caption := TextByKey('reaction-group') + ':';
+	cbGroup.Hint := TextByKey('editor-tab-color-grouptip');
+	cbGroup.Items.Clear;
+	for i := 0 to MAX_GROUPS - 1 do cbGroup.Items.Add(GroupName(i));
+	btnReactions.Caption := TextByKey('editor-tab-color-reactions');
 	chkXFormSolo.Caption := TextByKey('editor-tab-color-togglesolo');
 	GroupBox2.Caption := TextByKey('editor-tab-color-varpreview');
 	Label1.Caption := TextByKey('editor-tab-color-previewrange');
@@ -3420,6 +3434,19 @@ begin
     key := #0;
     txtXFormColorExit(Sender);
   end;
+end;
+
+procedure TEditForm.cbGroupChange(Sender: TObject);
+begin
+  if (SelectedTriangle >= Transforms) or (cbGroup.ItemIndex < 0) or (cp.xform[SelectedTriangle].group = cbGroup.ItemIndex) then exit;
+  MainForm.UpdateUndo;
+  cp.xform[SelectedTriangle].group := cbGroup.ItemIndex;
+  UpdateFlame(true);
+end;
+
+procedure TEditForm.btnReactionsClick(Sender: TObject);
+begin
+  MainForm.mnuReactionsClick(Sender);
 end;
 
 procedure TEditForm.txtOpacitySet(Sender: TObject);
@@ -5702,6 +5729,7 @@ begin
 
     cp.xform[Transforms].symmetry := 1;
     cp.xform[Transforms].transOpacity := cp.xform[SelectedTriangle].transOpacity;
+    cp.xform[Transforms].group := cp.xform[SelectedTriangle].group;
     cp.xform[SelectedTriangle].transOpacity := 0;
 
     SelectedTriangle := Transforms;

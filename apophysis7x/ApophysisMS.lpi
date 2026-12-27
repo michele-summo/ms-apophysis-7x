@@ -124,6 +124,13 @@
         <ResourceBaseClass Value="Form"/>
       </Unit>
       <Unit>
+        <Filename Value="Forms/ReactionForm.pas"/>
+        <IsPartOfProject Value="True"/>
+        <ComponentName Value="ReactionWindow"/>
+        <HasResources Value="True"/>
+        <ResourceBaseClass Value="Form"/>
+      </Unit>
+      <Unit>
         <Filename Value="Forms/Options.pas"/>
         <IsPartOfProject Value="True"/>
         <ComponentName Value="OptionsForm"/>

@@ -233,6 +233,7 @@ type
     mnuManual: TMenuItem;
     ToolButton19: TToolButton;
     mnuCurves: TMenuItem;
+    mnuReactions: TMenuItem;
     N17: TMenuItem;
     procedure mnuManualClick(Sender: TObject);
     procedure mnuReportFlameClick(Sender: TObject);
@@ -345,6 +346,7 @@ type
     procedure Restorelastautosave1Click(Sender: TObject);
     procedure tbGuidesClick(Sender: TObject);
     procedure ToolButton19Click(Sender: TObject);
+    procedure mnuReactionsClick(Sender: TObject);
     procedure mnuTraceClick(Sender: TObject);
 
   private
@@ -483,7 +485,7 @@ implementation
 uses
   Editor, Options, Settings, Template,
   Fullscreen, FormRender, Mutate, Adjust, Browser, Save, About, cmapdata,
-  FormExport, RndFlame, Tracer, Types, SplashForm, varGenericPlugin, ConsoleArgs;
+  FormExport, RndFlame, Tracer, Types, SplashForm, varGenericPlugin, ConsoleArgs, ColorReactions, ReactionForm;
 
 {$R *.lfm}
 
@@ -700,6 +702,7 @@ begin
 	toolButton13.Hint := TextByKey('main-menu-view-messages');
   ToolButton19.Hint := TextByKey('main-menu-view-curves');
   mnuCurves.Caption := TextByKey('main-menu-view-curves');
+  mnuReactions.Caption := TextByKey('main-menu-view-reactions');
 	F1.Caption := TextByKey('main-menu-flame-title');
 	mnuResetLocation.Caption := TextByKey('main-menu-flame-reset');
 	mnuPopResetLocation.Caption := TextByKey('main-menu-flame-reset');
@@ -1592,6 +1595,8 @@ begin
     // MS
     if cp1.invert_luminance then
       parameters := parameters + 'invert_luminance="1" ';
+    if cp1.reactions.AsText <> '' then
+      parameters := parameters + 'reactions="' + cp1.reactions.AsText + '" ';
 
     if cp1.gamma_threshold <> 0 then
       parameters := parameters + format('gamma_threshold="%g" ', [cp1.gamma_threshold]);
@@ -1778,6 +1783,8 @@ begin
     // MS
     if cp1.invert_luminance then
       parameters := parameters + 'invert_luminance="1" ';
+    if cp1.reactions.AsText <> '' then
+      parameters := parameters + 'reactions="' + cp1.reactions.AsText + '" ';
 
     if cp1.gamma_threshold <> 0 then
       parameters := parameters + format('gamma_threshold="%g" ', [cp1.gamma_threshold]);
@@ -4715,6 +4722,8 @@ begin
     // MS
     v := Attributes.Value('invert_luminance');
     if v <> '' then Parsecp.invert_luminance := StrToInt(String(v)) <> 0;
+    v := Attributes.Value('reactions');
+    if v <> '' then Parsecp.reactions.FromText(String(v));
 
     if (LimitVibrancy) and (Parsecp.vibrancy > 1) then Parsecp.vibrancy := 1;
     v := Attributes.Value('gamma_threshold');
@@ -4973,6 +4982,8 @@ begin
       if v <> '' then pluginColor := StrToFloat(String(v));
       v := Attributes.Value('symmetry');
       if v <> '' then symmetry := StrToFloat(String(v));
+      v := Attributes.Value('group');
+      if v <> '' then group := Max(0, GroupFromName(String(v)));
       v := Attributes.Value('coefs');
       GetTokens(String(v), tokens);
       if Tokens.Count < 6 then Application.MessageBox(PChar(TextByKey('common-invalidformat')), 'Apophysis', MB_ICONERROR);
@@ -5979,6 +5990,25 @@ begin
   if (TagName='flame') then begin
     EndParsing(ParseCP, sb);
     MainForm.StatusBar.Panels[0].Text := sb;
+  end;
+end;
+
+procedure TMainForm.mnuReactionsClick(Sender: TObject);
+var
+  edited: TControlPoint;
+  i: integer;
+begin
+  edited := MainCp.Clone;
+  try
+    if not EditReactions(edited) then exit;
+    UpdateUndo;
+    StopThread;
+    MainCp.reactions := edited.reactions;
+    for i := 0 to MainCp.NumXForms - 1 do MainCp.xform[i].group := edited.xform[i].group;
+    RedrawTimer.Enabled := True;
+    UpdateWindows;
+  finally
+    edited.Free;
   end;
 end;
 
