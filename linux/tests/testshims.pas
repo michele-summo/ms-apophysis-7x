@@ -3,10 +3,11 @@ unit testshims;
 {$mode delphi}{$H+}
 interface
 uses Classes, SysUtils, Graphics, IntfGraphics, FPImage, fpcunit, testregistry,
-  ScanBuf, PngImage, RegularExpressionsCore, WinCompat, ThreadLines;
+  ScanBuf, PngImage, RegularExpressionsCore, WinCompat, ThreadLines, Global, Settings;
 type
   TTestShims = class(TTestCase)
   published
+    procedure PluginFolderFileInUse;
     procedure ScanBufferBgrOrder;
     procedure ScanBufferGray8;
     procedure ScanBufferRoundTrip;
@@ -137,6 +138,21 @@ begin
     for i := 1 to 200 do AssertEquals(IntToStr(i), t[i - 1]);
     AssertEquals('fine', t[200]);
   finally w.Free; l.Free; t.Free; end;
+end;
+
+// un'altra copia del programma sta scrivendo il file: si aspetta, senza errori
+type TReleaser = class(TThread) public f: TFileStream; procedure Execute; override; end;
+procedure TReleaser.Execute; begin Sleep(120); f.Free; end;
+
+procedure TTestShims.PluginFolderFileInUse;
+var n, was: string; r: TReleaser; age: LongInt;
+begin
+  was := ReadPluginDir; PluginPath := was; SavePluginDir(was); n := ExtractFilePath(ParamStr(0)) + 'ApoPluginSrc.dat';
+  AssertTrue('file', FileExists(n));
+  r := TReleaser.Create(True); r.f := TFileStream.Create(n, fmOpenReadWrite or fmShareExclusive); r.Start;
+  try AssertEquals(was, ReadPluginDir); finally r.WaitFor; r.Free; end;
+  FileSetDate(n, DateTimeToFileDate(EncodeDate(2020, 1, 1))); age := FileAge(n); SavePluginDir(was);
+  AssertEquals('riscritto senza motivo', age, FileAge(n));
 end;
 
 initialization

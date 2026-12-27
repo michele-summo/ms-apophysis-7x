@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Compila ed esegue i test di unita'. Uso: linux/test.sh [gruppo...]   (Adattatori Motore Rumore Plugin Interfaccia)
-# Usa una home temporanea, quindi non tocca la configurazione dell'utente. APO_SHOTS=dir salva le finestre.
+# Compila ed esegue i test di unita'. Uso: linux/test.sh [gruppo...]   (Adattatori Motore Rumore Plugin Lingue Interfaccia)
+# Usa una home temporanea, quindi non tocca la configurazione dell'utente. APO_SHOTS=dir salva le finestre, APO_LANG=it le prova in italiano.
 set -u
 D=$(cd "$(dirname "$0")" && pwd); O=$D/build
 [ -n "${NOBUILD:-}" ] || "$D/build.sh" tests/apotests || exit 2
-[ $# -gt 0 ] || set -- Adattatori Motore Rumore Plugin Interfaccia
+[ $# -gt 0 ] || set -- Adattatori Motore Rumore Plugin Lingue Interfaccia
 T=$(mktemp -d); rc=0; pids=()
 # un solo schermo virtuale per tutti i gruppi
 exec 3<>"$T/disp"; Xvfb -displayfd 3 -screen 0 1280x900x24 -nolisten tcp >/dev/null 2>&1 & X=$!

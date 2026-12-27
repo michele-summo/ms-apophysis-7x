@@ -545,16 +545,18 @@ begin
   txtLanguageFile.Items.Clear;
   for i := 0 to AvailableLanguages.Count-1 do begin
     if AvailableLanguages.Strings[i] = '' then begin
-      txtLanguageFile.Items.Add('Default (English)');
+      txtLanguageFile.Items.Add(TextByKey('options-language-automatic'));
     end else begin
       LanguageInfo(AvailableLanguages.Strings[i], s1, s2);
-      if (s2 <> '') then s1 := s2 + ' (' + s1 + ')';
+      if (s2 <> '') and (s2 <> s1) then s1 := s2 + ' (' + s1 + ')';
+      if BuiltinIndex(AvailableLanguages.Strings[i]) < 0 then s1 := s1 + ' - ' + ExtractFileName(AvailableLanguages.Strings[i]);
       txtLanguageFile.Items.Add(s1);
     end;
     if (lowercase(AvailableLanguages.Strings[i]) = lowercase(languagefile)) then
       j := i;
 
   end;
+  if j < 0 then j := 0;     // a file that is no longer there
   txtLanguageFile.ItemIndex := j;
 end;
 
@@ -1151,9 +1153,9 @@ var
   fn:string;
 begin
   OpenDialog.InitialDir := ExtractFilePath(RenderCompleteSoundFile);
-  OpenDialog.Filter := 'Waveform files (*.wav)|*.wav';
+  OpenDialog.Filter := TextByKey('options-soundfilter') + '|*.wav';
   OpenDialog.FileName := '';
-  if OpenSaveFileDialog(OptionsForm, '.wav', OpenDialog.Filter, OpenDialog.InitialDir, 'Open file...', fn, true, false, false, true) then
+  if OpenSaveFileDialog(OptionsForm, '.wav', OpenDialog.Filter, OpenDialog.InitialDir, TextByKey('options-openfile'), fn, true, false, false, true) then
   //if OpenDialog.Execute then
   begin
     txtSoundFile.text := fn;
@@ -1173,7 +1175,7 @@ var
   dir: string;
 begin
   dir := txtPluginFolder.Text;
-  if SelectDirectory('Please specify the plugin folder', '', dir) then txtPluginFolder.Text := dir;
+  if SelectDirectory(TextByKey('options-choosepluginfolder'), '', dir) then txtPluginFolder.Text := dir;
 end;
 
 procedure TOptionsForm.btnGradientsFileClick(Sender: TObject);

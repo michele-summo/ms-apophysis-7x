@@ -109,12 +109,14 @@ procedure TAboutForm.FormCreate(Sender: TObject);
 var s1, s2, s3:string;
 begin
   btnOK.Caption := TextByKey('common-close');
-  if (LanguageFile <> AvailableLanguages.Strings[0]) and (LanguageFile <> '') then
+  Label3.Caption := TextByKey('about-createdusing');
+  Label12.Caption := TextByKey('about-contributors');
+  Label5.Caption := Format(TextByKey('about-version'), [APP_VERSION, 'www.michelesummo.it']);
+  if LanguageFile <> '' then
   begin
     LanguageInfo(LanguageFile, s1, s2);
     s3 := LanguageAuthor(LanguageFile);
-    Label5.Visible := (s1 <> '') and (s3 <> '');
-    Label5.Caption := s1 + ' translation contributed by: ' + s3;
+    if s3 <> '' then Label5.Hint := Format(TextByKey('about-translation'), [s1, s3]);
   end;
 end;
 

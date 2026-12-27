@@ -1,0 +1,6 @@
+LANG_DE RCDATA "../Languages/de.txt"
+LANG_ES RCDATA "../Languages/es.txt"
+LANG_FR RCDATA "../Languages/fr.txt"
+LANG_IT RCDATA "../Languages/it.txt"
+LANG_PT RCDATA "../Languages/pt.txt"
+LANG_RU RCDATA "../Languages/ru.txt"

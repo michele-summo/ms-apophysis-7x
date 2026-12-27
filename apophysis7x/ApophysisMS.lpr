@@ -32,6 +32,8 @@ begin
   Application.Initialize;
   Application.UpdateFormatSettings := False;
   Application.Title := APP_NAME + ' ' + APP_VERSION;
+  ReadLanguageSetting;
+  LoadLanguage(LanguageFile);
 
   SplashWindow := TSplashWindow.Create(Application);
   SplashWindow.Show;

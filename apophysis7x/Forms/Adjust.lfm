@@ -1179,14 +1179,25 @@ object AdjustForm: TAdjustForm
         TabOrder = 4
         OnClick = chkMaintainClick
       end
-      object chkResizeMain: TCheckBox
+      object lblResizeMain: TLabel
         Left = 336
-        Top = 10
-        Width = 99
-        Height = 37
-        Alignment = taLeftJustify
-        Anchors = [akLeft, akTop, akRight, akBottom]
+        Top = 8
+        Width = 82
+        Height = 52
+        Anchors = [akTop, akRight]
+        AutoSize = False
         Caption = 'Resize Main Window'
+        FocusControl = chkResizeMain
+        Layout = tlCenter
+        WordWrap = True
+        OnClick = lblResizeMainClick
+      end
+      object chkResizeMain: TCheckBox
+        Left = 420
+        Top = 24
+        Width = 18
+        Height = 19
+        Anchors = [akTop, akRight]
         Checked = True
         State = cbChecked
         TabOrder = 7

@@ -3,7 +3,8 @@
 
   The preview is a complete render of the flame at a reduced size but with the quality of the final
   one: the grain depends on the points for each pixel, therefore it is the same. The points are
-  calculated once; each change of the settings only develops the picture again.
+  calculated once; each change of the settings only develops the picture again. Only density, filter
+  radius and oversampling, which belong to the render, make them start again.
 
   This program is free software; you can redistribute it and/or modify it under the terms of the
   GNU General Public License as published by the Free Software Foundation; either version 2 of the
@@ -17,7 +18,7 @@ interface
 
 uses
   LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Types, Graphics, Controls, Forms, StdCtrls,
-  ExtCtrls, ComCtrls, ControlPoint, RenderingInterface, RenderThread, NoiseReduction;
+  ExtCtrls, ComCtrls, Spin, ControlPoint, RenderingInterface, RenderThread, NoiseReduction;
 
 type
   TNoiseWindow = class(TForm)
@@ -33,6 +34,12 @@ type
     cbSpace: TComboBox;
     lblTolerance: TLabel;
     tbTolerance: TTrackBar;
+    lblDensity: TLabel;
+    cbDensity: TComboBox;
+    lblFilter: TLabel;
+    edFilter: TFloatSpinEdit;
+    lblOversample: TLabel;
+    edOversample: TSpinEdit;
     lblZoom: TLabel;
     cbZoom: TComboBox;
     chkCompare: TCheckBox;
@@ -44,10 +51,14 @@ type
     Scroll: TScrollBox;
     View: TPaintBox;
     Timer: TTimer;
+    RenderTimer: TTimer;
     procedure FormCreate(Sender: TObject);
     procedure FormDestroy(Sender: TObject);
     procedure FormCloseQuery(Sender: TObject; var CanClose: Boolean);
+    procedure FormShow(Sender: TObject);
     procedure SettingsChange(Sender: TObject);
+    procedure QualityChange(Sender: TObject);
+    procedure RenderTimerTimer(Sender: TObject);
     procedure btnResetClick(Sender: TObject);
     procedure TimerTimer(Sender: TObject);
     procedure ZoomChange(Sender: TObject);
@@ -72,9 +83,12 @@ type
     procedure ShowSettings;
     procedure ShowLabels;
     procedure ShowProgress(prog: double);
-    procedure ThreadDone(var Message: TMessage); message WM_THREAD_COMPLETE;
-    procedure ThreadStopped(var Message: TMessage); message WM_THREAD_TERMINATE;
+    procedure ThreadFinished(Sender: TObject);
+    procedure TakePreview(Data: PtrInt);
     procedure StopThread;
+    procedure StartThread;
+    procedure ShowQuality(editable: boolean);
+    function ReadQuality: boolean;
     procedure DevelopOriginal;
   public
     procedure StartPreview(cp: TControlPoint; maxWidth, maxHeight: integer);
@@ -93,7 +107,7 @@ const
 
 // one line for the other windows
 function NoiseSummary(const noise: TNoiseSettings): string;
-// true if the user confirmed; cp has the size and the quality of the final render
+// true if the user confirmed; cp has the size and the quality of the final render, which can be changed too
 function EditNoise(var noise: TNoiseSettings; cp: TControlPoint): boolean;
 // the same on a finished render, whose settings are changed only if the user confirms
 function EditNoiseOf(renderer: TBaseRenderer; cp: TControlPoint): boolean;
@@ -126,7 +140,13 @@ begin
     window.Noise := noise;
     window.StartPreview(cp, PREVIEW_WIDTH, PREVIEW_HEIGHT);
     Result := window.ShowModal = mrOk;
-    if Result then noise := window.Noise;
+    if Result then begin
+      noise := window.Noise;
+      window.ReadQuality;
+      cp.sample_density := window.FCP.sample_density;
+      cp.spatial_oversample := window.FCP.spatial_oversample;
+      cp.spatial_filter_radius := window.FCP.spatial_filter_radius;
+    end;
   finally
     window.Free;
   end;
@@ -179,13 +199,16 @@ begin
     FSliders[p].OnChange := SettingsChange;
   end;
   lblSpace.Caption := TextByKey('noise-space');
-  cbSpace.Items.Add(TextByKey('noise-space-2d'));
-  cbSpace.Items.Add(TextByKey('noise-space-3d'));
+  cbSpace.Items.Add(TextByKey('noise-space-flat'));
+  cbSpace.Items.Add(TextByKey('noise-space-depth'));
   lblSpace.Hint := TextByKey('noise-space-tip');
   cbSpace.Hint := lblSpace.Hint;
   lblTolerance.Hint := TextByKey('noise-tolerance-tip');
   tbTolerance.Hint := lblTolerance.Hint;
   btnReset.Hint := TextByKey('noise-reset-tip');
+  lblDensity.Caption := TextByKey('common-density');
+  lblFilter.Caption := TextByKey('common-filterradius');
+  lblOversample.Caption := TextByKey('common-oversample');
   lblZoom.Caption := TextByKey('noise-zoom');
   cbZoom.Items[0] := TextByKey('noise-zoom-fit');
   cbZoom.ItemIndex := 1;
@@ -196,9 +219,22 @@ begin
   Scroll.DoubleBuffered := true;
 end;
 
+// the bottom of the window, with its buttons, must not be under the taskbar
+procedure TNoiseWindow.FormShow(Sender: TObject);
+var
+  area: TRect;
+begin
+  area := Monitor.WorkareaRect;
+  if (area.Right > area.Left) and (area.Bottom > area.Top) then begin
+    Left := Max(area.Left, Min(Left, area.Right - Width - 16));
+    Top := Max(area.Top, Min(Top, area.Bottom - Height - 40));
+  end;
+end;
+
 procedure TNoiseWindow.FormDestroy(Sender: TObject);
 begin
   StopThread;
+  Application.RemoveAsyncCalls(self);
   if FOwned then FRenderer.Free
   else if FRenderer <> nil then FRenderer.OnProgress := nil;
   FCP.Free;
@@ -209,6 +245,7 @@ end;
 procedure TNoiseWindow.FormCloseQuery(Sender: TObject; var CanClose: Boolean);
 begin
   Timer.Enabled := false;
+  RenderTimer.Enabled := false;
   StopThread;
 end;
 
@@ -229,13 +266,18 @@ begin
   scale := Min(1, Min(maxWidth / cp.Width, maxHeight / cp.Height));
   FCP.AdjustScale(Max(1, Round(cp.Width * scale)), Max(1, Round(cp.Height * scale)));
   FCP.Transparency := false;
+  ShowSettings;
+  ShowQuality(true);
+  ZoomChange(nil);
+  StartThread;
+end;
+
+procedure TNoiseWindow.StartThread;
+begin
   FInfo := Format(TextByKey('noise-preview-info'), [FCP.Width, FCP.Height, FCP.sample_density]);
   lblInfo.Caption := FInfo;
-  ShowSettings;
-  ZoomChange(nil);
-
   FThread := TRenderThread.Create;
-  FThread.TargetHandle := Handle;
+  FThread.OnFinished := ThreadFinished;
   FThread.OnProgress := ShowProgress;
   FThread.NrThreads := NrTreads;
   FThread.ReserveMargin := MAX_NOISE_MARGIN;
@@ -252,28 +294,81 @@ begin
   FRenderer.OnProgress := ShowProgress;
   FInfo := Format(TextByKey('noise-final-info'), [renderer.GetImage.Width, renderer.GetImage.Height]);
   ShowSettings;
+  ShowQuality(false);
   DevelopOriginal;
   Timer.Enabled := true;
 end;
 
-procedure TNoiseWindow.ThreadDone(var Message: TMessage);
+procedure TNoiseWindow.ShowQuality(editable: boolean);
 begin
-  if (FThread = nil) or (FThread.ThreadID <> Message.LParam) then exit;
+  FLoading := true;
+  cbDensity.Text := FloatToStr(FCP.sample_density);
+  edFilter.Value := FCP.spatial_filter_radius;
+  edOversample.Value := FCP.spatial_oversample;
+  FLoading := false;
+  // the points of a finished render are what they are
+  cbDensity.Enabled := editable;
+  edFilter.Enabled := editable;
+  edOversample.Enabled := editable;
+end;
+
+// From the fields to the flame of the preview; true if something is different
+function TNoiseWindow.ReadQuality: boolean;
+var
+  density: double;
+begin
+  if not TryStrToFloat(Trim(cbDensity.Text), density) or (density <= 0) then density := FCP.sample_density;
+  Result := (density <> FCP.sample_density) or (edOversample.Value <> FCP.spatial_oversample)
+    or (Abs(edFilter.Value - FCP.spatial_filter_radius) > 0.0005);
+  FCP.sample_density := density;
+  FCP.spatial_oversample := edOversample.Value;
+  if Abs(edFilter.Value - FCP.spatial_filter_radius) > 0.0005 then FCP.spatial_filter_radius := edFilter.Value;
+end;
+
+procedure TNoiseWindow.QualityChange(Sender: TObject);
+begin
+  if FLoading or (FCP = nil) then exit;
+  // wait until the number is complete
+  RenderTimer.Enabled := false;
+  RenderTimer.Enabled := true;
+end;
+
+procedure TNoiseWindow.RenderTimerTimer(Sender: TObject);
+begin
+  RenderTimer.Enabled := false;
+  if not ReadQuality then exit;
+  StopThread;
+  if FOwned then FRenderer.Free;
+  FRenderer := nil;
+  FOwned := false;
+  Progress.Position := 0;
+  StartThread;          // the old picture stays until the new one is ready
+end;
+
+procedure TNoiseWindow.ThreadFinished(Sender: TObject);
+begin
+  // not here: the thread, which is calling, is about to be destroyed
+  if Sender = FThread then Application.QueueAsyncCall(TakePreview, FThread.ThreadID);
+end;
+
+procedure TNoiseWindow.TakePreview(Data: PtrInt);
+var
+  problem: string;
+begin
+  if (FThread = nil) or (PtrInt(FThread.ThreadID) <> Data) then exit;
   FThread.WaitFor;
+  problem := FThread.Problem;
+  if problem <> '' then begin
+    FreeAndNil(FThread);
+    lblInfo.Caption := TextByKey('noise-failed') + ' ' + problem;
+    exit;
+  end;
   FRenderer := FThread.GetRenderer;
   FOwned := true;
   FreeAndNil(FThread);
   FRenderer.OnProgress := ShowProgress;
   DevelopOriginal;
   Apply;
-end;
-
-procedure TNoiseWindow.ThreadStopped(var Message: TMessage);
-begin
-  if (FThread = nil) or (FThread.ThreadID <> Message.LParam) then exit;
-  FThread.WaitFor;
-  FreeAndNil(FThread);
-  lblInfo.Caption := TextByKey('noise-failed');
 end;
 
 procedure TNoiseWindow.ShowProgress(prog: double);
@@ -323,11 +418,9 @@ end;
 
 // The lines of the method in use, one below the other, then those common to all
 procedure TNoiseWindow.PlaceLines;
-const
-  STEP = 26;
 var
   p: TNoiseParam;
-  y: integer;
+  y, step: integer;
 
   procedure Place(l: TLabel; c: TControl; shown: boolean);
   begin
@@ -336,16 +429,18 @@ var
     if not shown then exit;
     c.Top := y;
     l.Top := y + (c.Height - l.Height) div 2;
-    inc(y, STEP);
+    inc(y, step);
   end;
 
 begin
-  y := lblHint.Top + lblHint.Height + 4;
+  step := Scale96ToForm(26);
+  y := lblHint.Top + lblHint.Height + step div 6;
   for p := Low(TNoiseParam) to High(TNoiseParam) do Place(FLabels[p], FSliders[p], FNoise.Has(p));
   Place(lblDetail, tbDetail, FNoise.Method <> nmNone);
   Place(lblSpace, cbSpace, FNoise.Method <> nmNone);
   Place(lblTolerance, tbTolerance, FNoise.InDepth);
   Place(lblSpeckles, tbSpeckles, true);
+  cbSpace.Parent.Invalidate;     // the combo box leaves its picture where it was
 end;
 
 procedure TNoiseWindow.ShowSettings;

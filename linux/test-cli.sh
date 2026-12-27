@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Prova la riga di comando. Uso: linux/test-cli.sh [comando...]   (default: ApophysisMS e aporender di linux/build)
-# Gira senza schermo e con una home temporanea. Per Windows: linux/test-cli.sh wine linux/build/win64/aporender.exe
+# Prova la riga di comando. Uso: linux/test-cli.sh [comando...]   (default: linux/build/ApophysisMS)
+# Gira senza schermo e con una home temporanea. Per Windows: linux/test-cli.sh wine linux/build/win64/ApophysisMS.exe
 set -u
 D=$(cd "$(dirname "$0")" && pwd); F=$D/tests/due.flame; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 bad=0; n=0
@@ -12,7 +12,7 @@ lit() { [ "$(magick "$1" -alpha off -colorspace Gray -format '%[fx:mean>0.002?1:
 grain() { magick "$1" -alpha off -colorspace Gray \( +clone -roll +1+0 \) -compose difference -composite -format '%[fx:int(mean*100000)]' info:; }
 suite() {
   cp "$F" "$T/due.flame"; cd "$T"
-  run --version;                                  ok versione     '[ $rc = 0 ] && grep -q "^Apophysis MS 1\.1" out'
+  run --version;                                  ok versione     '[ $rc = 0 ] && grep -q "^Apophysis MS 1\.2" out'
   run --help;                                     ok aiuto        '[ $rc = 0 ] && grep -q -- --output out'
   run --info due.flame;                           ok info         '[ $rc = 0 ] && [ $(wc -l < out) = 2 ] && grep -q Beta out'
   run --plugins;                                  ok plugin       '[ $rc = 0 ] && [ $(wc -l < out) -ge 1 ]'
@@ -37,8 +37,7 @@ suite() {
   # piu' copie insieme non si disturbano (impostazioni ed elenco dei plugin sono in comune)
   p=(); for i in 1 2 3 4; do env -u WAYLAND_DISPLAY HOME="${KEEPHOME:-$T}" timeout 60 "${CMD[@]}" due.flame -o m$i.png -w 80 -q 2 --quiet >/dev/null 2>&1 & p+=($!); done
   rc=0; for i in "${p[@]}"; do wait $i || rc=1; done; ok insieme '[ $rc = 0 ] && [ -s m1.png ] && [ -s m2.png ] && [ -s m3.png ] && [ -s m4.png ]'
-  # senza opzioni ApophysisMS apre la finestra: qui si prova solo aporender
-  case ${CMD[*]} in *aporender*) run due.flame; ok senza-uscita '[ $rc = 2 ]';; esac
+  run due.flame -w 80;                            ok senza-uscita '[ $rc = 2 ]'
   run due.flame -o x.gif;                         ok formato      '[ $rc = 2 ]'
   run --boh due.flame -o x.png;                   ok opzione      '[ $rc = 2 ] && [ ! -e x.png ]'
   run due.flame -w abc -o x.png;                  ok numero       '[ $rc = 2 ]'
@@ -50,5 +49,5 @@ suite() {
   cd - >/dev/null; rm -f "$T"/*.png "$T"/*.jpg "$T"/*.bmp
 }
 if [ $# -gt 0 ]; then a=("$@"); l=$((${#a[@]}-1)); a[l]=$(realpath "${a[l]}"); CMD=("${a[@]}"); suite
-else for p in ApophysisMS aporender; do CMD=("$D/build/$p"); suite; done; fi
+else CMD=("$D/build/ApophysisMS"); suite; fi
 echo "prove della riga di comando: $n, fallite: $bad"; [ $bad = 0 ]

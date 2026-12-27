@@ -482,9 +482,9 @@ object RenderForm: TRenderForm
         end
         object lblCPUCores: TLabel
           Left = 11
-          Top = 28
+          Top = 29
           Width = 442
-          Height = 14
+          Height = 17
           Anchors = [akLeft, akTop, akRight]
           AutoSize = False
           Font.Charset = DEFAULT_CHARSET
@@ -619,7 +619,7 @@ object RenderForm: TRenderForm
           Caption = 'None'
         end
         object btnNoise: TButton
-          Left = 288
+          Left = 280
           Top = 2
           Width = 161
           Height = 25

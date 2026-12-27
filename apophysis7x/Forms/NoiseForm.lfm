@@ -2,22 +2,23 @@ object NoiseWindow: TNoiseWindow
   Left = 200
   Top = 120
   Width = 1010
-  Height = 580
+  Height = 630
   Caption = 'Noise reduction'
-  ClientHeight = 580
+  ClientHeight = 630
   ClientWidth = 1010
-  Constraints.MinHeight = 580
+  Constraints.MinHeight = 630
   Constraints.MinWidth = 700
   OnCloseQuery = FormCloseQuery
   OnCreate = FormCreate
   OnDestroy = FormDestroy
   OnResize = ZoomChange
+  OnShow = FormShow
   Position = poMainFormCenter
   object pnlSide: TPanel
     Left = 652
     Top = 0
     Width = 358
-    Height = 580
+    Height = 630
     Align = alRight
     BevelOuter = bvNone
     ShowHint = True
@@ -66,7 +67,7 @@ object NoiseWindow: TNoiseWindow
       Position = 0
       TickStyle = tsNone
       OnChange = SettingsChange
-      TabOrder = 3
+      TabOrder = 4
     end
     object lblDetail: TLabel
       Left = 12
@@ -86,7 +87,7 @@ object NoiseWindow: TNoiseWindow
       Position = 0
       TickStyle = tsNone
       OnChange = SettingsChange
-      TabOrder = 4
+      TabOrder = 1
     end
     object lblSpace: TLabel
       Left = 12
@@ -103,7 +104,7 @@ object NoiseWindow: TNoiseWindow
       Height = 25
       Style = csDropDownList
       OnChange = SettingsChange
-      TabOrder = 5
+      TabOrder = 2
     end
     object lblTolerance: TLabel
       Left = 12
@@ -123,11 +124,76 @@ object NoiseWindow: TNoiseWindow
       Position = 1
       TickStyle = tsNone
       OnChange = SettingsChange
+      TabOrder = 3
+    end
+    object lblDensity: TLabel
+      Left = 12
+      Top = 382
+      Width = 104
+      Height = 15
+      AutoSize = False
+      Caption = 'Density'
+    end
+    object cbDensity: TComboBox
+      Left = 12
+      Top = 400
+      Width = 104
+      Height = 25
+      AutoComplete = False
+      Items.Strings = (
+        '50'
+        '200'
+        '500'
+        '1000'
+        '2000'
+        '4000'
+      )
+      OnChange = QualityChange
+      TabOrder = 5
+    end
+    object lblFilter: TLabel
+      Left = 127
+      Top = 382
+      Width = 104
+      Height = 15
+      AutoSize = False
+      Caption = 'Filter radius'
+    end
+    object edFilter: TFloatSpinEdit
+      Left = 127
+      Top = 400
+      Width = 104
+      Height = 25
+      DecimalPlaces = 3
+      Increment = 0.1
+      MaxValue = 20
+      MinValue = 0.001
+      OnChange = QualityChange
       TabOrder = 6
+      Value = 0.4
+    end
+    object lblOversample: TLabel
+      Left = 242
+      Top = 382
+      Width = 104
+      Height = 15
+      AutoSize = False
+      Caption = 'Oversample'
+    end
+    object edOversample: TSpinEdit
+      Left = 242
+      Top = 400
+      Width = 104
+      Height = 25
+      MaxValue = 16
+      MinValue = 1
+      OnChange = QualityChange
+      TabOrder = 7
+      Value = 1
     end
     object lblZoom: TLabel
       Left = 12
-      Top = 411
+      Top = 461
       Width = 90
       Height = 15
       AutoSize = False
@@ -135,7 +201,7 @@ object NoiseWindow: TNoiseWindow
     end
     object cbZoom: TComboBox
       Left = 150
-      Top = 406
+      Top = 456
       Width = 196
       Height = 25
       Style = csDropDownList
@@ -146,22 +212,22 @@ object NoiseWindow: TNoiseWindow
         '400%'
       )
       OnChange = ZoomChange
-      TabOrder = 5
+      TabOrder = 8
     end
     object chkCompare: TCheckBox
       Left = 12
-      Top = 436
+      Top = 486
       Width = 334
       Height = 21
       Caption = 'Compare'
       Checked = True
       State = cbChecked
       OnClick = ZoomChange
-      TabOrder = 6
+      TabOrder = 9
     end
     object lblInfo: TLabel
       Left = 12
-      Top = 464
+      Top = 514
       Width = 334
       Height = 48
       AutoSize = False
@@ -170,46 +236,46 @@ object NoiseWindow: TNoiseWindow
     end
     object Progress: TProgressBar
       Left = 12
-      Top = 518
+      Top = 568
       Width = 334
       Height = 14
-      TabOrder = 7
+      TabOrder = 10
     end
     object btnReset: TButton
       Left = 12
-      Top = 542
+      Top = 592
       Width = 104
       Height = 26
       Caption = 'Defaults'
       OnClick = btnResetClick
-      TabOrder = 8
+      TabOrder = 11
     end
     object btnOK: TButton
       Left = 150
-      Top = 542
+      Top = 592
       Width = 94
       Height = 26
       Caption = 'OK'
       Default = True
       ModalResult = 1
-      TabOrder = 9
+      TabOrder = 12
     end
     object btnCancel: TButton
       Left = 252
-      Top = 542
+      Top = 592
       Width = 94
       Height = 26
       Caption = 'Cancel'
       Cancel = True
       ModalResult = 2
-      TabOrder = 10
+      TabOrder = 13
     end
   end
   object Scroll: TScrollBox
     Left = 0
     Top = 0
     Width = 652
-    Height = 580
+    Height = 630
     Align = alClient
     Color = clAppWorkSpace
     ParentColor = False
@@ -229,6 +295,13 @@ object NoiseWindow: TNoiseWindow
     Interval = 250
     OnTimer = TimerTimer
     Left = 16
+    Top = 16
+  end
+  object RenderTimer: TTimer
+    Enabled = False
+    Interval = 800
+    OnTimer = RenderTimerTimer
+    Left = 56
     Top = 16
   end
 end

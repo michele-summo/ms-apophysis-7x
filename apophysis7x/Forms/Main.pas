@@ -3055,7 +3055,9 @@ begin
   // Re-save... (not from the command line: more copies may be running together)
   if not ConsoleRequested then SaveSettings;
 
-  LoadLanguage(LanguageFile);
+  // the command line is in English, whatever the system: scripts read it
+  if ConsoleRequested then LoadLanguage('en') else LoadLanguage(LanguageFile);
+  TranslateFormsWhenShown;
   InsertStrings;
 
   AvailableLanguages := TStringList.Create;
@@ -5872,7 +5874,7 @@ begin
       LastCaptionSel := sc;
       LastCaptionFoc := fc;
 
-      if Application.MessageBox('Do you really want to open another flame? All changes made to the current flame will be lost.', 'Apophysis', MB_ICONWARNING or MB_YESNO) <> IDYES then
+      if Application.MessageBox(PChar(TextByKey('main-confirmopen')), 'Apophysis', MB_ICONWARNING or MB_YESNO) <> IDYES then
       begin
         AllowChange := false;
         ListView1.OnChange := nil;
@@ -6349,7 +6351,7 @@ begin
       Inc(FItem);
     end;
   except
-    on E: Exception do WriteLn(StdErr, 'ThumbnailThread: ', E.ClassName, ': ', E.Message);
+    on E: Exception do if {$ifdef MSWINDOWS}IsConsole{$else}true{$endif} then WriteLn(StdErr, 'ThumbnailThread: ', E.ClassName, ': ', E.Message);
   end;
   FCp.Free;
   FRender.Free;

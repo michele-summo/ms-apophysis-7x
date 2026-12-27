@@ -66,7 +66,7 @@ implementation
 
 uses
   Registry,
-  Global, Main;
+  Global, Translation, Main;
 
 procedure TTraceForm.cbTraceLevelSelect(Sender: TObject);
 begin
@@ -119,6 +119,9 @@ begin
     Registry.Free;
   end;
 
+  cbTraceLevel.Items[0] := TextByKey('messages-level-none');
+  cbTraceLevel.Items[1] := TextByKey('messages-level-minimal');
+  cbTraceLevel.Items[2] := TextByKey('messages-level-full');
   cbTraceLevel.ItemIndex := TraceLevel;
 end;
 

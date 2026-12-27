@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Compila Apophysis MS con Free Pascal + Lazarus LCL, per Linux o (da Linux) per Windows.
 # Uso: [TARGET=linux|win64] linux/build.sh [programma]
-#   programmi: ApophysisMS (predefinito), aporender (solo riga di comando), tests/apotests
+#   programmi: ApophysisMS (predefinito), tests/apotests
 #   FPC=ppcx64  LAZ=/usr/lib/lazarus/4.4  FPCCFG=file  WS=qt5|gtk2
 #   Per win64 servono le librerie di FPC e della LCL per Windows: linux/setup-win64.sh le prepara.
 # Per compilare direttamente su Windows vedi windows/build.cmd.
@@ -21,9 +21,9 @@ case $TARGET in
   *) echo "TARGET sconosciuto: $TARGET" >&2; exit 2;;
 esac
 mkdir -p "$O/units"
-# FPC non si accorge se e' cambiata solo la form: si toglie l'unita' gia' compilata
-for f in "$S"/{Forms,System}/*.lfm; do
-  u=${f##*/}; u=${u%.lfm}
+# FPC non si accorge se e' cambiata solo la form, o il file delle lingue: si toglie l'unita' gia' compilata
+for f in "$S"/{Forms,System}/*.lfm "$S/Resources/languages.res"; do
+  u=${f##*/}; u=${u%.lfm}; [ "$u" = languages.res ] && u=Translation
   if [ -n "$(find "$O/units" -iname "$u.ppu" ! -newer "$f")" ]; then find "$O/units" -iname "$u.*" -delete; fi
 done
 opts=(-gl -Mdelphi -Sh -Sm -O2 -vew -l- -FU"$O/units" -FE"$O" -Fu"$S/*" -Fi"$S/*")

@@ -63,7 +63,7 @@ function GetEnvVarValue(const VarName: string): string;
 
 const
   APP_NAME: string = 'Apophysis MS';
-  APP_VERSION: string = '1.1';
+  APP_VERSION: string = '1.2';
   APP_REGKEY: string = 'Apophysis 7x'; // settings key: unchanged, so that existing settings are kept
   APP_BUILD: string = '64 bit';
   MAX_TRANSFORMS: integer = 100;

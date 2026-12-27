@@ -149,7 +149,7 @@ begin
 //    Thumbnails
     TemplateForm.UsedThumbnails.Add(bm, nil);
     ListItem := TemplateForm.TemplateList.Items.Add;
-    ListItem.Caption := 'Blank Flame';
+    ListItem.Caption := TextByKey('template-blank');
     ListItem.ImageIndex := 0;
     TemplateForm.Files.Items.Add('n/a');
   //end preview
@@ -294,7 +294,7 @@ begin
       btnOK.Enabled := true;
       if (TemplateList.Selected.Index > 0) then begin
         fn := ChangeFileExt(ExtractFileName(Files.Items[TemplateList.Selected.Index]), '');
-        if (LowerCase(fn) <> 'default') then lblFile.Caption := 'Template file: ' + fn
+        if (LowerCase(fn) <> 'default') then lblFile.Caption := Format(TextByKey('template-file'), [fn])
         else lblFile.Caption := '';
       end else begin
         lblFile.Caption := '';

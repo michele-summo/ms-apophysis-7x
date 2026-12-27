@@ -5,7 +5,7 @@ If you are interested in Fractals, please visit https://www.michelesummo.it
 
 Fork of: https://github.com/xyrus02/apophysis-7x and https://github.com/xyrus02/apophysis-plugins
 
-Version 1.1. Adds pre-linked transforms, more plugins, noise reduction, a command line and builds for Windows and Linux.
+Version 1.2. Adds pre-linked transforms, more plugins, noise reduction, seven languages, a command line and builds for Windows and Linux.
 
 ## Command line
 
@@ -16,14 +16,26 @@ With options, the program renders without opening any window (on Linux, no displ
     ApophysisMS --info flames.flame                   # list the flames in a file
     ApophysisMS --help
 
-`aporender` has the same options and is a pure console program: on Windows, use it in scripts and `.bat` files,
-because the command prompt does not wait for a windowed program such as `ApophysisMS.exe`.
+On Windows a `.bat` file waits for the end of each render, but the command prompt gives the control back at once: to wait there,
+write `start /wait ApophysisMS` and the options.
 Exit code: 0 done, 1 error, 2 wrong command line.
+
+## Languages
+
+English, German, Spanish, French, Italian, Portuguese and Russian are built into the program. It starts in the language of the
+system, or in English if that is not one of them; another one can be chosen in *Options > General*, from the next start. The
+command line is always in English.
+
+The texts are in `apophysis7x/Languages/<code>.txt`, one `key=text` for each line, and the English ones in
+`apophysis7x/Core/Translation.pas`. After a change run `linux/languages.sh`, which makes `Resources/languages.res` again. What is
+missing from a language appears in English. The `.xml` files of Apophysis 7X still work, in a folder `Languages` beside the program.
 
 ## Noise reduction
 
 A flame rendered with few points for each pixel is grainy. The render window and the command line can clean the picture
 after the points have been calculated; it is off by default, and the editor preview never changes.
+In the window *Settings and preview...* density, filter radius and oversample can be tried too: the preview is calculated again
+and the values go back to the render window.
 
 | `--noise` | What it does | Good for |
 |---|---|---|
@@ -74,7 +86,7 @@ Free Pascal 3.2.2 and Lazarus 4 are enough, on both systems. In Lazarus, open `a
 | | |
 |---|---|
 | Windows | `windows\build.cmd` |
-| Linux (Qt5) | `linux/build.sh`, then `linux/build.sh aporender` |
+| Linux (Qt5) | `linux/build.sh` |
 | Windows programs, from Linux | `linux/setup-win64.sh` once, then `TARGET=win64 linux/build.sh` |
 | Plugins | `plugin_build/build.sh linux`, `win64` or `win32` (gcc, mingw-w64) |
 

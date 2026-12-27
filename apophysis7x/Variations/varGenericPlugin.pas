@@ -158,7 +158,7 @@ implementation
 uses
   LCLIntf, LCLType, WinCompat, //LoadLibrary
   Math, StrUtils, SyncObjs,
-  Global;
+  Global, Translation;
 
 var
   LoadLock: TCriticalSection;
@@ -216,7 +216,7 @@ begin
   with PluginData do begin
     PluginHandle := LoadLibrary(PChar(FileName));
     if PluginHandle = 0 then begin
-      problem := 'Cannot open plugin file: ' + ExtractFileName(FileName) + ' (Error #' + IntToStr(GetLastError) + ' - ' + SysErrorMessage(GetLastError) + ')';
+      problem := Format(TextByKey('plugins-cannotopen'), [ExtractFileName(FileName), Int64(GetLastError), SysErrorMessage(GetLastError)]);
       exit;
     end;
     @PluginVarGetName           := GetProcAddress(PluginHandle,'PluginVarGetName');
@@ -236,7 +236,7 @@ begin
       or (@PluginVarCreate = nil) or (@PluginVarDestroy = nil) or (@PluginVarPrepare = nil) or (@PluginVarCalc = nil)
       or (@PluginVarGetVariable = nil) or (@PluginVarSetVariable = nil)
       or ((@PluginVarInit = nil) and (@PluginVarInit3D = nil) and (@PluginVarInitDC = nil)) then begin
-      problem := 'Invalid plugin type: "' + ExtractFileName(FileName) + '" is not a plugin';
+      problem := Format(TextByKey('plugins-invalid'), [ExtractFileName(FileName)]);
       FreeLibrary(PluginHandle);
       PluginHandle := 0;
       exit;
@@ -278,7 +278,7 @@ begin
       if Open(problem) then begin
         // the file may have been replaced after the catalog was read
         if (String(PluginData.PluginVarGetName) <> Name) or (PluginData.PluginVarGetNrVariables <> Length(VarNames)) then
-          problem := 'Plugin file changed while the program was running: ' + ExtractFileName(FileName);
+          problem := Format(TextByKey('plugins-changed'), [ExtractFileName(FileName)]);
       end;
       if problem <> '' then begin
         Failed := true;
@@ -305,7 +305,7 @@ begin
   PluginMessages := '';
   LoadLock.Leave;
   if s <> '' then
-    Application.MessageBox(PChar('There were problems with some of the plugins:' + #13#10#13#10 + s), 'Warning', MB_ICONWARNING or MB_OK);
+    Application.MessageBox(PChar(TextByKey('plugins-problems') + #13#10#13#10 + s), PChar(TextByKey('plugins-warningtitle')), MB_ICONWARNING or MB_OK);
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -580,7 +580,7 @@ begin
           FillChar(loader.PluginData, SizeOf(loader.PluginData), 0);
         end;
         if GetVariationIndex(loader.Name) >= 0 then begin
-          msg := msg + 'Cannot load plugin from ' + searchResult.Name + ': variation "' + loader.Name + '" already exists!' + #13#10;
+          msg := msg + Format(TextByKey('plugins-duplicate'), [searchResult.Name, loader.Name]) + #13#10;
           loader.Free;
           continue;
         end;
@@ -602,8 +602,8 @@ begin
   else
   if msg <> '' then
     Application.MessageBox(
-      PChar('There were problems with some of the plugins:' + #13#10#13#10 + msg),
-      'Warning', MB_ICONWARNING or MB_OK);
+      PChar(TextByKey('plugins-problems') + #13#10#13#10 + msg),
+      PChar(TextByKey('plugins-warningtitle')), MB_ICONWARNING or MB_OK);
 end;
 
 ///////////////////////////////////////////////////////////////////////////////

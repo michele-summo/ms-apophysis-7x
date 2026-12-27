@@ -1,9 +1,9 @@
 @echo off
 rem Compila Apophysis MS su Windows a 64 bit con Lazarus (gratuito): https://www.lazarus-ide.org
 rem Uso: windows\build.cmd [programma]
-rem   programmi: ApophysisMS, aporender (solo riga di comando), tests\apotests; senza nome: i primi due
+rem   programmi: ApophysisMS (predefinito), tests\apotests
 rem   LAZ = cartella di Lazarus, se non e' C:\lazarus
-rem Risultato: windows\build\ApophysisMS.exe e aporender.exe. I plugin (.dll) vanno in windows\build\Plugins
+rem Risultato: windows\build\ApophysisMS.exe. I plugin (.dll) vanno in windows\build\Plugins
 rem In alternativa: aprire apophysis7x\ApophysisMS.lpi in Lazarus
 setlocal enabledelayedexpansion
 set "D=%~dp0"
@@ -26,7 +26,6 @@ set OPT=%OPT% "-Fu%U%" "-Fu%U%\win32" "-Fu%LAZ%\components\lazutils\lib\x86_64-w
 
 if "%~1"=="" (
   call :compile ApophysisMS || exit /b 1
-  call :compile aporender || exit /b 1
 ) else (
   call :compile "%~1" || exit /b 1
 )

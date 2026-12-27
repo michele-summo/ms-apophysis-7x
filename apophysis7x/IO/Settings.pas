@@ -27,8 +27,11 @@ interface
 uses graphics, LMessages, Translation;
 
 function ReadPluginDir: string;
+procedure SavePluginDir(data: string);
 procedure ReadSettings;
 procedure SaveSettings;
+
+procedure ReadLanguageSetting;
 
 implementation
 
@@ -45,6 +48,22 @@ begin
 end;
 *)
 
+// Another copy of the program may be writing the file in this moment
+function LoadInUse(sl: TStringList; const fileName: string): boolean;
+var
+  i: integer;
+begin
+  Result := false;
+  for i := 1 to 20 do
+    try
+      sl.LoadFromFile(fileName);
+      Result := true;
+      exit;
+    except
+      on EStreamError do Sleep(50);
+    end;
+end;
+
 function ReadPluginDir: string;
 var
   settingFileName: string;
@@ -54,12 +73,12 @@ begin
 
   settingFileName := ExtractFilePath(Application.ExeName) + 'ApoPluginSrc.dat';
   if FileExists(settingFileName) then
-    sl.LoadFromFile(settingFileName)
+    LoadInUse(sl, settingFileName)
   else begin
     settingFileName := GetEnvVarValue('APPDATA') + PathDelim + 'ApoPluginSrc.dat';
 
     if FileExists(settingFileName) then
-      sl.LoadFromFile(settingFileName)
+      LoadInUse(sl, settingFileName)
     else
       sl.Text := ExtractFilePath(Application.ExeName) + 'Plugins' + PathDelim;
   end;
@@ -80,6 +99,10 @@ var
   sl : TStringList;
 begin
   settingFileName := ExtractFilePath(Application.ExeName) + 'ApoPluginSrc.dat';
+  // written only when it changes: the program saves its settings at every start
+  if (Trim(PluginPath) = ReadPluginDir) and
+    (FileExists(settingFileName) or FileExists(GetEnvVarValue('APPDATA') + PathDelim + 'ApoPluginSrc.dat')) then exit;
+
   sl := TStringList.Create;
   sl.Text := PluginPath;
 
@@ -96,6 +119,21 @@ begin
         PCHAR('Apophysis'), MB_ICONWARNING);
     end;
     sl.Destroy;
+  end;
+end;
+
+// the language alone, for the splash screen: the rest is read when the plugins are there
+procedure ReadLanguageSetting;
+var
+  Registry: TRegistry;
+begin
+  Registry := TRegistry.Create;
+  try
+    Registry.RootKey := HKEY_CURRENT_USER;
+    if Registry.OpenKey('Software\' + APP_REGKEY + '\Defaults', False) and Registry.ValueExists('LanguageFile') then
+      LanguageFile := Registry.ReadString('LanguageFile');
+  finally
+    Registry.Free;
   end;
 end;
 

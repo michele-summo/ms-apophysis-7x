@@ -1,5 +1,5 @@
 { Command line use: renders flames and lists information without opening the windows.
-  Shared by the main program (when it is started with options) and by aporender. }
+  The main program uses it when it is started with options. }
 unit ConsoleMode;
 
 {$mode delphi}{$H+}

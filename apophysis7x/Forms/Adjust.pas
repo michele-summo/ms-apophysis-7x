@@ -127,6 +127,7 @@ type
     pnlBrightness: TPanel;
     pnlVibrancy: TPanel;
     chkResizeMain: TCheckBox;
+    lblResizeMain: TLabel;
     Bevel3: TBevel;
     pnlPitch: TPanel;
     pnlYaw: TPanel;
@@ -269,6 +270,7 @@ type
     procedure txtHeightChange(Sender: TObject);
     procedure txtSizeKeyPress(Sender: TObject; var Key: Char);
     procedure chkMaintainClick(Sender: TObject);
+    procedure lblResizeMainClick(Sender: TObject);
     procedure SetMainWindowSize;
     procedure GetMainWindowSize;
     procedure btnUndoClick(Sender: TObject);
@@ -628,7 +630,7 @@ begin
   cbChannel.Items[1] := TextByKey('adjustment-tab-curves-red');
   cbChannel.Items[2] := TextByKey('adjustment-tab-curves-green');
   cbChannel.Items[3] := TextByKey('adjustment-tab-curves-blue');
-	chkResizeMain.Caption := TextByKey('adjustment-tab-size-resizemain');
+	lblResizeMain.Caption := TextByKey('adjustment-tab-size-resizemain');
 	mnuInstantPreview.Caption := TextByKey('adjustment-popup-quality-instantpreview');
 	mnuRandomize.Caption := TextByKey('adjustment-popup-gradient-randomize');
 	mnuInvert.Caption := TextByKey('adjustment-popup-gradient-invert');
@@ -1208,7 +1210,7 @@ begin
     end;
     CloseFile(MapFile);
   except
-    on EInOutError do Application.MessageBox(PChar(Format(TextByKey('common-genericopenerror'), [FileName])), 'Apophysis', 16);
+    on EInOutError do Application.MessageBox(PChar(Format(TextByKey('common-genericopenfailure'), [FileName])), 'Apophysis', 16);
   end;
 end;
 
@@ -2034,6 +2036,11 @@ begin
     cp.invert_luminance := chkInvertLuminance.Checked;
     UpdateFlame;
   end;
+end;
+
+procedure TAdjustForm.lblResizeMainClick(Sender: TObject);
+begin
+  chkResizeMain.Checked := not chkResizeMain.Checked;
 end;
 
 procedure TAdjustForm.chkMaintainClick(Sender: TObject);

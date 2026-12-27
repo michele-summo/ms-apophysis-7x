@@ -68,9 +68,12 @@ type
     procedure Trace(const str: string);
   private
     FProg: double;
+    FOnFinished: TNotifyEvent;
+    FProblem: string;
     FProgTick: QWord;
     procedure ThreadProgress(prog: double);  // called by the renderer, any thread
     procedure MainProgress;                  // runs in the main thread
+    procedure MainFinished;
     procedure SetOutput(value: TStrings);
 
   public
@@ -103,6 +106,14 @@ type
     property OnProgress: TOnProgress
 //      read FOnProgress
        write FOnProgress;
+
+    // called in the main thread at the end, whatever happened: unlike the messages to TargetHandle it cannot
+    // be lost, because Windows gives a new handle to a window that is opened with ShowModal
+    property OnFinished: TNotifyEvent
+        read FOnFinished
+       write FOnFinished;
+    property Problem: string           // empty if the picture is ready
+        read FProblem;
 
     property Slice: integer
         read GetSlice;
@@ -138,7 +149,7 @@ type
 implementation
 
 uses
-  Math, SysUtils,Tracer, ThreadLines;
+  Math, SysUtils,Tracer, ThreadLines, Translation;
 { TRenderThread }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -171,6 +182,11 @@ end;
 procedure TRenderThread.MainProgress;
 begin
   if assigned(FOnProgress) then FOnProgress(FProg);
+end;
+
+procedure TRenderThread.MainFinished;
+begin
+  if assigned(FOnFinished) then FOnFinished(self);
 end;
 
 function TRenderThread.GetExportBuffer: boolean;
@@ -265,11 +281,16 @@ begin
     ExecuteRender;
   except
     on E: Exception do begin
-      WriteLn(StdErr, 'RenderThread: ', E.ClassName, ': ', E.Message);
-      DumpExceptionBackTrace(StdErr);
-      PostMessage(TargetHandle, WM_THREAD_TERMINATE, 0, LPARAM(ThreadID));
+      FProblem := E.ClassName + ': ' + E.Message;
+      // a windowed program has no StdErr on Windows: writing there would be another error
+      if {$ifdef MSWINDOWS}IsConsole{$else}true{$endif} then begin
+        WriteLn(StdErr, 'RenderThread: ', FProblem);
+        DumpExceptionBackTrace(StdErr);
+      end;
+      if TargetHandle <> 0 then PostMessage(TargetHandle, WM_THREAD_TERMINATE, 0, LPARAM(ThreadID));
     end;
   end;
+  if assigned(FOnFinished) then Queue(MainFinished);
 end;
 
 procedure TRenderThread.ExecuteRender;
@@ -285,6 +306,7 @@ RenderMore:
 
   if Terminated or FRenderer.Failed then begin
     Trace('Sending WM_THREAD_TERMINATE');
+    if not Terminated then FProblem := TextByKey('render-status-rendererror-message');
     PostMessage(TargetHandle, WM_THREAD_TERMINATE, 0, ThreadID);
     Trace('Terminated');
 

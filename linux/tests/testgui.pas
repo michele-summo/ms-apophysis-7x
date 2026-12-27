@@ -2,10 +2,10 @@
 unit testgui;
 {$mode delphi}{$H+}
 interface
-uses Classes, SysUtils, Forms, Controls, ExtCtrls, Menus, Graphics, LCLIntf, fpcunit, testregistry, ScanBuf,
+uses Classes, SysUtils, Math, TypInfo, Forms, Controls, StdCtrls, ComCtrls, Buttons, ExtCtrls, Menus, Graphics, LCLIntf, fpcunit, testregistry, ScanBuf,
   Main, Tracer, About, Adjust, Browser, Editor, FormExport, formPostProcess, FormRender, Fullscreen, ImageColoring,
   LoadTracker, Mutate, Options, Save, SavePreset, SplashForm, Template, Curves, Global, varGenericPlugin,
-  NoiseForm, NoiseReduction, RenderingInterface, RenderingImplementation;
+  Translation, NoiseForm, NoiseReduction, RenderingInterface, RenderingImplementation;
 type
   TErrorSink = class procedure Handle(Sender: TObject; E: Exception); end;
   TFormCase = class(TTestCase)
@@ -24,12 +24,14 @@ type
     procedure FullscreenRenders;
     procedure RenderToFile;
     procedure NoisePreview;
+    procedure NoisePreviewAsUsersOpenIt;
     procedure NoiseAfterTheRender;
   end;
 procedure CreateForms;
 procedure Pump(ms: Integer);
 procedure RegisterGuiTests;
 implementation
+type TPublicControl = class(TControl) public property Font; end;
 var LastError: string; Sink: TErrorSink;
 
 procedure TErrorSink.Handle(Sender: TObject; E: Exception);
@@ -84,13 +86,62 @@ end;
 constructor TFormCase.CreateFor(f: TForm);
 begin inherited CreateWith('RunTest', f.ClassName); FForm := f; TestName := f.ClassName; end;
 
+// con APO_LANG: i testi della finestra rimasti in inglese (APO_LEFT=1 elenca anche quelli non previsti)
+function LeftInEnglish(f: TForm): string;
+var i: Integer; c: TComponent;
+  procedure One(const p: string);
+  var v: string;
+  begin
+    if not IsPublishedProp(c, p) then exit;
+    v := GetStrProp(c, p);
+    if TranslateText(v) <> v then Result := Result + c.Name + '.' + p + '=' + v + '; '
+    else if (GetEnvironmentVariable('APO_LEFT') <> '') and (Length(v) > 2) then WriteLn('TESTO ', f.ClassName, '.', c.Name, '.', p, '=', v);
+  end;
+begin
+  Result := '';
+  if CurrentLanguage = 'en' then exit;
+  for i := -1 to f.ComponentCount - 1 do begin
+    if i < 0 then c := f else c := f.Components[i];
+    One('Caption'); One('Hint');
+  end;
+end;
+
+// APO_FIT=1: elenca le scritte piu' larghe del loro posto
+procedure ShowNarrow(f: TForm);
+var i, w, room: Integer; c: TControl; v: string; b: TBitmap;
+begin
+  if GetEnvironmentVariable('APO_FIT') = '' then exit;
+  for i := 0 to f.ComponentCount - 1 do if f.Components[i] is TPageControl then with TPageControl(f.Components[i]) do
+    for w := 0 to PageCount - 1 do if Pages[w].TabVisible then begin ActivePageIndex := w; Photograph(f, '-' + IntToStr(w)); end;
+  b := TBitmap.Create;
+  try
+    for i := 0 to f.ComponentCount - 1 do if f.Components[i] is TControl then begin
+      c := TControl(f.Components[i]);
+      if not c.Visible or (c.Parent = nil) or not IsPublishedProp(c, 'Caption') then continue;
+      v := StringReplace(GetStrProp(c, 'Caption'), '&', '', [rfReplaceAll]);
+      if (v = '') or (c is TToolButton) or (c is TToolBar) or (c is TCustomPage) then continue;
+      b.Canvas.Font.Assign(TPublicControl(c).Font); w := b.Canvas.TextWidth(v); room := c.Width;
+      if c is TCustomLabel then begin
+        if TLabel(c).WordWrap then continue;
+        room := c.Parent.ClientWidth - c.Left; if not TLabel(c).AutoSize then room := Min(room, c.Width);
+      end
+      else if (c is TCheckBox) or (c is TRadioButton) then begin w := w + 22; room := Min(c.Width, c.Parent.ClientWidth - c.Left) end
+      else if (c is TCustomGroupBox) then w := w + 16
+      else if (c is TCustomButton) or (c is TSpeedButton) then w := w + 8
+      else if c is TCustomPanel then w := w + 2 else continue;
+      if w > room then WriteLn('STRETTO ', f.ClassName, '.', c.Name, ' ', w, '>', room, ' ', v);
+    end;
+  finally b.Free; end;
+end;
+
 procedure TFormCase.RunTest;
 begin
   LastError := '';
   FForm.Show; Pump(250);
   AssertEquals('errori all''apertura', '', LastError);
   AssertTrue('finestra non visibile', FForm.Visible);
-  Photograph(FForm);
+  Photograph(FForm); ShowNarrow(FForm);
+  AssertEquals('in inglese', '', LeftInEnglish(FForm));
   if FForm <> MainForm then FForm.Close; Pump(50);
   AssertEquals('errori alla chiusura', '', LastError);
 end;
@@ -245,15 +296,46 @@ begin
     w.cbSpace.ItemIndex := 1; w.SettingsChange(w.cbSpace); Pump(600); AssertTrue(w.tbTolerance.Visible); AssertFalse('3D uguale a 2D', SameBitmap(b, w.Reduced));
     AssertTrue(Pos('3D', NoiseSummary(w.Noise)) > 0);
     for m := 0 to 3 do begin w.cbZoom.ItemIndex := m; w.ZoomChange(nil); Pump(60); end;
-    w.cbMethod.ItemIndex := 3; w.SettingsChange(w.cbMethod); Pump(600); Photograph(w);
+    w.cbMethod.ItemIndex := 3; w.SettingsChange(w.cbMethod); Pump(600); Photograph(w, '-lines');
     w.cbMethod.ItemIndex := 1; w.SettingsChange(w.cbMethod); w.btnReset.Click; Pump(400);
     AssertEquals(16, w.Noise.Params[npPoints]); AssertTrue(w.Noise.Method = nmAdaptive); AssertFalse(w.btnReset.Enabled); AssertFalse(w.tbTolerance.Visible);
     w.cbMethod.ItemIndex := 2; w.SettingsChange(w.cbMethod); AssertEquals('gli altri non cambiano', 70, w.Sliders[npStrength].Position); Pump(400);
+    // densita', raggio e oversample fanno ripartire il calcolo, da soli
+    b.Assign(w.Original); AssertEquals('5', w.cbDensity.Text); w.cbDensity.Text := '12'; w.QualityChange(nil); w.edOversample.Value := 2; w.edFilter.Value := 0.8;
+    Pump(900); t := GetTickCount64; repeat Pump(50) until (w.Ready <> nil) or (GetTickCount64 - t > 20000); Pump(300);
+    AssertTrue('non ricalcolata', w.Ready <> nil); AssertFalse('stessa anteprima', SameBitmap(b, w.Original)); AssertTrue(Pos('12', w.lblInfo.Caption) > 0);
+    AssertEquals('le impostazioni restano', 70, w.Noise.Params[npStrength]); Photograph(w);
     AssertEquals(LastError, '', LastError);
   finally b.Free; w.Free; MainCp.cameraPitch := 0; end;
   // chiusa durante il calcolo
   w := TNoiseWindow.Create(Application); MainCp.sample_density := 2000; w.StartPreview(MainCp, 320, 240); w.Show; Pump(200); w.Close; w.Free;
   MainCp.sample_density := 5;
+end;
+
+// Il programma apre la finestra con ShowModal, che ne ricrea l'handle dopo l'inizio del calcolo
+type
+  TCloser = class(TTimer)
+  public
+    Window: TNoiseWindow; Since: QWord; Seen: Boolean;
+    procedure Look(Sender: TObject);
+  end;
+
+procedure TCloser.Look(Sender: TObject);
+begin
+  Seen := (Window.Ready <> nil) and (Window.Original.Width > 0);
+  if not Seen and (GetTickCount64 - Since < 15000) then exit;
+  Enabled := False; Photograph(Window, '-modal'); Window.ModalResult := mrOk;
+end;
+
+procedure TTestGui.NoisePreviewAsUsersOpenIt;
+var w: TNoiseWindow; c: TCloser;
+begin
+  w := TNoiseWindow.Create(Application); c := TCloser.Create(nil);
+  try
+    MainCp.sample_density := 5; w.StartPreview(MainCp, 320, 240);
+    c.Window := w; c.Since := GetTickCount64; c.Interval := 100; c.OnTimer := c.Look; c.Enabled := True;
+    w.ShowModal; AssertTrue('l''anteprima resta nera', c.Seen); AssertEquals(LastError, '', LastError);
+  finally c.Free; w.Free; end;
 end;
 
 procedure TTestGui.NoiseAfterTheRender;
@@ -292,6 +374,12 @@ begin
   s.AddTestSuiteFromClass(TTestGui);
   for i := 0 to Screen.CustomFormCount - 1 do
     if (Screen.CustomForms[i] is TForm) and (Screen.CustomForms[i] <> MainForm) and not (Screen.CustomForms[i] is TSplashWindow) then
+      s.AddTest(TFormCase.CreateFor(TForm(Screen.CustomForms[i])));
+  GetTestRegistry.AddTest(s);
+  if GetEnvironmentVariable('APO_FIT') = '' then exit;
+  s := TTestSuite.Create('Finestre');
+  for i := 0 to Screen.CustomFormCount - 1 do
+    if (Screen.CustomForms[i] is TForm) and not (Screen.CustomForms[i] is TSplashWindow) then
       s.AddTest(TFormCase.CreateFor(TForm(Screen.CustomForms[i])));
   GetTestRegistry.AddTest(s);
 end;

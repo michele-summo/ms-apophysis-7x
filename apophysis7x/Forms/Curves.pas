@@ -34,7 +34,7 @@ var
 
 implementation
 
-uses Main;
+uses Main, Translation;
 
 {$R *.lfm}
 
@@ -79,8 +79,14 @@ begin
 end;
 
 procedure TCurvesForm.FormCreate(Sender: TObject);
+var selected: integer;
 begin
-  //
+  selected := cbChannel.ItemIndex;
+  cbChannel.Items[0] := TextByKey('adjustment-tab-curves-overall');
+  cbChannel.Items[1] := TextByKey('adjustment-tab-curves-red');
+  cbChannel.Items[2] := TextByKey('adjustment-tab-curves-green');
+  cbChannel.Items[3] := TextByKey('adjustment-tab-curves-blue');
+  cbChannel.ItemIndex := selected;
 end;
 
 procedure TCurvesForm.FormShow(Sender: TObject);

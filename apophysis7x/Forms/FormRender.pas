@@ -688,7 +688,7 @@ begin
       Output.Lines.Add('--- ' + Format(TextByKey('render-status-log-title'), [ExtractFileName(FileName)]) + ' ---');
       Output.Lines.Add('  ' + Format(TextByKey('render-status-log-size'), [ImageWidth, ImageHeight]));
       Output.Lines.Add('  ' + Format(TextByKey('render-status-log-quality'), [sample_density]));
-      Output.Lines.Add('  ' + Format(TextByKey('render-status-log-oversampling'), [oversample, filter_radius]));
+      Output.Lines.Add('  ' + Format(TextByKey('render-status-log-oversampling'), [oversample, RoundTo(filter_radius, -6)]));
       if SingleBuffer then
         Output.Lines.Add('  ' + Format(TextByKey('render-status-log-bufferdepth'), ['32 bit float']))
       else
@@ -760,10 +760,10 @@ begin
     end;
   end else
   begin
-    Output.Lines.Add('--- ' + Format(TextByKey('render-status-log-title'), [ExtractFileName(FileName)]) + '" ---');
+    Output.Lines.Add('--- ' + Format(TextByKey('render-status-log-title'), [ExtractFileName(FileName)]) + ' ---');
     Output.Lines.Add('  ' + Format(TextByKey('render-status-log-size'), [ImageWidth, ImageHeight]));
     Output.Lines.Add('  ' + Format(TextByKey('render-status-log-quality'), [sample_density]));
-    Output.Lines.Add('  ' + Format(TextByKey('render-status-log-oversampling'), [oversample, filter_radius]));
+    Output.Lines.Add('  ' + Format(TextByKey('render-status-log-oversampling'), [oversample, RoundTo(filter_radius, -6)]));
 
     if SingleBuffer then
       Output.Lines.Add('  ' + Format(TextByKey('render-status-log-bufferdepth'), ['32 bit float']))
@@ -1091,7 +1091,7 @@ begin
       CloseFile(IFile);
     except on EInOutError do
       begin
-        Application.MessageBox('Cannot save preset.', 'Apophysis', 16);
+        Application.MessageBox(PChar(TextByKey('render-preset-saveerror')), 'Apophysis', 16);
         Exit;
       end;
     end;
@@ -1264,6 +1264,9 @@ begin
     sample.spatial_oversample := Oversample;
     sample.spatial_filter_radius := Filter_Radius;
     if EditNoise(renderNoise, sample) then begin
+      txtDensity.Text := FloatToStr(sample.sample_density);
+      txtFilterRadius.Text := FloatToStr(sample.spatial_filter_radius);
+      txtOversample.Text := IntToStr(sample.spatial_oversample);
       ShowNoise;
       ShowMemoryStatus;
     end;
