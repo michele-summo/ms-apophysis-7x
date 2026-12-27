@@ -1,0 +1,3 @@
+/* Usato da eSwirl, che include <cmath> e definisce una propria acosh, mentre qui si compila in C */
+#include <math.h>
+#define acosh apo_acosh
