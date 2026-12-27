@@ -28,7 +28,7 @@ unit Tracer;
 interface
 
 uses
-  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Variants, Classes, Graphics, Controls, Forms,
+  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Variants, Classes, Graphics, Controls, Forms, FormLayout,
   Dialogs, StdCtrls, ComCtrls;
 
 type
@@ -83,14 +83,7 @@ begin
     Registry.RootKey := HKEY_CURRENT_USER;
     if Registry.OpenKey('Software\' + APP_REGKEY + '\Forms\Trace', False) then
     begin
-      if Registry.ValueExists('Top') then
-        self.Top := Registry.ReadInteger('Top');
-      if Registry.ValueExists('Left') then
-        self.Left := Registry.ReadInteger('Left');
-      if Registry.ValueExists('Width') then
-        self.Width := Registry.ReadInteger('Width');
-      if Registry.ValueExists('Height') then
-        self.Height := Registry.ReadInteger('Height');
+      ReadPlace(Registry, true);
 
 {$ifndef TRACEFORM_HIDDEN}
 
@@ -136,10 +129,7 @@ begin
     if Registry.OpenKey('\Software\' + APP_REGKEY + '\Forms\Trace', True) then
     begin
       if self.WindowState <> wsMaximized then begin
-        Registry.WriteInteger('Top', self.Top);
-        Registry.WriteInteger('Left', self.Left);
-        Registry.WriteInteger('Width', self.Width);
-        Registry.WriteInteger('Height', self.Height);
+        WritePlace(Registry, true);
 
         Registry.WriteInteger('TraceLevel', TraceLevel);
       end;

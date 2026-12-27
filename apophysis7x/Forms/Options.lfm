@@ -4,6 +4,8 @@ object OptionsForm: TOptionsForm
   BorderIcons = [biSystemMenu, biMinimize, biMaximize, biHelp]
   BorderStyle = bsSingle
   Caption = 'Options'
+  Height = 438
+  Width = 487
   ClientHeight = 438
   ClientWidth = 487
   Color = clBtnFace
@@ -54,7 +56,6 @@ object OptionsForm: TOptionsForm
   OnClose = FormClose
   OnCreate = FormCreate
   OnShow = FormShow
-  PixelsPerInch = 96
   object Label45: TLabel
     Left = 16
     Top = 600
@@ -76,7 +77,7 @@ object OptionsForm: TOptionsForm
     Left = 64
     Top = 108
     Width = 297
-    Height = 69
+    Height = 78
     Caption = 'On render complete'
     TabOrder = 2
     object btnBrowseSound: TSpeedButton
@@ -116,14 +117,14 @@ object OptionsForm: TOptionsForm
     object Label44: TLabel
       Left = 10
       Top = 29
-      Width = 49
+      Width = 52
       Height = 13
       Caption = 'File name:'
     end
     object txtSoundFile: TEdit
-      Left = 64
+      Left = 80
       Top = 27
-      Width = 193
+      Width = 177
       Height = 21
       HelpContext = 1000
       ParentShowHint = False
@@ -494,7 +495,7 @@ object OptionsForm: TOptionsForm
         Left = 8
         Top = 4
         Width = 217
-        Height = 61
+        Height = 65
         Caption = 'Editor Graph'
         TabOrder = 0
         object chkUseXFormColor: TCheckBox
@@ -1139,7 +1140,7 @@ object OptionsForm: TOptionsForm
         Left = 232
         Top = 88
         Width = 217
-        Height = 97
+        Height = 101
         Anchors = [akTop, akRight]
         Caption = 'Random batch'
         TabOrder = 1

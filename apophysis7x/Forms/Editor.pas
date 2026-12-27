@@ -30,7 +30,7 @@ unit Editor;
 interface
 
 uses
-  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
+  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Graphics, Controls, Forms, FormLayout, Dialogs,
   ExtCtrls, StdCtrls, ComCtrls, Math, Menus, ToolWin, Registry,
   Grids, ValEdit, Buttons, ImgList, Types,  StrUtils , Curves,
   ControlPoint, XForm, cmap, CustomDrawControl,
@@ -440,6 +440,15 @@ type
 //    procedure btnSoloClick(Sender: TObject);
 
   private
+    FPreviewFitted: boolean;
+    procedure FitPreview;
+    procedure StackFromBottom(const list: array of TControl);
+  public
+    // the last one that is shown: the final transform counts only when it is on
+    function LastTriangle: integer;
+    // as if the mouse were on it; -1 = none
+    procedure HighlightTriangle(n: integer);
+  private
     TriangleView: TCustomDrawControl;
     cmap: TColorMap;
     PreviewDensity: double;
@@ -526,7 +535,6 @@ type
     procedure UpdateDisplay(PreviewOnly: boolean = false); //(?)
 
     function GetTriangleColor(n: integer): TColor;
-    function LastTriangle: integer;
     function InsideTriangle(x, y: double): integer;
 
     procedure ScriptGetPivot(var px, py: double);
@@ -563,7 +571,7 @@ function ScaleTrianglePoint(t: TTriangle; x, y, scale: double): TTriangle;
 implementation
 
 uses
-  Main, Global, Adjust, Mutate, XFormMan, ScanBuf, ColorReactions, Icons, FormLayout;
+  Main, Global, Adjust, Mutate, XFormMan, ScanBuf, ColorReactions, Icons;
 
 {$R *.lfm}
 
@@ -738,7 +746,7 @@ begin
     
     cbTransforms.Items.Add(IntToStr(i));
   end;
-  if EnableFinalXform or cp.HasFinalXForm then cbTransforms.Items.Add(TextByKey('editor-common-finalxformlistitem'));
+  if EnableFinalXform then cbTransforms.Items.Add(TextByKey('editor-common-finalxformlistitem'));
   cbTransforms.ItemIndex := SelectedTriangle;
 
   if mnuChaosViewTo.Checked then prefix := TextByKey('editor-common-toprefix')
@@ -978,7 +986,7 @@ begin
       if v <> VarsCache[i] then
       begin
         VarsCache[i]:=v;
-        VEVars.Values[VarNames(i)] := Format('%.6g', [v]);
+        VEVars.Cells[1, i + 1] := Format('%.6g', [v]);
       end;
     end;
 
@@ -989,9 +997,9 @@ begin
 {$else}
       strval := GetVariableStr(GetVariableNameAt(i));
 {$endif}
-       // kinda funny, but it really helped...
-      if vleVariables.Values[GetVariableNameAt(i)] <> strval then
-        vleVariables.Values[GetVariableNameAt(i)] := strval;
+      // the rows are in the order of the variables: looking for each name among all of them took long
+      if vleVariables.Cells[1, i + 1] <> strval then
+        vleVariables.Cells[1, i + 1] := strval;
     end;
 
     //Assert(vleChaos.RowCount = Transforms+1);
@@ -1033,6 +1041,8 @@ begin
     btnPivotMode.Caption := TextByKey('editor-tab-triangle-modeworld');
     tbPivotMode.Down := true;
   end;
+  chkCollapseVariablesClick(nil);
+  chkCollapseVariationsClick(nil);
   PageControl.Refresh;
 
   updating := false;
@@ -1287,9 +1297,16 @@ begin
   else Result := TrgColors[n mod 14];
 end;
 
+procedure TEditForm.HighlightTriangle(n: integer);
+begin
+  mouseOverTriangle := n;
+  TriangleView.Invalidate;
+end;
+
 function TEditForm.LastTriangle: integer;
 begin
-  if EnableFinalXform or cp.HasFinalXForm then Result := Transforms
+  // one that is switched off keeps its values, but it is not shown
+  if EnableFinalXform then Result := Transforms
   else Result := Transforms-1;
 end;
 
@@ -1298,6 +1315,7 @@ const
   foc_ofs = 4;
   foc_size = 32;
 var
+  lineHeight: integer;
   ix, iy, sc: double;
 
   function ToScreen(fx, fy: double): TPoint;
@@ -1411,6 +1429,7 @@ begin
 
       brush.Color := EditorBkgColor;
       FillRect(Rect(0, 0, Width, Height));
+      Font.Assign(self.Font);
 
       if EnableEditorPreview then begin
         q := 0;
@@ -1495,9 +1514,9 @@ begin
 
       brush.Color := EditorBkgColor;
       Font.color := Pen.color;
-      TextOut(c.x-9, c.y-12, 'Y');
+      TextOut(c.x-TextWidth('Y')-2, c.y-TextHeight('Y'), 'Y');
       TextOut(a.x+2, a.y+1, 'X');
-      TextOut(b.x-8, b.y+1, 'O');
+      TextOut(b.x-TextWidth('O')-1, b.y+1, 'O');
 
       Pen.Style := psSolid;
 
@@ -1744,14 +1763,15 @@ begin
         begin
           font.Color := GetTriangleColor(mouseOverTriangle);
           brush.Style := bsClear;
-          ay := Height-foc_ofs*2 + font.Height; // font.height < 0
+          lineHeight := TextHeight('Xg');
+          ay := Height-foc_ofs*2 - lineHeight;
           for i:= NRVAR - 1 downto 0 do
             if cp.xform[mouseOverTriangle].GetVariation(i) <> 0 then
             begin
               vvstr := Varnames(i) + Format(' = %.6g', [cp.xform[mouseOverTriangle].GetVariation(i)]);
               ax := Width-foc_ofs*2 - TextWidth(vvstr);
               TextOut(ax, ay, vvstr);
-              Inc(ay, font.Height);
+              Dec(ay, lineHeight);
             end;
 //        brush.Style := bsSolid;
         end;
@@ -1862,6 +1882,7 @@ var
   vn: string;
 begin
   FillIcons(EditorTB, EditorIcons);
+  SetIcon(SpeedButton1, 'reset');
   SetIcon(btTrgRotateLeft90, 'rotate-ccw');
   SetIcon(btTrgRotateRight90, 'rotate-cw');
   SetIcon(btTrgScaleDown, 'shrink');
@@ -2063,6 +2084,14 @@ begin
   end;
 
   vleChaos.InsertRow(Format(TextByKey('editor-common-toprefix'), [1]), '1', true);
+  // the rows were added one after the other: back to the first one
+  VEVars.Row := 1;
+  VEVars.TopRow := 1;
+  vleVariables.Row := 1;
+  vleVariables.TopRow := 1;
+  StackFromBottom([bClear, chkCollapseVariations, VEVars]);
+  StackFromBottom([chkCollapseVariables, vleVariables]);
+  StackFromBottom([optFrom, optTo, vleChaos]);
   mnuChaosRebuild.Checked := RebuildXaosLinks;
 
   GraphZoom := 1;
@@ -2760,14 +2789,7 @@ begin
     if Registry.OpenKey('Software\' + APP_REGKEY + '\Forms\Editor', False) then
     begin
     { Size and position }
-      if Registry.ValueExists('Left') then
-        EditForm.Left := Registry.ReadInteger('Left');
-      if Registry.ValueExists('Top') then
-        EditForm.Top := Registry.ReadInteger('Top');
-      if Registry.ValueExists('Width') then
-        EditForm.Width := Registry.ReadInteger('Width');
-      if Registry.ValueExists('Height') then
-        EditForm.Height := Registry.ReadInteger('Height');
+      ReadPlace(Registry, true);
 
       if Registry.ValueExists('ResetLocation') then
         mnuResetLoc.checked := Registry.ReadBool('ResetLocation')
@@ -2876,6 +2898,7 @@ end;
 
 procedure TEditForm.FormResize(Sender: TObject);
 begin
+  FitPreview;
   AutoZoom;
 end;
 
@@ -3096,10 +3119,7 @@ begin
       Registry.WriteInteger('VariationPreviewDepth', trkVarPreviewDepth.Position);
       { Size and position }
       if EditForm.WindowState <> wsMaximized then begin
-        Registry.WriteInteger('Top', EditForm.Top);
-        Registry.WriteInteger('Left', EditForm.Left);
-        Registry.WriteInteger('Width', EditForm.Width);
-        Registry.WriteInteger('Height', EditForm.Height);
+        WritePlace(Registry, true);
       end;
     end;
   finally
@@ -4375,6 +4395,7 @@ end;
 
 procedure TEditForm.splitterMoved(Sender: TObject);
 begin
+  FPreviewFitted := false;
   UpdatePreview;
 end;
 
@@ -5066,7 +5087,7 @@ begin
 
     VarSupports(Arow - 1, supports3D, supportsDC);
 
-    frect.Left := Rect.Right - 12;
+    frect.Left := Rect.Right - Scale96ToForm(12);
     frect.Right := Rect.Right;
     frect.Top := Rect.Top;
     frect.Bottom := Rect.Bottom;
@@ -5083,7 +5104,7 @@ begin
 
     if (supportsDC) then begin
       VEVars.Canvas.Font.Color := $0000a0;
-      VEVars.Canvas.TextOut(frect.Left, frect.Top + 9, 'DC');
+      VEVars.Canvas.TextOut(frect.Left, frect.Top + Scale96ToForm(9), 'DC');
     end;
   end;
 end;
@@ -5092,21 +5113,11 @@ procedure TEditForm.tbEnableFinalXformClick(Sender: TObject);
 begin
   MainForm.UpdateUndo;
   EnableFinalXform := tbEnableFinalXform.Down;
-  if (cp.HasFinalXForm = false) then
-  begin
-    if (EnableFinalXform = true) then
-    begin
-      cbTransforms.Items.Add(TextByKey('editor-common-finalxformlistitem'));
-      SelectedTriangle := Transforms;
-      if (mouseOverTriangle > LastTriangle) then mouseOverTriangle := -1;
-    end
-    else begin
-      if cbTransforms.Items.Count = Transforms+1 then
-        cbTransforms.Items.Delete(Transforms);
-      if SelectedTriangle >= Transforms then SelectedTriangle := Transforms-1;
-    end;
-  end;
   cp.finalXformEnabled := EnableFinalXform;
+  if EnableFinalXform then SelectedTriangle := Transforms
+  else if SelectedTriangle >= Transforms then SelectedTriangle := Transforms-1;
+  if (mouseOverTriangle > LastTriangle) then mouseOverTriangle := -1;
+  UpdateXformsList;
   UpdateFlame(True);
   TriangleView.Invalidate;
 end;
@@ -5810,30 +5821,25 @@ begin
   mnuChaosRebuild.Checked := RebuildXaosLinks;
 end;
 
+// the unused variations and those that are not looked for have no height: with a negative one the grid gives the usual
 procedure TEditForm.chkCollapseVariationsClick(Sender: TObject);
 var
-  i:integer;
-  s:string;
+  i, h: integer;
+  s: string;
 begin
-  //txtSearchBox.Text := '';
-  s:=Trim(txtSearchBox.Text);
-  for i:= 1 to VEVars.RowCount - 1 do begin
-    if (Length(s) = 0) then begin
-      if ((Assigned(cp)) and (VEVars.Cells[1,i]='0')) then
-        if chkCollapseVariations.Checked then VEVars.RowHeights[i] := -1
-        else VEVars.RowHeights[i] := VEVars.DefaultRowHeight
-      else VEVars.RowHeights[i] := VEVars.DefaultRowHeight;
-    end else begin
-      if (Length(s) > Length(VEVars.Cells[0, i])) then
-        VEVars.RowHeights[i] := -1
-      else if Pos(s, VEVars.Cells[0, i]) > 0 then begin
-        if ((Assigned(cp)) and (VEVars.Cells[1,i]='0')) then
-          if chkCollapseVariations.Checked then VEVars.RowHeights[i] := -1
-          else VEVars.RowHeights[i] := VEVars.DefaultRowHeight
-        else VEVars.RowHeights[i] := VEVars.DefaultRowHeight;
-      end else VEVars.RowHeights[i] := -1;
+  s := LowerCase(Trim(txtSearchBox.Text));
+  VEVars.BeginUpdate;
+  try
+    for i := 1 to VEVars.RowCount - 1 do begin
+      h := VEVars.DefaultRowHeight;
+      if chkCollapseVariations.Checked and (StrToFloatDef(VEVars.Cells[1, i], 1) = 0) then h := 0;
+      if (s <> '') and (Pos(s, LowerCase(VEVars.Cells[0, i])) = 0) then h := 0;
+      if VEVars.RowHeights[i] <> h then VEVars.RowHeights[i] := h;
     end;
-  end;  
+    if Sender <> nil then VEVars.TopRow := 1;
+  finally
+    VEVars.EndUpdate;
+  end;
 end;
 
 procedure TEditForm.chkCollapseVariablesClick(Sender: TObject);
@@ -5849,7 +5855,7 @@ begin
       vari := GetVariationIndexFromVariableNameIndex(i-1);
       if ( (vari = -1) or
            ((Assigned(cp)) and (cp.xform[SelectedTriangle].GetVariation(vari) = 0)) ) then
-        vleVariables.RowHeights[i] := -1
+        vleVariables.RowHeights[i] := 0
       else
         vleVariables.RowHeights[i] := vleVariables.DefaultRowHeight;
     end;
@@ -5879,7 +5885,7 @@ var
   changed:boolean;
 begin
   changed := false;
-  for i := 0 to VEVars.RowCount - 1 do begin
+  for i := 0 to NRVAR - 1 do begin
     if (cp.xform[SelectedTriangle].GetVariation(i) <> 0) then changed := true;
     cp.xform[SelectedTriangle].SetVariation(i, 0);
   end;
@@ -5969,11 +5975,50 @@ begin
   ToolBar1.Left := TrianglePanel.CLientWidth div 2 - Toolbar1.Width div 2;
 end;
 
+const
+  // transform, name, weight, two rows of tabs and a list with some lines
+  CONTROLS_HEIGHT = 360;
+
+// in a low window the preview leaves the room that the lists below need
+// The first one at the bottom of its page, each of the others on the previous one; the last takes the room that is
+// left. The height of the page depends on the system: on Windows the tabs can take more than one line
+procedure TEditForm.StackFromBottom(const list: array of TControl);
+var
+  i: integer;
+begin
+  for i := 0 to High(list) do
+    with list[i] do begin
+      Align := alNone;
+      Anchors := Anchors + [akBottom];
+      BorderSpacing.Bottom := Scale96ToForm(4);
+      if i = 0 then begin
+        AnchorSideBottom.Control := Parent;
+        AnchorSideBottom.Side := asrBottom;
+      end
+      else begin
+        AnchorSideBottom.Control := list[i - 1];
+        AnchorSideBottom.Side := asrTop;
+      end;
+    end;
+end;
+
+procedure TEditForm.FitPreview;
+var
+  room: integer;
+begin
+  if not PrevPnl.Visible then exit;
+  room := RightPanel.ClientHeight - Splitter2.Height - Scale96ToForm(CONTROLS_HEIGHT);
+  room := Max(Scale96ToForm(60), Min(Scale96ToForm(177), room));
+  if PrevPnl.Height > room then PrevPnl.Height := room
+  else if FPreviewFitted and (PrevPnl.Height < room) then PrevPnl.Height := room;
+  FPreviewFitted := room < Scale96ToForm(177);
+end;
+
 procedure TEditForm.ControlPanelResize(Sender: TObject);
 begin
-  cbTransforms.ItemHeight := Panel1.Height - 6;
+  cbTransforms.ItemHeight := Panel1.Height - Scale96ToForm(6);
   cbTransforms.Height := Panel1.Height;
-  PageControl.Top := Panel1.Height + Panel2.Height + pnlWeight.Height + 12;
+  PageControl.Top := Panel1.Height + Panel2.Height + pnlWeight.Height + Scale96ToForm(12);
   PageControl.Height := ControlPanel.Height - PageControl.Top;
 end;
 
@@ -5997,36 +6042,17 @@ begin
     PrevPnl.Height := 1;
     PrevPnl.Visible := false;
   end else if (not EnableEditorPreview) and (not PrevPnl.Visible) then begin
-    Splitter2.Height := 8;
+    Splitter2.Height := Scale96ToForm(8);
     Splitter2.Visible := true;
-    PrevPnl.Height := 177;
+    PrevPnl.Height := Scale96ToForm(177);
+    FitPreview;
     PrevPnl.Visible := true;
   end;
 end;
 
 procedure TEditForm.txtSearchBoxChange(Sender: TObject);
-var
-  i:integer;
-  s:string;
 begin
-  s:=Trim(txtSearchBox.Text);
-  for i:= 1 to VEVars.RowCount - 1 do begin
-    if (Length(s) = 0) then begin
-      if ((Assigned(cp)) and (VEVars.Cells[1,i]='0')) then
-        if chkCollapseVariations.Checked then VEVars.RowHeights[i] := -1
-        else VEVars.RowHeights[i] := VEVars.DefaultRowHeight
-      else VEVars.RowHeights[i] := VEVars.DefaultRowHeight;
-    end else begin
-      if (Length(s) > Length(VEVars.Cells[0, i])) then
-        VEVars.RowHeights[i] := -1
-      else if Pos(s, VEVars.Cells[0, i]) > 0 then begin
-        if ((Assigned(cp)) and (VEVars.Cells[1,i]='0')) then
-          if chkCollapseVariations.Checked then VEVars.RowHeights[i] := -1
-          else VEVars.RowHeights[i] := VEVars.DefaultRowHeight
-        else VEVars.RowHeights[i] := VEVars.DefaultRowHeight;
-      end else VEVars.RowHeights[i] := -1;
-    end;
-  end;
+  chkCollapseVariationsClick(Sender);
 end;
 
 procedure TEditForm.txtSearchBoxKeyPress(Sender: TObject; var Key: Char);

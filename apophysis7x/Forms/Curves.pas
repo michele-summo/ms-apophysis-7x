@@ -2,7 +2,7 @@ unit Curves;
 
 interface
 
-uses LCLIntf, LCLType, WinCompat, Classes, Graphics, Forms, Controls, CurvesControl, ExtCtrls,
+uses LCLIntf, LCLType, WinCompat, Classes, Graphics, Forms, FormLayout, Controls, CurvesControl, ExtCtrls,
   StdCtrls, ComCtrls, ControlPoint, Registry, Global;
 
 type
@@ -69,8 +69,7 @@ begin
     Registry.RootKey := HKEY_CURRENT_USER;
     if Registry.OpenKey('\Software\' + APP_REGKEY + '\Forms\Curves', True) then
     begin
-      Registry.WriteInteger('Top', self.Top);
-      Registry.WriteInteger('Left', self.Left);
+      WritePlace(Registry);
     end;
   finally
     Registry.Free;
@@ -104,10 +103,7 @@ begin
     Registry.RootKey := HKEY_CURRENT_USER;
     if Registry.OpenKey('Software\' + APP_REGKEY + '\Forms\Curves', False) then
     begin
-      if Registry.ValueExists('Left') then
-        self.Left := Registry.ReadInteger('Left');
-      if Registry.ValueExists('Top') then
-        self.Top := Registry.ReadInteger('Top');
+      ReadPlace(Registry);
       Registry.CloseKey;
     end;
   finally

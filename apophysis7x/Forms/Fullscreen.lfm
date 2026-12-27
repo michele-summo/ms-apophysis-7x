@@ -3,6 +3,8 @@ object FullscreenForm: TFullscreenForm
   Top = 325
   BorderStyle = bsNone
   Caption = 'FullscreenForm'
+  Height = 131
+  Width = 186
   ClientHeight = 131
   ClientWidth = 186
   Color = clBlack
@@ -18,7 +20,6 @@ object FullscreenForm: TFullscreenForm
   OnDestroy = FormDestroy
   OnKeyPress = FormKeyPress
   OnShow = FormShow
-  PixelsPerInch = 96
   object Image: TImage
     Left = 0
     Top = 0

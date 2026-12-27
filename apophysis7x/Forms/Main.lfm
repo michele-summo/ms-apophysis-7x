@@ -2,6 +2,8 @@ object MainForm: TMainForm
   Left = 265
   Top = 172
   Caption = 'Apophysis MS'
+  Height = 620
+  Width = 1156
   ClientHeight = 620
   ClientWidth = 1156
   Color = clBtnFace
@@ -2388,7 +2390,6 @@ object MainForm: TMainForm
   OnKeyUp = FormKeyUpDown
   OnResize = FormResize
   OnShow = FormShow
-  PixelsPerInch = 96
   object Image1: TImage
     Left = 48
     Top = 104

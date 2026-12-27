@@ -4,6 +4,8 @@
   Each transform belongs to a group, A to H. The groups are a stack: the lowest one is the base, and each of
   the others reacts with all that is below it, in its own way. Only the intersection changes: where a group is
   alone the picture is the one it has always been, and with everything in the same group nothing is done.
+  A group can also react with itself (Inside): then each of its transforms is one more layer of the stack, in
+  their order, and reacts with the previous ones too. This works even for the lowest group, or the only one.
 
   The renderer keeps the points of each group apart (TReactionLayers); the picture is made from the total, as
   usual, and then the colour of each developed pixel is corrected here (TReactor), before the noise filters,
@@ -26,6 +28,8 @@ uses
 
 const
   MAX_GROUPS = 8;
+  // a group that reacts with itself has at most these layers; the other transforms are in the last one
+  MAX_INSIDE = 12;
 
 type
   TGroupSet = set of 0..MAX_GROUPS - 1;
@@ -59,6 +63,7 @@ type
     procedure SetParam(p: TReactionParam; value: integer);
   public
     Mode: TReactionMode;
+    Inside: boolean;           // also between the transforms of the group
     Values: array[TReactionMode, TReactionParam] of integer;   // each mode keeps its own
     function Has(p: TReactionParam): boolean;
     function Active: boolean;
@@ -78,9 +83,10 @@ type
 
   TIndexArray = array of array of double;
 
-  // The points of each group. Those of the group "Rest" are what the others leave of the total.
+  // The points of each group, or of each transform of the groups that react with themselves: then the same group
+  // is there more than once. Those of the layer "Rest" are what the others leave of the total.
   TReactionLayers = record
-    Rest: integer;
+    Rest: integer;                   // its group
     Groups: array of integer;
     Buckets: array of TBucketArray;
     Index: array of TIndexArray;     // sum of the positions in the gradient; the last one is of all the points
@@ -158,6 +164,7 @@ begin
   for i := 0 to MAX_GROUPS - 1 do begin
     Result.Order[i] := i;
     Result.Groups[i].Mode := rmOriginal;
+    Result.Groups[i].Inside := false;
     for m := Low(TReactionMode) to High(TReactionMode) do
       for p := Low(TReactionParam) to High(TReactionParam) do Result.Groups[i].Values[m, p] := ReactionDefault(m, p);
   end;
@@ -247,7 +254,7 @@ end;
 { TReactions }
 
 // The groups from the lowest, each with its mode and the values that are not the default ones:
-// A/B:screen:speed=300/C:gradient-color:color=FF8000
+// A/B:screen:speed=300/C:gradient-color:inside:color=FF8000
 function TReactions.AsText: string;
 var
   i, last: integer;
@@ -255,14 +262,15 @@ var
 begin
   // the groups at the end that are as they were are left out
   last := MAX_GROUPS - 1;
-  while (last >= 0) and (Order[last] = last) and (Groups[last].Mode = rmOriginal) do dec(last);
+  while (last >= 0) and (Order[last] = last) and (Groups[last].Mode = rmOriginal) and not Groups[last].Inside do dec(last);
   Result := '';
   for i := 0 to last do begin
     if i > 0 then Result := Result + '/';
     Result := Result + GroupName(Order[i]);
     with Groups[Order[i]] do begin
-      if Mode = rmOriginal then continue;
+      if (Mode = rmOriginal) and not Inside then continue;
       Result := Result + ':' + ReactionModeNames[Mode];
+      if Inside then Result := Result + ':inside';
       for p := Low(TReactionParam) to High(TReactionParam) do
         if Has(p) and (Values[Mode, p] <> ReactionDefault(Mode, p)) then begin
           Result := Result + ':' + ReactionParamNames[p] + '=';
@@ -308,6 +316,10 @@ begin
     if not ReactionModeFromName(Cut(entry, ':'), new.Groups[group].Mode) then exit;
     while entry <> '' do begin
       word := Cut(entry, ':');
+      if SameText(word, 'inside') then begin
+        new.Groups[group].Inside := true;
+        continue;
+      end;
       name := Cut(word, '=');
       i := -1;
       found := rpStrength;

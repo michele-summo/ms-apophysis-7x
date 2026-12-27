@@ -3,6 +3,8 @@ object SavePresetForm: TSavePresetForm
   Top = 331
   BorderStyle = bsDialog
   Caption = 'Save Preset'
+  Height = 66
+  Width = 349
   ClientHeight = 66
   ClientWidth = 349
   Color = clBtnFace
@@ -12,7 +14,6 @@ object SavePresetForm: TSavePresetForm
   Font.Name = 'Segoe UI'
   Font.Style = []
   OnCreate = FormCreate
-  PixelsPerInch = 96
   object Button1: TButton
     Left = 190
     Top = 37
@@ -38,7 +39,7 @@ object SavePresetForm: TSavePresetForm
   object pnlName: TLabel
     Left = 8
     Top = 8
-    Width = 101
+    Width = 94
     Height = 21
     Cursor = crArrow
     Caption = 'Name'

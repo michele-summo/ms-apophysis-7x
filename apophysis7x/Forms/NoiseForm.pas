@@ -17,7 +17,7 @@ unit NoiseForm;
 interface
 
 uses
-  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Types, Graphics, Controls, Forms, StdCtrls,
+  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Types, Graphics, Controls, Forms, FormLayout, StdCtrls,
   ExtCtrls, ComCtrls, Spin, ControlPoint, RenderingInterface, RenderThread, NoiseReduction;
 
 type

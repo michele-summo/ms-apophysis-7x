@@ -5,7 +5,7 @@ If you are interested in Fractals, please visit https://www.michelesummo.it
 
 Fork of: https://github.com/xyrus02/apophysis-7x and https://github.com/xyrus02/apophysis-plugins
 
-Version 1.5. Adds pre-linked transforms, more plugins, noise reduction, color reactions, WebP images, a new look, seven languages, a command line and builds for Windows and Linux.
+Version 1.6. Adds pre-linked transforms, more plugins, noise reduction, color reactions, WebP images, a new look that follows the scale of the screen, seven languages, a command line and builds for Windows and Linux.
 
 ## Command line
 
@@ -36,10 +36,17 @@ From the command line, the extension of the output chooses the format; `--image-
 for WebP. The program writes WebP with [libwebp](https://developers.google.com/speed/webp): on Linux that of the system (package
 `libwebp7`), on Windows `libwebp.dll`, which must be next to the program. `linux/webp-win64.sh` builds it from its source.
 
+## Size of the windows
+
+The windows follow the scale of the screen (100 %, 125 %, 150 %...) and, on Windows, the size of the text chosen in the accessibility
+settings: characters, controls and icons grow together and are drawn at that size, not enlarged afterwards. `apophysis7x/Core/FormLayout.pas` does it for
+every form; the sizes in the `.lfm` files are those at 100 %. With two screens of different scale, Windows adapts the picture of the
+windows on the second one. The test groups `Misure100` ... `Misure200` check every window at each size: nothing cut, covered or outside.
+
 ## Icons
 
 The drawings are the SVG files in `apophysis7x/Resources/icons`. After a change run `linux/icons.sh` (Inkscape is needed), which
-makes `Resources/icons.res` again, with the sizes 16, 20, 24 and 32. `apophysis7x/Core/Icons.pas` says which menu and button has which icon.
+makes `Resources/icons.res` again, with the sizes from 16 to 64: each scale of the screen has its own drawing. `apophysis7x/Core/Icons.pas` says which menu and button has which icon.
 
 ## Languages
 
@@ -56,7 +63,8 @@ missing from a language appears in English. The `.xml` files of Apophysis 7X sti
 The points of a flame overlap, and Apophysis averages their colors. Here the overlap can do something else: each transform
 belongs to a group, A to H (*Colors* tab of the editor), and each group reacts with those below it where they meet.
 *Adjust > Adjust colors* (F5) has the groups and the reactions at hand; *View > Color reactions...* (F9, or the button in the toolbar) shows the groups, their order and what each one does, with a preview and an explanation.
-Only the intersection changes. With all the transforms in one group, as in every existing flame, nothing does.
+Only the intersection changes. With all the transforms in one group, as in every existing flame, nothing does. With *Also with itself*
+a group reacts where its own transforms cross too, even if it is the only one; in the files and in the command line it is `:inside`.
 
 | Reaction | What happens in the intersection |
 |---|---|

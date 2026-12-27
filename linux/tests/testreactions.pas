@@ -26,6 +26,8 @@ type
     procedure SlicesAreTheSame;
     procedure NoiseReductionKeepsTheParts;
     procedure BackgroundIsSeenThroughTheHole;
+    procedure GroupReactsWithItself;
+    procedure InsideIsLikeSeparateGroups;
   end;
 implementation
 
@@ -117,12 +119,13 @@ procedure TTestReactions.TextRoundTrip;
 var a, b: TReactions; g: Integer; p: TReactionParam; s: string;
 begin
   a := DefaultReactions; AssertEquals('', a.AsText);
+  s := 'A:add:inside/B:original:inside/C:gradient-color:inside:color=FF8000'; AssertTrue(a.FromText(s)); AssertEquals(s, a.AsText); AssertTrue(a.Groups[0].Inside and a.Groups[1].Inside and not a.Groups[3].Inside);
   s := 'A/B:screen:speed=300/C:gradient-color:color=FF8000'; AssertTrue(a.FromText(s)); AssertEquals(s, a.AsText);
   AssertEquals($FF8000, a.Groups[2].Params[rpColor]); AssertTrue(a.FromText('B/A:add')); AssertEquals('B/A:add', a.AsText); AssertEquals(1, a.Order[0]);
   RandSeed := 3;
   for g := 1 to 300 do begin
     a := DefaultReactions; a.Move(Random(8), Random(9) - 4); a.Move(Random(8), Random(9) - 4);
-    a.Groups[Random(8)].Mode := TReactionMode(Random(21));
+    a.Groups[Random(8)].Mode := TReactionMode(Random(21)); a.Groups[Random(8)].Inside := Random(2) = 0;
     with a.Groups[Random(8)] do begin
       Mode := TReactionMode(1 + Random(20));
       for p := Low(p) to High(p) do if Has(p) then Params[p] := ReactionRanges[p].Low + Random(ReactionRanges[p].High - ReactionRanges[p].Low + 1);
@@ -406,6 +409,34 @@ begin
     s := Colors[k]; AssertEquals('sfondo', Light[k], Look('', 7, 7, 'AB', s)[0], 3);
     v := Look('A/B:exclude:speed=10000', MIDDLE, 60, 'AB', s); AssertTrue(s + ': ' + Text(v), Far(v, Look('', 7, 7, 'AB', s)) < 4);
   end;
+end;
+
+// un gruppo solo: senza l'opzione niente, con l'opzione reagisce l'incrocio e soltanto quello
+procedure TTestReactions.GroupReactsWithItself;
+var cp: TControlPoint; m: TReactionMode; o, v: TSpot; t: string;
+begin
+  cp := Squares('A:add', 'AA'); try AssertFalse(cp.HasReactions); cp.reactions.FromText('A:add:inside'); AssertTrue(cp.HasReactions); AssertEquals(32, cp.ReactionMemory);
+    cp.reactions.FromText('A:gradient:inside'); AssertEquals(48, cp.ReactionMemory); cp.reactions.FromText('A:original:inside'); AssertFalse(cp.HasReactions);
+    cp.reactions.FromText('A:add:inside'); cp.xform[1].transOpacity := 0; AssertFalse('una sola visibile', cp.HasReactions); finally cp.Free; end;
+  o := Look('', MIDDLE, 60, 'AA');
+  AssertTrue('spenta', Far(o, Look('A:cover:speed=10000', MIDDLE, 60, 'AA')) < 6);
+  for m := Succ(rmOriginal) to High(m) do begin
+    t := 'A:' + ReactionModeNames[m] + ':inside:speed=10000'; v := Look(t, MIDDLE, 60, 'AA');
+    if m = rmIntersect then AssertTrue('il resto sparisce', MaxValue(Look(t, LEFT_, 60, 'AA')) < 4)
+    else begin
+      AssertTrue(t + ': incrocio ' + Text(v) + ' contro ' + Text(o), Far(o, v) > 12);
+      AssertTrue(t + ': fuori', Far(Look(t, LEFT_, 60, 'AA'), Look('', LEFT_, 60, 'AA')) < 6);
+    end;
+  end;
+end;
+
+// le trasformazioni di un gruppo che reagisce con se stesso fanno come se avessero gruppi diversi con la stessa reazione
+procedure TTestReactions.InsideIsLikeSeparateGroups;
+begin
+  AssertTrue('due', Far(Look('A:screen:inside:speed=500', MIDDLE, 60, 'AA'), Look('A/B:screen:speed=500')) < 6);
+  // sopra un altro gruppo: reagisce con quello e al suo interno
+  AssertTrue('tre', Far(Look('A/B:add:inside:speed=900', MIDDLE, 45, 'ABB'), Look('A/B:add:speed=900/C:add:speed=900', MIDDLE, 45, 'ABC')) < 6);
+  AssertTrue('diverso da senza', Far(Look('A/B:cover:inside:speed=9000', MIDDLE, 45, 'ABB'), Look('A/B:cover:speed=9000', MIDDLE, 45, 'ABB')) > 12);
 end;
 
 initialization

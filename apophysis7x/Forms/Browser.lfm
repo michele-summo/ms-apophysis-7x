@@ -3,6 +3,8 @@ object GradientBrowser: TGradientBrowser
   Top = 299
   BorderIcons = [biSystemMenu, biMinimize]
   Caption = 'Gradient Browser'
+  Height = 296
+  Width = 528
   ClientHeight = 296
   ClientWidth = 528
   Color = clBtnFace
@@ -55,7 +57,6 @@ object GradientBrowser: TGradientBrowser
   OnDestroy = FormDestroy
   OnResize = FormResize
   OnShow = FormShow
-  PixelsPerInch = 96
   object btnDefGradient: TSpeedButton
     Left = 411
     Top = 7
@@ -100,15 +101,6 @@ object GradientBrowser: TGradientBrowser
     OnDblClick = SpeedButton1Click
     OnEdited = ListViewEdited
     OnKeyPress = ListViewKeyPress
-  end
-  object pnlMain: TPanel
-    Left = 0
-    Top = 0
-    Width = 528
-    Height = 4
-    Align = alTop
-    BevelOuter = bvNone
-    TabOrder = 0
   end
   object pnlPreview: TPanel
     Left = 0

@@ -1,30 +1,31 @@
 object SaveForm: TSaveForm
-  Left = 434
-  Top = 432
+  Left = 347
+  Top = 346
   BorderStyle = bsDialog
   Caption = 'Save Parameters'
-  ClientHeight = 153
-  ClientWidth = 517
+  Height = 122
+  Width = 414
+  ClientHeight = 122
+  ClientWidth = 414
   Color = clBtnFace
   Font.Charset = DEFAULT_CHARSET
   Font.Color = clWindowText
-  Font.Height = -14
+  Font.Height = -11
   Font.Name = 'Segoe UI'
   Font.Style = []
   Position = poOwnerFormCenter
   OnCreate = FormCreate
   OnShow = FormShow
-  PixelsPerInch = 120
   object btnDefGradient: TSpeedButton
-    Left = 480
-    Top = 9
-    Width = 30
-    Height = 29
+    Left = 384
+    Top = 7
+    Width = 24
+    Height = 21
     Hint = 'Browse...'
     Anchors = [akTop, akRight]
     Font.Charset = ANSI_CHARSET
     Font.Color = clWindowText
-    Font.Height = -15
+    Font.Height = -12
     Font.Name = 'Segoe UI'
     Font.Style = [fsBold]
     Flat = True
@@ -34,10 +35,10 @@ object SaveForm: TSaveForm
     OnClick = btnDefGradientClick
   end
   object btnSave: TButton
-    Left = 322
-    Top = 116
-    Width = 93
-    Height = 30
+    Left = 258
+    Top = 93
+    Width = 74
+    Height = 24
     Anchors = [akRight, akBottom]
     Caption = '&Save'
     Default = True
@@ -45,20 +46,20 @@ object SaveForm: TSaveForm
     OnClick = btnSaveClick
   end
   object btnCancel: TButton
-    Left = 421
-    Top = 116
-    Width = 92
-    Height = 30
+    Left = 337
+    Top = 93
+    Width = 74
+    Height = 24
     Anchors = [akRight, akBottom]
     Caption = 'Cancel'
     TabOrder = 3
     OnClick = btnCancelClick
   end
   object pnlTarget: TLabel
-    Left = 10
-    Top = 10
-    Width = 124
-    Height = 26
+    Left = 8
+    Top = 8
+    Width = 90
+    Height = 21
     Cursor = crArrow
     Caption = 'Destination'
     ParentShowHint = False
@@ -67,10 +68,10 @@ object SaveForm: TSaveForm
     Layout = tlCenter
   end
   object pnlName: TLabel
-    Left = 10
-    Top = 39
-    Width = 124
-    Height = 26
+    Left = 8
+    Top = 31
+    Width = 90
+    Height = 21
     Cursor = crArrow
     Caption = 'Name'
     ParentShowHint = False
@@ -79,28 +80,28 @@ object SaveForm: TSaveForm
     Layout = tlCenter
   end
   object txtFilename: TEdit
-    Left = 128
-    Top = 10
-    Width = 353
-    Height = 24
+    Left = 102
+    Top = 8
+    Width = 282
+    Height = 19
     Anchors = [akLeft, akTop, akRight]
     TabOrder = 0
     Text = 'txtFilename'
   end
   object txtTitle: TEdit
-    Left = 128
-    Top = 39
-    Width = 383
-    Height = 24
+    Left = 102
+    Top = 31
+    Width = 306
+    Height = 19
     Anchors = [akLeft, akTop, akRight]
     TabOrder = 1
     Text = 'txtTitle'
   end
   object optUseOldFormat: TRadioButton
-    Left = 10
-    Top = 79
-    Width = 304
-    Height = 21
+    Left = 8
+    Top = 60
+    Width = 243
+    Height = 17
     Anchors = [akLeft, akTop, akRight]
     Caption = 'Use classic flame format'
     Checked = True
@@ -108,10 +109,10 @@ object SaveForm: TSaveForm
     TabStop = True
   end
   object optUseNewFormat: TRadioButton
-    Left = 10
-    Top = 101
-    Width = 304
-    Height = 21
+    Left = 8
+    Top = 84
+    Width = 243
+    Height = 17
     Anchors = [akLeft, akTop, akRight]
     Caption = 'Use new flame format'
     Enabled = False

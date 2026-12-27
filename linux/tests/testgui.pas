@@ -2,7 +2,7 @@
 unit testgui;
 {$mode delphi}{$H+}
 interface
-uses Classes, SysUtils, Math, ImgList, IntfGraphics, FPImage, TypInfo, Forms, Controls, StdCtrls, ComCtrls, Buttons, ExtCtrls, Menus, Graphics, LCLIntf, fpcunit, testregistry, ScanBuf,
+uses Classes, SysUtils, Registry, RndFlame, XFormMan, Math, ImgList, IntfGraphics, FPImage, TypInfo, Forms, FormLayout, Controls, StdCtrls, ComCtrls, Buttons, ExtCtrls, Menus, Graphics, LCLIntf, fpcunit, testregistry, ScanBuf,
   Main, Tracer, About, Adjust, Browser, Editor, FormExport, formPostProcess, FormRender, Fullscreen, ImageColoring,
   LoadTracker, Mutate, Options, Save, SavePreset, SplashForm, Template, Curves, Global, varGenericPlugin,
   Translation, NoiseForm, ReactionForm, ColorReactions, ControlPoint, testengine, NoiseReduction, RenderingInterface, RenderingImplementation, Icons, ImageFormats;
@@ -34,8 +34,19 @@ type
     procedure NewFlamesAreWide;
     procedure RenderFormats;
   end;
+  TTestEditor = class(TTestCase)
+  published
+    procedure FinalTransformOnlyWhenOn;
+    procedure RandomFlamesHaveNoFinal;
+    procedure VariationsAreListed;
+    procedure ListsFillTheirPage;
+    procedure UnusedVariationsAreHidden;
+    procedure VariationTextIsReadable;
+    procedure SavedPlaceFollowsTheScale;
+  end;
 procedure CreateForms;
 procedure Pump(ms: Integer);
+procedure Photograph(f: TForm; const suffix: string = '');
 procedure RegisterGuiTests;
 implementation
 type TPublicControl = class(TControl) public property Font; end;
@@ -55,7 +66,7 @@ begin
 end;
 
 // con APO_SHOTS=cartella salva le immagini delle finestre provate
-procedure Photograph(f: TForm; const suffix: string = '');
+procedure Photograph(f: TForm; const suffix: string);
 var b: TBitmap; p: TPortableNetworkGraphic;
 begin
   if GetEnvironmentVariable('APO_SHOTS') = '' then exit;
@@ -393,6 +404,10 @@ begin
     // tutto in un gruppo: si ricalcola e lo si dice
     w.lbTransforms.ItemIndex := 1; w.lbTransformsClick(nil); w.cbGroup.ItemIndex := 0; w.cbGroupChange(nil); Pump(600); WaitFor(w);
     AssertFalse(w.Flame.HasReactions); AssertEquals(TextByKey('reaction-onegroup'), w.lblInfo.Caption); AssertEquals(1, w.lbGroups.Items.Count);
+    // con un gruppo solo si puo' farlo reagire con se stesso
+    AssertTrue(w.chkInside.Enabled); AssertFalse(w.cbMode.Enabled); w.chkInside.Checked := True; Pump(600); WaitFor(w); AssertTrue(w.cbMode.Enabled); AssertFalse(w.lblInfo.Caption = TextByKey('reaction-onegroup'));
+    w.cbMode.ItemIndex := Ord(rmAdd); w.SettingsChange(w.cbMode); Pump(400); AssertTrue(w.Flame.HasReactions); AssertFalse('con se stesso', SameBitmap(w.Original, w.Changed)); AssertEquals('A:add:inside', Copy(w.Flame.reactions.AsText, 1, 12)); Photograph(w, '-inside');
+    w.cbMode.ItemIndex := 0; w.SettingsChange(w.cbMode); w.chkInside.Checked := False; Pump(600); WaitFor(w); AssertTrue('spento e'' come prima', SameBitmap(w.Original, w.Changed)); AssertFalse(w.cbMode.Enabled);
     w.cbGroup.ItemIndex := 3; w.cbGroupChange(nil); w.cbMode.ItemIndex := Ord(rmScreen); w.SettingsChange(w.cbMode); Pump(600); WaitFor(w); AssertEquals('A/B:gradient-around:x=0:y=0/C/D:screen', w.Flame.reactions.AsText);
     AssertFalse(SameBitmap(w.Original, w.Changed)); AssertEquals(LastError, '', LastError);
   finally b.Free; w.Free; end;
@@ -490,6 +505,9 @@ begin
     AdjustForm.UpdateDisplay; AdjustForm.Show; AdjustForm.PageControl.ActivePage := AdjustForm.TabSheet7; Pump(200);
     AssertEquals(MainCp.NumXForms, AdjustForm.cbReactTransform.Items.Count); AssertTrue(MainCp.NumXForms > 1);
     AssertTrue('un gruppo solo: si spiega cosa fare', AdjustForm.lblReactInfo.Visible); AssertFalse(AdjustForm.cbReactMode.Visible);
+    AdjustForm.chkReactInside.Checked := True; Pump(50); AssertTrue(AdjustForm.cbReactMode.Visible); AssertFalse(AdjustForm.lblReactInfo.Visible); AssertTrue(MainCp.reactions.Groups[0].Inside);
+    AdjustForm.cbReactMode.ItemIndex := Ord(rmAdd); AdjustForm.ReactionChange(AdjustForm.cbReactMode); Pump(50); AssertTrue(MainCp.HasReactions); Photograph(AdjustForm, '-inside');
+    AdjustForm.cbReactMode.ItemIndex := 0; AdjustForm.ReactionChange(AdjustForm.cbReactMode); AdjustForm.chkReactInside.Checked := False; Pump(50); AssertEquals('', MainCp.reactions.AsText);
     AdjustForm.cbReactTransform.ItemIndex := 1; AdjustForm.cbReactTransformChange(nil); AdjustForm.cbReactGroup.ItemIndex := 1; AdjustForm.cbReactGroupChange(nil); Pump(100);
     AssertEquals(1, MainCp.xform[1].group); AssertFalse(AdjustForm.lblReactInfo.Visible); AssertTrue(AdjustForm.cbReactMode.Visible); AssertEquals('B', AdjustForm.cbReactLayer.Text);
     AdjustForm.cbReactMode.ItemIndex := Ord(rmScreen); AdjustForm.ReactionChange(AdjustForm.cbReactMode); Pump(50);
@@ -539,6 +557,137 @@ begin
   AssertTrue(IntToStr(sizes[2]) + ' ' + IntToStr(sizes[1]), sizes[2] < sizes[1]); AssertTrue(sizes[1] < sizes[5]); JPEGQuality := saveJpeg; WebPQuality := saveWebP;
 end;
 
+// una trasformazione finale spenta resta nel flame, ma nell'editor non si vede
+procedure TTestEditor.FinalTransformOnlyWhenOn;
+var n: Integer; saved: TControlPoint;
+begin
+  saved := MainCp.Clone; MainForm.StopThread; n := MainCp.NumXForms;
+  try
+    MainCp.finalXformEnabled := False; MainCp.xform[n].Clear; MainCp.xform[n].symmetry := 1; MainCp.xform[n].c[2, 0] := 0.7;
+    AssertTrue(MainCp.HasFinalXForm);
+    EditForm.Show; EditForm.UpdateDisplay; Pump(100);
+    AssertEquals('spenta', n, EditForm.cbTransforms.Items.Count); AssertEquals(n - 1, EditForm.LastTriangle);
+    EditForm.tbEnableFinalXform.Down := True; EditForm.tbEnableFinalXformClick(nil); Pump(100);
+    AssertEquals('accesa', n + 1, EditForm.cbTransforms.Items.Count); AssertEquals(n, EditForm.LastTriangle); AssertEquals(n, EditForm.cbTransforms.ItemIndex);
+    AssertEquals('i suoi valori', 0.7, MainCp.xform[n].c[2, 0], 1e-6);
+    EditForm.tbEnableFinalXform.Down := False; EditForm.tbEnableFinalXformClick(nil); Pump(100);
+    AssertEquals('spenta di nuovo', n, EditForm.cbTransforms.Items.Count); AssertEquals(n - 1, EditForm.cbTransforms.ItemIndex);
+    AssertEquals('i valori restano', 0.7, MainCp.xform[n].c[2, 0], 1e-6); AssertFalse(MainCp.finalXformEnabled);
+  finally
+    MainForm.StopThread; MainCp.Copy(saved); saved.Free; EditForm.UpdateDisplay; EditForm.Close;
+  end;
+end;
+
+procedure TTestEditor.RandomFlamesHaveNoFinal;
+var i, n: Integer; c: TControlPoint;
+begin
+  n := Transforms; // RandomFlame cambia quelle della finestra principale
+  try
+    for i := 1 to 40 do begin
+      c := RandomFlame(MainCp, 0);
+      AssertFalse('acceso', c.finalXformEnabled); AssertFalse('con valori', c.HasFinalXForm); c.Free;
+    end;
+  finally Transforms := n; end;
+end;
+
+// anche nella finestra piu' bassa l'elenco delle variazioni ha spazio
+procedure TTestEditor.VariationsAreListed;
+var h: Integer;
+begin
+  EditForm.Show; EditForm.PageControl.ActivePage := EditForm.tabVariations;
+  h := EditForm.Height; EditForm.Height := EditForm.Constraints.MinHeight; Pump(200);
+  AssertTrue(Format('elenco alto %d', [EditForm.VEVars.Height]), EditForm.VEVars.Height >= 4 * EditForm.VEVars.DefaultRowHeight);
+  AssertTrue(EditForm.VEVars.BoundsRect.Bottom <= EditForm.chkCollapseVariations.Top + 2);
+  Photograph(EditForm, '-low');
+  EditForm.Height := h; Pump(200); EditForm.Close;
+end;
+
+// le liste arrivano in fondo alla scheda, qualunque sia l'altezza delle linguette, e si aprono dalla prima riga
+procedure TTestEditor.ListsFillTheirPage;
+var k: Integer; low, list: TControl; page: TWinControl;
+begin
+  EditForm.Show; EditForm.UpdateDisplay; Pump(100);
+  try
+    // ogni valore e' nella riga del suo nome
+    for k := 0 to NRVAR - 1 do AssertEquals(VarNames(k), EditForm.VEVars.Cells[0, k + 1]);
+    for k := 0 to GetNrVariableNames - 1 do AssertEquals(GetVariableNameAt(k), EditForm.vleVariables.Cells[0, k + 1]);
+    AssertEquals('prima riga', 1, EditForm.VEVars.TopRow); AssertEquals('prima riga', 1, EditForm.vleVariables.TopRow);
+    for k := 0 to 2 do begin
+      case k of 0: begin low := EditForm.bClear; list := EditForm.VEVars; end; 1: begin low := EditForm.chkCollapseVariables; list := EditForm.vleVariables; end;
+        else begin low := EditForm.optFrom; list := EditForm.vleChaos; end; end;
+      page := low.Parent; EditForm.PageControl.ActivePage := page as TTabSheet; Pump(100);
+      AssertTrue(Format('%s: fondo %d di %d', [low.Name, low.BoundsRect.Bottom, page.ClientHeight]), (low.BoundsRect.Bottom <= page.ClientHeight) and (low.BoundsRect.Bottom >= page.ClientHeight - EditForm.Scale96ToForm(8)));
+      AssertTrue(list.Name, (list.BoundsRect.Bottom <= low.Top) and (list.BoundsRect.Bottom >= low.Top - EditForm.Scale96ToForm(40)) and (list.Height > EditForm.Scale96ToForm(100)));
+    end;
+  finally EditForm.PageControl.ActivePage := EditForm.tabVariations; EditForm.Close; end;
+end;
+
+procedure TTestEditor.UnusedVariationsAreHidden;
+var i, used, shown: Integer;
+  procedure Count;
+  var k: Integer;
+  begin
+    shown := 0; for k := 1 to EditForm.VEVars.RowCount - 1 do if EditForm.VEVars.RowHeights[k] > 0 then Inc(shown);
+  end;
+begin
+  EditForm.Show; EditForm.UpdateDisplay; EditForm.PageControl.ActivePage := EditForm.tabVariations; Pump(100);
+  used := 0; for i := 0 to NRVAR - 1 do if MainCp.xform[EditForm.cbTransforms.ItemIndex].GetVariation(i) <> 0 then Inc(used);
+  AssertTrue(used > 0);
+  try
+    Count; AssertEquals('tutte', NRVAR, shown);
+    EditForm.chkCollapseVariations.Checked := True; Pump(100); Count; AssertEquals('solo quelle usate', used, shown);
+    Photograph(EditForm, '-used');
+    EditForm.chkCollapseVariations.Checked := False; EditForm.txtSearchBox.Text := 'SPHER'; Pump(100); Count;
+    AssertTrue('ricerca', (shown > 0) and (shown < 20));
+  finally
+    EditForm.txtSearchBox.Text := ''; EditForm.chkCollapseVariations.Checked := False;
+  end;
+  Pump(100); Count; AssertEquals('di nuovo tutte', NRVAR, shown); EditForm.Close;
+end;
+
+// le righe "nome = valore" non si coprono: tra l'una e l'altra resta del fondo
+procedure TTestEditor.VariationTextIsReadable;
+var saved: TControlPoint; b: TBitmap; img: TLazIntfImage; x, y, i, lines: Integer; ink, before: Boolean;
+begin
+  saved := MainCp.Clone; MainForm.StopThread;
+  try
+    for i := 0 to NRVAR - 1 do MainCp.xform[0].SetVariation(i, 0);
+    MainCp.xform[0].SetVariation(GetVariationIndex('spherical'), 0.697768); MainCp.xform[0].SetVariation(GetVariationIndex('horseshoe'), 1); MainCp.xform[0].SetVariation(GetVariationIndex('swirl'), 0.5);
+    EditForm.Show; EditForm.UpdateDisplay; EditForm.cbTransforms.ItemIndex := 0; EditForm.cbTransformsChange(nil); Pump(300);
+    // dopo gli eventi del puntatore, che all'apertura della finestra puo' trovarsi altrove
+    EditForm.HighlightTriangle(0);
+    b := EditForm.GetFormImage; img := b.CreateIntfImage;
+    try
+      lines := 0; before := False;
+      for y := EditForm.EditPnl.Top + EditForm.EditPnl.Height - 4 * EditForm.Canvas.TextHeight('Xg') - 12 to EditForm.EditPnl.Top + EditForm.EditPnl.Height - 6 do begin
+        ink := False;
+        for x := EditForm.RightPanel.Left - 90 to EditForm.RightPanel.Left - 26 do with img.Colors[x, y] do if (Red > $9000) or (Green > $9000) then ink := True;
+        if ink and not before then Inc(lines); before := ink;
+      end;
+      Photograph(EditForm, '-text');
+      AssertTrue(Format('righe separate: %d', [lines]), lines >= 3);
+    finally img.Free; b.Free; end;
+  finally
+    MainForm.StopThread; MainCp.Copy(saved); saved.Free; EditForm.HighlightTriangle(-1); EditForm.UpdateDisplay; EditForm.Close;
+  end;
+end;
+
+// le misure salvate al 100 % valgono anche al 150 % e viceversa
+procedure TTestEditor.SavedPlaceFollowsTheScale;
+var r: TRegistry; f: TForm;
+begin
+  r := TRegistry.Create; r.OpenKey('Software\ApoTest', True); f := TForm.CreateNew(nil);
+  try
+    f.SetBounds(20, 30, 620, 420); f.WritePlace(r, True); TextScale := 150; f.Rescale;
+    f.Width := 300; f.Height := 300; f.ReadPlace(r, True); AssertEquals(930, f.Width); AssertEquals(630, f.Height); AssertEquals(20, f.Left);
+    r.DeleteValue('SizePPI'); r.WriteInteger('Width', 600); f.ReadPlace(r, True); AssertEquals('salvata dalla 1.5', 900 * Screen.PixelsPerInch div 96, f.Width);
+    f.WritePlace(r, True); TextScale := 100; f.Rescale; f.ReadPlace(r, True); AssertEquals(600 * Screen.PixelsPerInch div 96, f.Width);
+    r.WriteInteger('Width', 9000); r.WriteInteger('Left', 5000); f.ReadPlace(r, True); AssertTrue('resta sullo schermo', f.Left + f.Width <= Screen.Width);
+  finally
+    TextScale := 100; f.Free; r.CloseKey; r.DeleteKey('Software\ApoTest'); r.Free;
+  end;
+end;
+
 procedure RegisterGuiTests;
 var s: TTestSuite; i: Integer;
 begin
@@ -549,6 +698,7 @@ begin
     if (Screen.CustomForms[i] is TForm) and (Screen.CustomForms[i] <> MainForm) and not (Screen.CustomForms[i] is TSplashWindow) then
       s.AddTest(TFormCase.CreateFor(TForm(Screen.CustomForms[i])));
   GetTestRegistry.AddTest(s);
+  s := TTestSuite.Create('Editor'); s.AddTest(TFormCase.CreateFor(MainForm)); s.AddTestSuiteFromClass(TTestEditor); GetTestRegistry.AddTest(s);
   if GetEnvironmentVariable('APO_FIT') = '' then exit;
   s := TTestSuite.Create('Finestre');
   for i := 0 to Screen.CustomFormCount - 1 do

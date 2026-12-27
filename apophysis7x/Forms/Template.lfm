@@ -4,6 +4,8 @@ object TemplateForm: TTemplateForm
   BorderIcons = [biSystemMenu]
   BorderStyle = bsSingle
   Caption = 'New Flame'
+  Height = 391
+  Width = 547
   ClientHeight = 391
   ClientWidth = 547
   Color = clBtnFace
@@ -44,7 +46,6 @@ object TemplateForm: TTemplateForm
     0000C0070000C0070000C0070000C0070000C00F0000C01F0000FFFF0000}
   OnCreate = FormCreate
   OnShow = FormShow
-  PixelsPerInch = 96
   object lblFile: TLabel
     Left = 16
     Top = 364

@@ -25,7 +25,7 @@ unit Save;
 interface
 
 uses
-  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
+  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Graphics, Controls, Forms, FormLayout, Dialogs,
   StdCtrls, Buttons, ExtCtrls, Translation;
 
 type

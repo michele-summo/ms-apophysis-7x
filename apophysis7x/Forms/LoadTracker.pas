@@ -26,7 +26,7 @@ unit LoadTracker;
 interface
 
 uses
-  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Variants, Classes, Graphics, Controls, Forms,
+  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Variants, Classes, Graphics, Controls, Forms, FormLayout,
   Dialogs, StdCtrls, Global, Settings, ExtCtrls, Translation;
 
 type
@@ -79,13 +79,17 @@ begin
 end;
 
 procedure TLoadForm.FormResize(Sender: TObject);
+var
+  row: integer; // height of the last line
 begin
+  row := Button1.Height;
+  if CheckBox1.Height > row then row := CheckBox1.Height;
   CheckBox1.Left := 2;
-  Checkbox1.Top := self.ClientHeight - Checkbox1.Height - 2;
+  Checkbox1.Top := self.ClientHeight - (row + Checkbox1.Height) div 2 - 2;
   CheckBox1.Width := self.ClientWidth - button1.Width - button2.Width - 8;
 
   Button1.Left := self.ClientWidth - button1.Width - button2.Width - 4;
-  Button1.Top := self.ClientHeight - Checkbox1.Height - 2 + Checkbox1.Height div 2 - Button1.Height div 2;
+  Button1.Top := self.ClientHeight - row - 2;
 
   Button2.Left := self.ClientWidth - button2.Width - 2;
   Button2.Top := Button1.Top;
@@ -93,7 +97,7 @@ begin
   Bevel1.Left := 2;
   Bevel1.Top := 2;
   Bevel1.Width := self.ClientWidth - 4;
-  Bevel1.Height := self.ClientHeight - 6 - checkbox1.Height;
+  Bevel1.Height := self.ClientHeight - 6 - row;
 
   Output.Left := Bevel1.Left + 2;
   Output.Top := Bevel1.Top + 2;

@@ -16,7 +16,7 @@ unit ReactionForm;
 interface
 
 uses
-  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Types, Graphics, Controls, Forms, StdCtrls, Dialogs,
+  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Types, Graphics, Controls, Forms, FormLayout, StdCtrls, Dialogs,
   ExtCtrls, ComCtrls, ControlPoint, RenderingInterface, RenderThread, ColorReactions;
 
 type
@@ -32,6 +32,7 @@ type
     btnDown: TButton;
     lblMode: TLabel;
     cbMode: TComboBox;
+    chkInside: TCheckBox;
     lblHint: TLabel;
     btnColor: TColorButton;
     Strip: TPaintBox;
@@ -54,6 +55,7 @@ type
     procedure lbGroupsClick(Sender: TObject);
     procedure MoveClick(Sender: TObject);
     procedure SettingsChange(Sender: TObject);
+    procedure InsideChange(Sender: TObject);
     procedure btnResetClick(Sender: TObject);
     procedure TimerTimer(Sender: TObject);
     procedure RenderTimerTimer(Sender: TObject);
@@ -77,6 +79,7 @@ type
     FSliders: array[TReactionParam] of TTrackBar;
     function GetSlider(p: TReactionParam): TTrackBar;
     function GroupsInUse: integer;
+    function IsBase(group: integer): boolean;    // it has nothing to react with
     function LowestGroup: integer;
     function Picture: TRect;
     procedure ShowTransforms;
@@ -111,7 +114,7 @@ function SliderToSpeed(position: integer): integer;
 implementation
 
 uses
-  Math, Global, XFormMan, Translation, FormLayout;
+  Math, Global, XFormMan, Translation;
 
 {$R *.lfm}
 
@@ -169,6 +172,8 @@ begin
   btnUp.Caption := TextByKey('reaction-up');
   btnDown.Caption := TextByKey('reaction-down');
   lblMode.Caption := TextByKey('reaction-mode');
+  chkInside.Caption := TextByKey('reaction-inside');
+  chkInside.Hint := TextByKey('reaction-inside-tip');
   for i := 0 to MAX_GROUPS - 1 do cbGroup.Items.Add(GroupName(i));
   for m := Low(TReactionMode) to High(TReactionMode) do cbMode.Items.Add(TextByKey('reaction-mode-' + ReactionModeNames[m]));
   for p := Low(TReactionParam) to High(TReactionParam) do begin
@@ -350,6 +355,11 @@ begin
     if i in used then inc(Result);
 end;
 
+function TReactionWindow.IsBase(group: integer): boolean;
+begin
+  Result := (group = LowestGroup) and not (FCP.reactions.Groups[group].Inside and (FCP.VisibleIn(group) > 1));
+end;
+
 function TReactionWindow.LowestGroup: integer;
 var
   i: integer;
@@ -403,7 +413,7 @@ begin
   for i := MAX_GROUPS - 1 downto 0 do begin
     group := FCP.reactions.Order[i];
     if not (group in used) then continue;
-    if group = LowestGroup then name := TextByKey('reaction-base')
+    if IsBase(group) then name := TextByKey('reaction-base')
     else name := cbMode.Items[Ord(FCP.reactions.Groups[group].Mode)];
     if group = FGroup then chosen := lbGroups.Items.Count;
     lbGroups.Items.AddObject(GroupName(group) + '  ' + name, TObject(PtrInt(group)));
@@ -412,7 +422,7 @@ begin
   lbGroups.Items.EndUpdate;
   btnUp.Enabled := chosen > 0;
   btnDown.Enabled := (chosen >= 0) and (chosen < lbGroups.Items.Count - 1);
-  if GroupsInUse < 2 then lblInfo.Caption := TextByKey('reaction-onegroup')
+  if (GroupsInUse < 2) and IsBase(FGroup) then lblInfo.Caption := TextByKey('reaction-onegroup')
   else lblInfo.Caption := Format(TextByKey('reaction-preview-info'), [FCP.Width, FCP.Height]);
   ShowSettings;
 end;
@@ -424,7 +434,9 @@ var
   base, shown: boolean;
 begin
   FLoading := true;
-  base := FGroup = LowestGroup;
+  base := IsBase(FGroup);
+  chkInside.Checked := FCP.reactions.Groups[FGroup].Inside;
+  chkInside.Enabled := chkInside.Checked or (FCP.VisibleIn(FGroup) > 1);
   cbMode.Enabled := not base;
   step := Scale96ToForm(26);
   y := lblHint.Top + lblHint.Height + step div 6;
@@ -459,7 +471,7 @@ var
   value: string;
 begin
   with FCP.reactions.Groups[FGroup] do begin
-    if FGroup = LowestGroup then lblHint.Caption := TextByKey('reaction-hint-base')
+    if IsBase(FGroup) then lblHint.Caption := TextByKey('reaction-hint-base')
     else begin
       lblHint.Caption := TextByKey('reaction-hint-' + ReactionModeNames[Mode]);
       if Mode in OrderMatters then lblHint.Caption := lblHint.Caption + ' ' + TextByKey('reaction-order')
@@ -475,7 +487,7 @@ begin
       end;
       FLabels[p].Caption := TextByKey('reaction-param-' + ReactionParamNames[p]) + ': ' + value;
     end;
-    btnReset.Enabled := Changed and (FGroup <> LowestGroup);
+    btnReset.Enabled := Changed and not IsBase(FGroup);
   end;
   Strip.Invalidate;
 end;
@@ -554,6 +566,17 @@ begin
   Later;
 end;
 
+// the points have to be kept apart in another way: they are made again
+procedure TReactionWindow.InsideChange(Sender: TObject);
+begin
+  if FLoading or (FCP = nil) or (FCP.reactions.Groups[FGroup].Inside = chkInside.Checked) then exit;
+  FCP.reactions.Groups[FGroup].Inside := chkInside.Checked;
+  ShowGroups;
+  Timer.Enabled := false;
+  RenderTimer.Enabled := false;
+  RenderTimer.Enabled := true;
+end;
+
 procedure TReactionWindow.btnResetClick(Sender: TObject);
 begin
   FCP.reactions.Groups[FGroup].Reset;
@@ -629,7 +652,7 @@ begin
     View.Canvas.Line(line, r.Top, line, r.Bottom);
   end;
   with FCP.reactions.Groups[FGroup] do
-    if (Mode = rmGradientAround) and (FGroup <> LowestGroup) then begin
+    if (Mode = rmGradientAround) and not IsBase(FGroup) then begin
       x := r.Left + Round(Params[rpCenterX] / 100 * (r.Right - r.Left));
       y := r.Top + Round(Params[rpCenterY] / 100 * (r.Bottom - r.Top));
       View.Canvas.Pen.Color := clWhite;
@@ -655,7 +678,7 @@ var
 begin
   if FCP = nil then exit;
   r := Picture;
-  FMovingLine := chkCompare.Checked and ((FCP.reactions.Groups[FGroup].Mode <> rmGradientAround) or (FGroup = LowestGroup)
+  FMovingLine := chkCompare.Checked and ((FCP.reactions.Groups[FGroup].Mode <> rmGradientAround) or IsBase(FGroup)
     or (Abs(X - r.Left - FSplit * (r.Right - r.Left)) < 8));
   ViewMouseMove(Sender, Shift, X, Y);
 end;
@@ -670,7 +693,7 @@ begin
     FSplit := EnsureRange((X - r.Left) / (r.Right - r.Left), 0, 1);
     View.Invalidate;
   end
-  else if (FCP.reactions.Groups[FGroup].Mode = rmGradientAround) and (FGroup <> LowestGroup) then ChoosePoint(X, Y);
+  else if (FCP.reactions.Groups[FGroup].Mode = rmGradientAround) and not IsBase(FGroup) then ChoosePoint(X, Y);
 end;
 
 procedure TReactionWindow.ViewMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);

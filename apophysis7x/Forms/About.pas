@@ -25,7 +25,7 @@ unit About;
 interface
 
 uses
-  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
+  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Graphics, Controls, Forms, FormLayout, Dialogs,
   StdCtrls, ExtCtrls, Global, Translation;
 
 type
@@ -45,7 +45,6 @@ type
     Label14: TLabel;
     Bevel3: TBevel;
     Label17: TLabel;
-    Label16: TLabel;
     Label2: TLabel;
     Bevel2: TBevel;
     Label19: TLabel;

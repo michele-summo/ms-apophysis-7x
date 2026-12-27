@@ -2,11 +2,13 @@ object EditForm: TEditForm
   Left = 509
   Top = 87
   Caption = 'Transform Editor'
+  Height = 772
+  Width = 765
   ClientHeight = 772
   ClientWidth = 765
   Color = clBtnFace
-  Constraints.MinHeight = 400
-  Constraints.MinWidth = 200
+  Constraints.MinHeight = 500
+  Constraints.MinWidth = 560
   Font.Charset = ANSI_CHARSET
   Font.Color = clWindowText
   Font.Height = -11
@@ -58,7 +60,6 @@ object EditForm: TEditForm
   OnKeyPress = EditKeyPress
   OnResize = FormResize
   OnShow = FormShow
-  PixelsPerInch = 96
   object StatusBar: TStatusBar
     Left = 0
     Top = 757
@@ -484,6 +485,7 @@ object EditForm: TEditForm
                   Width = 145
                   Height = 28
                   Align = alNone
+                  ButtonHeight = 24
                   ButtonWidth = 24
                   Caption = 'ToolBar1'
                   EdgeInner = esNone
@@ -1304,7 +1306,7 @@ object EditForm: TEditForm
                 end
                 object scrlXFormColor: TScrollBar
                   Left = 9
-                  Top = 39
+                  Top = 43
                   Width = 263
                   Height = 15
                   Anchors = [akLeft, akTop, akRight]
@@ -1498,17 +1500,11 @@ object EditForm: TEditForm
               Caption = 'Search:'
             end
             object SpeedButton1: TSpeedButton
-              Left = 268
-              Top = 7
-              Width = 17
-              Height = 17
-              Caption = 'r'
-              Font.Charset = SYMBOL_CHARSET
-              Font.Color = clWindowText
-              Font.Height = -11
-              Font.Name = 'Marlett'
-              Font.Style = []
-              ParentFont = False
+              Left = 265
+              Top = 5
+              Width = 21
+              Height = 21
+              Flat = True
               OnClick = btnResetSearchClick
             end
             object btnLoadVVAR: TButton
@@ -1615,7 +1611,7 @@ object EditForm: TEditForm
               Left = 0
               Top = 0
               Width = 290
-              Height = 375
+              Height = 368
               Align = alCustom
               Anchors = [akLeft, akTop, akRight, akBottom]
               PopupMenu = ChaosPopup
@@ -1646,7 +1642,7 @@ object EditForm: TEditForm
             end
             object optTo: TRadioButton
               Left = 0
-              Top = 382
+              Top = 374
               Width = 291
               Height = 17
               Anchors = [akLeft, akRight, akBottom]

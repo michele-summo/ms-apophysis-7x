@@ -3,6 +3,8 @@ object AboutForm: TAboutForm
   Top = 320
   BorderStyle = bsDialog
   Caption = 'Apophysis MS'
+  Height = 342
+  Width = 417
   ClientHeight = 342
   ClientWidth = 417
   Color = clWindow
@@ -14,7 +16,6 @@ object AboutForm: TAboutForm
   Position = poMainFormCenter
   OnCreate = FormCreate
   OnShow = FormShow
-  PixelsPerInch = 96
   object Image1: TImage
     Left = 8
     Top = 8
@@ -1965,18 +1966,6 @@ object AboutForm: TAboutForm
     Font.Style = [fsUnderline]
     ParentFont = False
     OnClick = DevelopersClick
-  end
-  object Label16: TLabel
-    Left = 8
-    Top = 408
-    Width = 5
-    Height = 13
-    Font.Charset = DEFAULT_CHARSET
-    Font.Color = clWindowText
-    Font.Height = -11
-    Font.Name = 'Segoe UI'
-    Font.Style = [fsBold]
-    ParentFont = False
   end
   object Label2: TLabel
     Left = 16

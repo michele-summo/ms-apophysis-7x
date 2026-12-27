@@ -22,8 +22,8 @@ with open(out + '/icons.svg', 'w', encoding='utf-8') as f:
 with open(out + '/icons.txt', 'w', encoding='utf-8') as f:
     f.write('\n'.join(os.path.basename(x)[:-4] for x in files))
 P
-{ for s in 16 20 24 32; do echo "export-filename:$T/icons$s.png; export-height:$s; export-do"; done; } > "$T/actions"
+{ for s in 16 20 24 28 32 40 48 64; do echo "export-filename:$T/icons$s.png; export-height:$s; export-do"; done; } > "$T/actions"
 inkscape --actions="$(printf 'file-open:%s; ' "$T/icons.svg"; tr '\n' ';' < "$T/actions")" >/dev/null 2>&1
-{ echo 'ICONS RCDATA "icons.txt"'; for s in 16 20 24 32; do echo "ICONS_$s RCDATA \"icons$s.png\""; done; } > "$T/icons.rc"
+{ echo 'ICONS RCDATA "icons.txt"'; for s in 16 20 24 28 32 40 48 64; do echo "ICONS_$s RCDATA \"icons$s.png\""; done; } > "$T/icons.rc"
 (cd "$T" && "$W" -O res icons.rc -o "$R/icons.res")
 echo "icons.res: $(stat -c %s "$R/icons.res") bytes, $(($(wc -l < "$T/icons.txt") + 1)) icons"

@@ -26,7 +26,7 @@ unit formPostProcess;
 interface
 
 uses
-  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Variants, Classes, Graphics, Controls, Forms,
+  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Variants, Classes, Graphics, Controls, Forms, FormLayout,
   Dialogs, ExtCtrls, RenderingInterface, ControlPoint, StdCtrls, ComCtrls,
   Translation;
 
@@ -135,14 +135,7 @@ begin
   try
     Registry.RootKey := HKEY_CURRENT_USER;
     if Registry.OpenKey('Software\' + APP_REGKEY + '\Forms\PostProcess', False) then begin
-      if Registry.ValueExists('Left') then
-        Left := Registry.ReadInteger('Left');
-      if Registry.ValueExists('Top') then
-        Top := Registry.ReadInteger('Top');
-      //if Registry.ValueExists('Width') then
-        //Width := Registry.ReadInteger('Width');
-      //if Registry.ValueExists('Height') then
-     //   Height := Registry.ReadInteger('Height');
+      ReadPlace(Registry);
     end;
     Registry.CloseKey;
   finally
@@ -162,10 +155,7 @@ begin
     Registry.RootKey := HKEY_CURRENT_USER;
     if Registry.OpenKey('\Software\' + APP_REGKEY + '\Forms\PostProcess', True) then
     begin
-      Registry.WriteInteger('Top', Top);
-      Registry.WriteInteger('Left', Left);
-     // Registry.WriteInteger('Width', Width);
-     // Registry.WriteInteger('Height', Height);
+      WritePlace(Registry);
     end;
   finally
     Registry.Free;

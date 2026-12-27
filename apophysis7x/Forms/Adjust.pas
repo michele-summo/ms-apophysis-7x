@@ -25,7 +25,7 @@ unit Adjust;
 interface
 
 uses
-  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
+  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Graphics, Controls, Forms, FormLayout, Dialogs,
   StdCtrls, ExtCtrls, ComCtrls, Buttons, Menus, CurvesControl,
   ControlPoint, cmap, RenderingInterface, Translation;
 
@@ -138,8 +138,6 @@ type
     txtZpos: TEdit;
     pnlGammaThreshold: TLabel;
     txtGammaThreshold: TEdit;
-    Panel1: TPanel;
-    Label1: TLabel;
     btnUndo: TSpeedButton;
     btnRedo: TSpeedButton;
     pnlDOF: TLabel;
@@ -171,6 +169,7 @@ type
     barReactSpeed: TScrollBar;
     lblReactSpeed: TLabel;
     lblReactInfo: TLabel;
+    chkReactInside: TCheckBox;
     btnReactions: TSpeedButton;
     CurvesPanel: TPanel;
     tbWeightLeft: TScrollBar;
@@ -603,7 +602,7 @@ begin
   SetIcon(btnSet2, 'store');
   SetIcon(btnSet3, 'store');
   SetIcon(btnReactions, 'reactions');
-  ClientWidth := ClientWidth + 135;      // room for all the tabs
+  ClientWidth := ClientWidth + Scale96ToForm(135);      // room for all the tabs
   TabSheet7.Caption := TextByKey('adjustment-tab-reactions-title');
   pnlReactTransform.Caption := TextByKey('adjustment-tab-reactions-transform');
   pnlReactGroup.Caption := TextByKey('reaction-group');
@@ -614,7 +613,8 @@ begin
   pnlReactStrength.Hint := TextByKey('reaction-tip-strength');
   btnReactions.Caption := TextByKey('adjustment-tab-reactions-window');
   btnReactions.Hint := TextByKey('main-menu-view-reactions');
-  lblReactInfo.Caption := TextByKey('reaction-onegroup');
+  chkReactInside.Caption := TextByKey('reaction-inside');
+  chkReactInside.Hint := TextByKey('reaction-inside-tip');
   FillReactionLists;
   mnuCopy.Caption := TextByKey('common-copy');
   mnuPaste.Caption := TextByKey('common-paste');
@@ -748,8 +748,7 @@ begin
     Registry.RootKey := HKEY_CURRENT_USER;
     if Registry.OpenKey('\Software\' + APP_REGKEY + '\Forms\Adjust', True) then
     begin
-      Registry.WriteInteger('Top', AdjustForm.Top);
-      Registry.WriteInteger('Left', AdjustForm.Left);
+      WritePlace(Registry);
       Registry.WriteBool('InstantPreview', mnuInstantPreview.Checked);
       Registry.WriteBool('ResizeMain', chkResizeMain.Checked);
     end;
@@ -772,8 +771,8 @@ var
   i: integer;
   strx, stry, strw, strh: string;
 begin
-  if PageControl.ActivePage.ClientHeight < TAB_HEIGHT then
-    ClientHeight := ClientHeight + TAB_HEIGHT - PageControl.ActivePage.ClientHeight;
+  if PageControl.ActivePage.ClientHeight < Scale96ToForm(TAB_HEIGHT) then
+    ClientHeight := ClientHeight + Scale96ToForm(TAB_HEIGHT) - PageControl.ActivePage.ClientHeight;
   if LimitVibrancy then scrollVibrancy.Max := 100 else scrollVibrancy.Max := 3000;
   { Read posution from registry }
   Registry := TRegistry.Create;
@@ -781,10 +780,7 @@ begin
     Registry.RootKey := HKEY_CURRENT_USER;
     if Registry.OpenKey('Software\' + APP_REGKEY + '\Forms\Adjust', False) then
     begin
-      if Registry.ValueExists('Left') then
-        AdjustForm.Left := Registry.ReadInteger('Left');
-      if Registry.ValueExists('Top') then
-        AdjustForm.Top := Registry.ReadInteger('Top');
+      ReadPlace(Registry);
       if Registry.ValueExists('InstantPreview') then
         mnuInstantPreview.Checked := Registry.ReadBool('InstantPreview');
       if Registry.ValueExists('ResizeMain') then
@@ -2827,7 +2823,7 @@ begin
     cbReactMode.Items.Add(TextByKey('reaction-mode-' + ReactionModeNames[m]));
 end;
 
-// the group whose reaction is shown, -1 if there are not two of them
+// the group whose reaction is shown, -1 if nothing is visible
 function TAdjustForm.ReactLayer: integer;
 begin
   Result := -1;
@@ -2836,7 +2832,7 @@ end;
 
 procedure TAdjustForm.ShowReactions;
 var
-  i, j, transform, layer, lowest: integer;
+  i, j, transform, layer: integer;
   name: string;
   used: TGroupSet;
 begin
@@ -2859,14 +2855,11 @@ begin
   cbReactTransform.ItemIndex := Min(transform, cbReactTransform.Items.Count - 1);
   if cbReactTransform.ItemIndex >= 0 then cbReactGroup.ItemIndex := cp.xform[cbReactTransform.ItemIndex].group;
 
-  // the groups in use, from the highest; the lowest has nothing below it to react with
+  // the groups in use, from the highest
   used := cp.VisibleGroups;
-  lowest := -1;
-  for i := MAX_GROUPS - 1 downto 0 do
-    if cp.reactions.Order[i] in used then lowest := cp.reactions.Order[i];
   cbReactLayer.Items.Clear;
   for i := MAX_GROUPS - 1 downto 0 do
-    if (cp.reactions.Order[i] in used) and (cp.reactions.Order[i] <> lowest) then
+    if cp.reactions.Order[i] in used then
       cbReactLayer.Items.AddObject(GroupName(cp.reactions.Order[i]), TObject(PtrInt(cp.reactions.Order[i])));
   cbReactLayer.ItemIndex := Max(0, cbReactLayer.Items.IndexOfObject(TObject(PtrInt(layer))));
   if cbReactLayer.Items.Count = 0 then cbReactLayer.ItemIndex := -1;
@@ -2877,17 +2870,23 @@ end;
 procedure TAdjustForm.ShowReactionValues;
 var
   layer: integer;
+  reacts: boolean;
 begin
   LoadingReactions := true;
   layer := ReactLayer;
-  lblReactInfo.Visible := layer < 0;
-  pnlReactMode.Visible := layer >= 0;
-  cbReactLayer.Visible := layer >= 0;
-  cbReactMode.Visible := layer >= 0;
-  pnlReactStrength.Visible := (layer >= 0) and cp.reactions.Groups[layer].Has(rpStrength);
+  // the lowest group has nothing below it: it can react only with itself
+  reacts := (layer >= 0) and ((cbReactLayer.ItemIndex < cbReactLayer.Items.Count - 1)
+    or (cp.reactions.Groups[layer].Inside and (cp.VisibleIn(layer) > 1)));
+  lblReactInfo.Visible := not reacts;
+  if cbReactLayer.Items.Count < 2 then lblReactInfo.Caption := TextByKey('reaction-onegroup')
+  else lblReactInfo.Caption := TextByKey('reaction-hint-base');
+  chkReactInside.Checked := (layer >= 0) and cp.reactions.Groups[layer].Inside;
+  chkReactInside.Enabled := chkReactInside.Checked or ((layer >= 0) and (cp.VisibleIn(layer) > 1));
+  cbReactMode.Visible := reacts;
+  pnlReactStrength.Visible := reacts and cp.reactions.Groups[layer].Has(rpStrength);
   barReactStrength.Visible := pnlReactStrength.Visible;
   lblReactStrength.Visible := pnlReactStrength.Visible;
-  pnlReactSpeed.Visible := (layer >= 0) and cp.reactions.Groups[layer].Has(rpSpeed);
+  pnlReactSpeed.Visible := reacts and cp.reactions.Groups[layer].Has(rpSpeed);
   barReactSpeed.Visible := pnlReactSpeed.Visible;
   lblReactSpeed.Visible := pnlReactSpeed.Visible;
   if layer >= 0 then
@@ -2914,11 +2913,18 @@ begin
 end;
 
 procedure TAdjustForm.cbReactGroupChange(Sender: TObject);
+var
+  i: integer;
 begin
   if LoadingReactions or (cbReactTransform.ItemIndex < 0) or (cbReactGroup.ItemIndex < 0) then exit;
   if cp.xform[cbReactTransform.ItemIndex].group = cbReactGroup.ItemIndex then exit;
   cp.xform[cbReactTransform.ItemIndex].group := cbReactGroup.ItemIndex;
   ShowReactions;
+  // its reaction is the one to set now, if it has something below
+  i := cbReactLayer.Items.IndexOfObject(TObject(PtrInt(cbReactGroup.ItemIndex)));
+  if i = cbReactLayer.Items.Count - 1 then i := 0;
+  cbReactLayer.ItemIndex := i;
+  ShowReactionValues;
   DrawPreview;
   UpdateFlame;
 end;
@@ -2937,7 +2943,8 @@ begin
   if LoadingReactions or (layer < 0) then exit;
   before := cp.reactions.AsText;
   with cp.reactions.Groups[layer] do begin
-    if Sender = cbReactMode then Mode := TReactionMode(Max(0, cbReactMode.ItemIndex))
+    if Sender = chkReactInside then Inside := chkReactInside.Checked
+    else if Sender = cbReactMode then Mode := TReactionMode(Max(0, cbReactMode.ItemIndex))
     else if Sender = barReactStrength then Params[rpStrength] := barReactStrength.Position
     // a mark of the bar stands for more values: one that was typed or read stays as it is
     else if barReactSpeed.Position <> SpeedToSlider(Params[rpSpeed]) then
@@ -2946,6 +2953,8 @@ begin
   if cp.reactions.AsText = before then exit;
   ShowReactionValues;
   DrawPreview;
+  // the bars do it when they are released
+  if (Sender = cbReactMode) or (Sender = chkReactInside) then UpdateFlame;
 end;
 
 // the main picture waits until the bar is released

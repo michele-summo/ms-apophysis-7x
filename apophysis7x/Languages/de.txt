@@ -144,6 +144,8 @@ reaction-down=Runter
 reaction-base=Basis
 reaction-invisible=(unsichtbar)
 reaction-mode=Reaktion mit dem, was darunter liegt
+reaction-inside=Auch mit sich selbst
+reaction-inside-tip=Auch die Transformationen der Gruppe reagieren miteinander, wo sie sich kreuzen. Das geht auch mit nur einer Gruppe.
 reaction-hint-base=Die unterste Gruppe ist die Basis: Die anderen reagieren mit ihr. Eine andere Gruppe wählen, um ihre Reaktion einzustellen.
 reaction-order=Die Reihenfolge der Gruppen zählt.
 reaction-noorder=Bei zwei Gruppen ist die Reihenfolge egal.
@@ -206,7 +208,7 @@ reaction-tip-x=Position von links, in Prozent der Breite.
 reaction-tip-y=Position von oben, in Prozent der Höhe.
 reaction-tip-radius=Wo die Drehung endet, in Prozent der halben kürzeren Seite.
 reaction-reset-tip=Standardwerte für diese Reaktion. Die anderen bleiben.
-reaction-onegroup=Alle sichtbaren Transformationen sind in derselben Gruppe: Einige einer anderen zuweisen.
+reaction-onegroup=Alle sichtbaren Transformationen sind in derselben Gruppe: Einige einer anderen zuweisen oder die Gruppe auch mit sich selbst reagieren lassen.
 reaction-preview-info=Vorschau %dx%d. Die Punkte bleiben, wo sie sind: Nur die Farben ändern sich, wo sich Gruppen überlagern.
 
 splash-loadingui=Oberfläche wird geladen...

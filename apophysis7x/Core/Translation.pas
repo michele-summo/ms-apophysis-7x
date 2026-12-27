@@ -511,6 +511,8 @@ begin
   Add('reaction-base', 'base');
   Add('reaction-invisible', '(invisible)');
   Add('reaction-mode', 'Reaction with what is below');
+  Add('reaction-inside', 'Also with itself');
+  Add('reaction-inside-tip', 'The transforms of the group react with each other too, where they cross. It works even if there is only one group.');
   Add('reaction-hint-base', 'The lowest group is the base: the others react with it. Choose another group to set its reaction.');
   Add('reaction-order', 'The order of the groups matters.');
   Add('reaction-noorder', 'With two groups the order does not matter.');
@@ -573,7 +575,7 @@ begin
   Add('reaction-tip-y', 'Position from the top, as a percentage of the height.');
   Add('reaction-tip-radius', 'Where the rotation ends, as a percentage of half the shorter side.');
   Add('reaction-reset-tip', 'Default values for this reaction. The others do not change.');
-  Add('reaction-onegroup', 'All the visible transforms are in the same group: give another group to some of them.');
+  Add('reaction-onegroup', 'All the visible transforms are in the same group: give another group to some of them, or let the group react also with itself.');
   Add('reaction-preview-info', 'Preview %dx%d. The points do not move: only the colors change where the groups overlap.');
   Add('common-trace-creating-detailed', 'Creating image with quality: %f...');
   Add('common-trace-rendering-oneslice', 'Rendering...');

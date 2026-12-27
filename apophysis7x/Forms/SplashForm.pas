@@ -3,7 +3,7 @@ unit SplashForm;
 interface
 
 uses
-  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Variants, Classes, Graphics, Controls, Forms,
+  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Variants, Classes, Graphics, Controls, Forms, FormLayout,
   Dialogs, StdCtrls, ExtCtrls, Global;
 
 type

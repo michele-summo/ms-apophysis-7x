@@ -25,7 +25,7 @@ unit FormRender;
 interface
 
 uses
-  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
+  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Graphics, Controls, Forms, FormLayout, Dialogs,
   StdCtrls, ComCtrls, Math, Buttons, Registry, ExtCtrls, MMSystem, Windows7, 
   ControlPoint, RenderThread, cmap, RenderingCommon, RenderingInterface, Translation, NoiseReduction, NoiseForm;
 
@@ -167,7 +167,7 @@ var
 implementation
 
 uses
-  Main, Global, SavePreset, formPostProcess, PngImage, ImageMaker,Tracer, Icons, ImageFormats, FormLayout;
+  Main, Global, SavePreset, formPostProcess, PngImage, ImageMaker,Tracer, Icons, ImageFormats;
 
 {$R *.lfm}
 
@@ -944,10 +944,7 @@ begin
     Registry.RootKey := HKEY_CURRENT_USER;
     if Registry.OpenKey('Software\' + APP_REGKEY + '\Forms\Render', False) then
     begin
-      if Registry.ValueExists('Left') then
-        self.Left := Registry.ReadInteger('Left');
-      if Registry.ValueExists('Top') then
-        self.Top := Registry.ReadInteger('Top');
+      ReadPlace(Registry);
     end;
     Registry.CloseKey;
   finally
@@ -1108,8 +1105,7 @@ begin
     Registry.RootKey := HKEY_CURRENT_USER;
     if Registry.OpenKey('\Software\' + APP_REGKEY + '\Forms\Render', True) then
     begin
-      Registry.WriteInteger('Top', Top);
-      Registry.WriteInteger('Left', Left);
+      WritePlace(Registry);
     end;
   finally
     Registry.Free;

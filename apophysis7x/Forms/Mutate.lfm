@@ -4,6 +4,8 @@ object MutateForm: TMutateForm
   BorderIcons = [biSystemMenu, biMinimize]
   BorderStyle = bsSingle
   Caption = 'Mutation'
+  Height = 398
+  Width = 422
   ClientHeight = 398
   ClientWidth = 422
   Color = clBtnFace
@@ -56,7 +58,6 @@ object MutateForm: TMutateForm
   OnCreate = FormCreate
   OnDestroy = FormDestroy
   OnShow = FormShow
-  PixelsPerInch = 96
   object GroupBox1: TGroupBox
     Left = 8
     Top = 8

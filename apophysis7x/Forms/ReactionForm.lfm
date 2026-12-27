@@ -94,10 +94,20 @@ object ReactionWindow: TReactionWindow
     object lblMode: TLabel
       Left = 12
       Top = 200
-      Width = 334
+      Width = 180
       Height = 15
       AutoSize = False
       Caption = 'Reaction'
+    end
+    object chkInside: TCheckBox
+      Left = 196
+      Top = 197
+      Width = 150
+      Height = 19
+      ParentShowHint = False
+      ShowHint = True
+      OnChange = InsideChange
+      TabOrder = 13
     end
     object cbMode: TComboBox
       Left = 12

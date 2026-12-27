@@ -25,7 +25,7 @@ unit Fullscreen;
 interface
 
 uses
-  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
+  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Graphics, Controls, Forms, FormLayout, Dialogs,
   Menus, ExtCtrls, ControlPoint, RenderThread, Translation;
 
 type
@@ -70,7 +70,7 @@ type
     Zoom: double;
     center: array[0..1] of double;
 
-    ActiveForm: TForm;
+    ActiveForm: TCustomForm;
   end;
 
 var

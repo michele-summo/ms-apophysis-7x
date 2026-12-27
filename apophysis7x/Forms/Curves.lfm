@@ -3,6 +3,8 @@ object CurvesForm: TCurvesForm
   Top = 111
   BorderStyle = bsDialog
   Caption = 'Curves'
+  Height = 492
+  Width = 489
   ClientHeight = 492
   ClientWidth = 489
   Color = clBtnFace
@@ -14,7 +16,6 @@ object CurvesForm: TCurvesForm
   OnClose = FormClose
   OnCreate = FormCreate
   OnShow = FormShow
-  PixelsPerInch = 96
   object Label1: TLabel
     Left = 8
     Top = 16

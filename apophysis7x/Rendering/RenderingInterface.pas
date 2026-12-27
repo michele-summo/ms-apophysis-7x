@@ -109,7 +109,7 @@ type
     FDepthGuide: TDepthGuide;   // made from them when it is needed
 
     FLayers: TReactionLayers;   // points of each group, if the flame needs them
-    FLayerOf: array[0..MAX_GROUPS - 1] of integer;
+    FLayerOf: TLayerOfXForm;    // -1: among the rest
     FKeepLayers: boolean;
 
     procedure PrepareLayers;
@@ -468,35 +468,27 @@ begin
 
   fcp.height := fcp.height * FNumSlices;
 end;
-// Which groups have their own buckets: all those that can be seen, except the first, which is what the
+// Which layers have their own buckets: all those that can be seen, except the first, which is what the
 // others leave of the total
 procedure TBaseRenderer.PrepareLayers;
 var
   i, n: integer;
-  groups: TGroupSet;
+  groups: TIntegerArray;
   positions: boolean;
 begin
   if FRenderOver then exit;    // more points on the same ones
   FLayers.Clear;
-  for i := 0 to MAX_GROUPS - 1 do FLayerOf[i] := -1;
+  for i := 0 to High(FLayerOf) do FLayerOf[i] := -1;
   if not (FKeepLayers or fcp.HasReactions) then exit;
   positions := FKeepLayers or fcp.ReactionsUseGradient;
-  groups := fcp.VisibleGroups;
-  n := 0;
-  for i := 0 to MAX_GROUPS - 1 do
-    if i in groups then begin
-      if n = 0 then FLayers.Rest := i
-      else begin
-        FLayerOf[i] := n - 1;
-        SetLength(FLayers.Groups, n);
-        FLayers.Groups[n - 1] := i;
-      end;
-      inc(n);
-    end;
-  if n < 2 then begin
-    FLayers.Clear;
-    exit;
-  end;
+  groups := fcp.ReactionLayers(FLayerOf);
+  n := Length(groups);
+  for i := 0 to High(FLayerOf) do
+    if FLayerOf[i] >= 0 then dec(FLayerOf[i]);
+  if n < 2 then exit;
+  FLayers.Rest := groups[0];
+  SetLength(FLayers.Groups, n - 1);
+  for i := 1 to n - 1 do FLayers.Groups[i - 1] := groups[i];
   SetLength(FLayers.Buckets, n - 1);
   for i := 0 to n - 2 do SetLength(FLayers.Buckets[i], BucketHeight, BucketWidth);
   if not positions then exit;

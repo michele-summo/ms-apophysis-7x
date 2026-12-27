@@ -4,6 +4,8 @@ object LoadForm: TLoadForm
   ActiveControl = Button1
   Anchors = [akLeft, akTop, akRight, akBottom]
   Caption = 'Messages'
+  Height = 388
+  Width = 662
   ClientHeight = 388
   ClientWidth = 662
   Color = clBtnFace
@@ -54,7 +56,6 @@ object LoadForm: TLoadForm
     0000000100000001000000010000000100000001000000010000FFFF0000}
   OnCreate = FormCreate
   OnResize = FormResize
-  PixelsPerInch = 96
   object Bevel1: TBevel
     Left = 7
     Top = 7

@@ -1,8 +1,8 @@
 object TraceForm: TTraceForm
   Left = 36
   Top = 159
-  Width = 411
-  Height = 527
+  Width = 403
+  Height = 500
   Caption = 'Trace'
   Color = clBtnFace
   Font.Charset = DEFAULT_CHARSET
@@ -57,7 +57,6 @@ object TraceForm: TTraceForm
     0000000100000001000000010000000100000001000000010000FFFF0000}
   OnClose = FormClose
   OnCreate = FormCreate
-  PixelsPerInch = 96
   object PageControl1: TPageControl
     Left = 0
     Top = 0

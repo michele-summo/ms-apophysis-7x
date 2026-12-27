@@ -41,6 +41,8 @@ const
   FUSE = 15;
 
 type
+  TIntegerArray = array of integer;
+  TLayerOfXForm = array[0..NXFORMS] of integer;
   TCoefsArray= array[0..2, 0..1] of double;
   pCoefsArray= ^TCoefsArray;
   TTriangle = record
@@ -210,6 +212,9 @@ type
     function NumXForms: integer;
     // the groups that can be seen, and what they need
     function VisibleGroups: TGroupSet;
+    function VisibleIn(group: integer): integer;  // how many transforms
+    // the layers that react, from the lowest: their groups, and the layer of each transform (-1: it is not seen)
+    function ReactionLayers(out layerOf: TLayerOfXForm): TIntegerArray;
     function HasReactions: boolean;              // the picture depends on them
     function ReactionsUseGradient: boolean;
     function ReactionMemory: integer;            // bytes for each bucket, besides those of the total
@@ -425,7 +430,10 @@ begin
   assert(n > 0);
 
   Chance.Seed;
-  for i := 0 to n do xform[i].RandomState := @Chance;
+  for i := 0 to n do begin
+    xform[i].RandomState := @Chance;
+    xform[i].number := i;
+  end;
 
   finalXform := xform[n];
   finalXform.Prepare;
@@ -592,7 +600,7 @@ begin
         else pPoint^ := p;
         ProjectionFunc(pPoint);
         pPoint^.o := xf.transOpacity;
-        pPoint^.g := xf.group;
+        pPoint^.g := xf.number;
         Inc(pPoint);
         Inc(done);
       end;
@@ -2594,20 +2602,47 @@ begin
     if xform[i].transOpacity > 0 then Include(Result, xform[i].group);
 end;
 
+function TControlPoint.VisibleIn(group: integer): integer;
+var
+  i: integer;
+begin
+  Result := 0;
+  for i := 0 to NumXForms - 1 do
+    if (xform[i].group = group) and (xform[i].transOpacity > 0) then inc(Result);
+end;
+
+function TControlPoint.ReactionLayers(out layerOf: TLayerOfXForm): TIntegerArray;
+var
+  i, k, group, n: integer;
+begin
+  Result := nil;
+  for k := 0 to High(layerOf) do layerOf[k] := -1;
+  for i := 0 to MAX_GROUPS - 1 do begin
+    group := reactions.Order[i];
+    n := 0;                    // layers of this group
+    for k := 0 to NumXForms - 1 do begin
+      if (xform[k].group <> group) or (xform[k].transOpacity <= 0) then continue;
+      if (n = 0) or (reactions.Groups[group].Inside and (n < MAX_INSIDE)) then begin
+        SetLength(Result, Length(Result) + 1);
+        Result[High(Result)] := group;
+        inc(n);
+      end;
+      layerOf[k] := High(Result);
+    end;
+  end;
+end;
+
 function TControlPoint.HasReactions: boolean;
 var
-  i, found: integer;
-  groups: TGroupSet;
+  i: integer;
+  layers: TIntegerArray;
+  layerOf: TLayerOfXForm;
 begin
   Result := false;
-  groups := VisibleGroups;
-  found := 0;
+  layers := ReactionLayers(layerOf);
   // the lowest has nothing to react with
-  for i := 0 to MAX_GROUPS - 1 do
-    if reactions.Order[i] in groups then begin
-      if (found > 0) and reactions.Groups[reactions.Order[i]].Active then Result := true;
-      inc(found);
-    end;
+  for i := 1 to High(layers) do
+    if reactions.Groups[layers[i]].Active then Result := true;
 end;
 
 function TControlPoint.ReactionsUseGradient: boolean;
@@ -2623,18 +2658,13 @@ end;
 
 function TControlPoint.ReactionMemory: integer;
 var
-  i: integer;
-  groups: TGroupSet;
+  layerOf: TLayerOfXForm;
 begin
   Result := 0;
   if not HasReactions then exit;
-  groups := VisibleGroups;
-  for i := 0 to MAX_GROUPS - 1 do
-    if i in groups then begin
-      inc(Result, 32);
-      if ReactionsUseGradient then inc(Result, 8);
-    end;
-  dec(Result, 32);
+  Result := Length(ReactionLayers(layerOf));
+  if ReactionsUseGradient then Result := Result * 40 - 32
+  else Result := (Result - 1) * 32;
 end;
 
 function TControlPoint.TrianglesFromCP(var Triangles: TTriangles): integer;

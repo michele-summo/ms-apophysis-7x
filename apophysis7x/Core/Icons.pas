@@ -46,15 +46,27 @@ uses
 {$R '../Resources/icons.res'}
 
 const
-  Sizes: array[0..3] of integer = (16, 20, 24, 32);
+  Sizes: array[0..7] of integer = (16, 20, 24, 28, 32, 40, 48, 64);
 
 type
-  TIconPictures = array of TCustomBitmap;
+  // on a screen at 125 %, 150 %... the drawing of the right size is used, never a stretched one
+  TIconWidth = class
+    class procedure Choose(Sender: TCustomImageList; AImageWidth, APPI: integer; var AResultWidth: integer);
+  end;
 
 var
   Names: TStringList;
   Sheets: array[0..High(Sizes)] of TLazIntfImage;
   All: TImageList;
+
+class procedure TIconWidth.Choose(Sender: TCustomImageList; AImageWidth, APPI: integer; var AResultWidth: integer);
+var
+  i: integer;
+begin
+  AResultWidth := Sizes[0];
+  for i := 0 to High(Sizes) do
+    if Sizes[i] * 96 <= AImageWidth * APPI + 48 then AResultWidth := Sizes[i];
+end;
 
 // the grey lines of the drawings, on a dark window, become light
 function Lighter(const c: TFPColor): TFPColor;
@@ -101,14 +113,16 @@ end;
 function Cut(size, index: integer): TCustomBitmap;
 var
   img: TLazIntfImage;
-  x, y, w: integer;
+  y, w, bytes: integer;
 begin
   w := Sizes[size];
-  img := TLazIntfImage.Create(0, 0, [riqfRGB, riqfAlpha]);
+  img := TLazIntfImage.Create(0, 0);
   try
+    img.DataDescription := Sheets[size].DataDescription;
     img.SetSize(w, w);
+    bytes := img.DataDescription.BitsPerPixel div 8;
     for y := 0 to w - 1 do
-      for x := 0 to w - 1 do img.Colors[x, y] := Sheets[size].Colors[index * w + x, y];
+      Move((PByte(Sheets[size].GetDataLineStart(y)) + index * w * bytes)^, img.GetDataLineStart(y)^, w * bytes);
     Result := TPortableNetworkGraphic.Create;
     Result.LoadFromIntfImage(img);
   finally
@@ -138,6 +152,8 @@ begin
   try
     list.Clear;
     list.Masked := false;
+    list.Scaled := true;
+    list.OnGetWidthForPPI := TIconWidth.Choose;
     list.RegisterResolutions(Sizes);
     for i := 0 to High(indexes) do begin
       for k := 0 to High(Sizes) do pictures[k] := Cut(k, indexes[i]);

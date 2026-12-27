@@ -50,7 +50,7 @@ const
 type
   TCPpoint = record
     x, y, z, c, o: double;
-    g: integer;      // group of the transform, see ColorReactions
+    g: integer;      // number of the transform
   end;
   PCPpoint = ^TCPpoint;
 
@@ -79,6 +79,7 @@ type
     vc: double;                          // Calculated color to be passed to the plugin
     symmetry: double;
     group: integer;                      // 0 to 7, see ColorReactions
+    number: integer;                     // its place in the flame, set by Prepare
     c00, c01, c10, c11, c20, c21: double;// unnecessary duplicated variables
     p00, p01, p10, p11, p20, p21: double;// :-)
     postXswap: boolean;

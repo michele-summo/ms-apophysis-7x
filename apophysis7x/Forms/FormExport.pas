@@ -25,7 +25,7 @@ unit FormExport;
 interface
 
 uses
-  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
+  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Graphics, Controls, Forms, FormLayout, Dialogs,
   StdCtrls, Buttons, ComCtrls, ExtCtrls, Translation;
 
 type
@@ -106,7 +106,7 @@ var
   Ratio: double;
 
 implementation
-uses Global, Main, Icons, FormLayout;
+uses Global, Main, Icons;
 
 {$R *.lfm}
 

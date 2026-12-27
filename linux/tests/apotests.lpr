@@ -1,11 +1,11 @@
 { Test di unita' di Apophysis per Linux. Uso: apotests [gruppo...]
-  Gruppi: Adattatori, Motore, Rumore, Reazioni, Plugin, Lingue, Interfaccia (senza argomenti: tutti). Codice d'uscita 1 se qualcosa fallisce. }
+  Gruppi: Adattatori, Motore, Rumore, Reazioni, Plugin, Lingue, Interfaccia, Editor, Misure100...Misure200 (senza argomenti: tutti). Codice d'uscita 1 se qualcosa fallisce. }
 program apotests;
 {$ifdef MSWINDOWS}{$APPTYPE CONSOLE}{$endif}
 {$R '../../apophysis7x/Resources/apophysis7x.res'}
 uses
   {$ifdef UNIX}cthreads, cwstring,{$endif} Interfaces, Classes, SysUtils, Math, Forms, fpcunit, testregistry,
-  testshims, testengine, testnoise, testreactions, testplugins, testlang, testgui, Settings, Global, varGenericPlugin,
+  testshims, testengine, testnoise, testreactions, testplugins, testlang, testgui, testscale, Settings, Global, FormLayout, varGenericPlugin,
   varHemisphere, varLog, varPolar2, varRings2, varFan2, varCross, varWedge, varEpispiral, varBwraps, varpdj,
   varJuliaN, varJuliaScope, varJulia3Djf, varJulia3Dz, varCurl, varCurl3D, varRadialBlur, varBlurCircle, varBlurZoom,
   varBlurPixelize, varFalloff2, varRectangles, varSplits, varSeparation, varBipolar, varLoonie, varEscher, varScry,
@@ -26,7 +26,7 @@ procedure TReport.AddFailure(ATest: TTest; f: TTestFailure);
 begin Inc(Bad); WriteLn('FALLITO ', ATest.TestName, ': ', f.ExceptionMessage); end;
 procedure TReport.AddError(ATest: TTest; f: TTestFailure);
 begin Inc(Bad); WriteLn('ERRORE  ', ATest.TestName, ': ', f.ExceptionClassName, ': ', f.ExceptionMessage, ' ', f.LocationInfo); end;
-procedure TReport.StartTest(ATest: TTest); begin if GetEnvironmentVariable('APO_VERBOSE') <> '' then WriteLn(ATest.TestName); end;
+procedure TReport.StartTest(ATest: TTest); begin if GetEnvironmentVariable('APO_VERBOSE') <> '' then begin WriteLn(ATest.TestName); Flush(Output); end; end;
 procedure TReport.EndTest(ATest: TTest); begin Flush(Output); end;
 procedure TReport.StartTestSuite(s: TTestSuite); begin end;
 procedure TReport.EndTestSuite(s: TTestSuite); begin end;
@@ -42,10 +42,12 @@ begin
   SetExceptionMask([exInvalidOp, exDenormalized, exZeroDivide, exOverflow, exUnderflow, exPrecision]);
   FormatSettings.DecimalSeparator := '.';
   PluginErrorsToConsole := True;
+  // Misure150: tutto con i caratteri al 150 %
+  if (ParamCount > 0) and SameText(Copy(ParamStr(1), 1, 6), 'Misure') then TextScale := StrToIntDef(Copy(ParamStr(1), 7, 3), 100);
   Application.Initialize;
   InitializePlugins; if PluginMessages <> '' then Write(PluginMessages);
   ReadSettings; UseTestLanguage;
-  RegisterPluginTests; CreateForms; RegisterGuiTests;
+  RegisterPluginTests; CreateForms; RegisterGuiTests; RegisterScaleTests;
   r := TReport.Create; r._AddRef; res := TTestResult.Create; res.AddListener(r);
   for i := 0 to GetTestRegistry.ChildTestCount - 1 do begin
     t := GetTestRegistry.Test[i];

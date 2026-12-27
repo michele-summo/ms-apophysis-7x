@@ -3,6 +3,8 @@ object ExportDialog: TExportDialog
   Top = 276
   BorderStyle = bsDialog
   Caption = 'Export Flame'
+  Height = 392
+  Width = 496
   ClientHeight = 392
   ClientWidth = 496
   Color = clBtnFace
@@ -14,7 +16,6 @@ object ExportDialog: TExportDialog
   Position = poScreenCenter
   OnCreate = FormCreate
   OnShow = FormShow
-  PixelsPerInch = 96
   object btnOK: TButton
     Left = 398
     Top = 182
@@ -283,7 +284,7 @@ object ExportDialog: TExportDialog
   object GroupBox4: TGroupBox
     Left = 8
     Top = 176
-    Width = 377
+    Width = 362
     Height = 113
     Anchors = [akLeft, akTop, akRight]
     Caption = '  Parameters  '
@@ -436,9 +437,9 @@ object ExportDialog: TExportDialog
     end
   end
   object chkRender: TCheckBox
-    Left = 400
+    Left = 396
     Top = 246
-    Width = 89
+    Width = 93
     Height = 43
     Anchors = [akTop, akRight]
     Caption = 'Render'

@@ -25,7 +25,7 @@ unit Browser;
 interface
 
 uses
-  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
+  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Graphics, Controls, Forms, FormLayout, Dialogs,
   ExtCtrls, ComCtrls, ControlPoint, ToolWin, ImgList, StdCtrls,
   cmap, Menus, Global, Buttons, Translation,
   RenderingInterface;
@@ -37,7 +37,6 @@ const
 type
   TGradientBrowser = class(TForm)
     SmallImages: TImageList;
-    pnlMain: TPanel;
     PopupMenu: TPopupMenu;
     DeleteItem: TMenuItem;
     RenameItem: TMenuItem;
@@ -416,14 +415,7 @@ begin
     Registry.RootKey := HKEY_CURRENT_USER;
     if Registry.OpenKey('Software\' + APP_REGKEY + '\Forms\Browser', False) then
     begin
-      if Registry.ValueExists('Left') then
-        GradientBrowser.Left := Registry.ReadInteger('Left');
-      if Registry.ValueExists('Top') then
-        GradientBrowser.Top := Registry.ReadInteger('Top');
-      if Registry.ValueExists('Width') then
-        GradientBrowser.Width := Registry.ReadInteger('Width');
-      if Registry.ValueExists('Height') then
-        GradientBrowser.Height := Registry.ReadInteger('Height');
+      ReadPlace(Registry, true);
     end;
     Registry.CloseKey;
   finally
@@ -525,10 +517,7 @@ begin
     { Defaults }
     if Registry.OpenKey('\Software\' + APP_REGKEY + '\Forms\Browser', True) then
     begin
-      Registry.WriteInteger('Top', GradientBrowser.Top);
-      Registry.WriteInteger('Left', GradientBrowser.Left);
-      Registry.WriteInteger('Width', GradientBrowser.Width);
-      Registry.WriteInteger('Height', GradientBrowser.Height);
+      WritePlace(Registry, true);
     end;
   finally
     Registry.Free;

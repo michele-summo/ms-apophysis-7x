@@ -31,7 +31,7 @@ unit Main;
 interface
 
 uses
-  LCLIntf, LCLType, WinCompat, Forms, Dialogs, Menus, Controls, ComCtrls,
+  LCLIntf, LCLType, WinCompat, Forms, FormLayout, Dialogs, Menus, Controls, ComCtrls,
   ToolWin, StdCtrls, Classes, LMessages, ExtCtrls, ImgList, SyncObjs, SysUtils, ClipBrd, Graphics, Math,
   ExtDlgs, Registry, Curves,
   Global, XForm, XFormMan, ControlPoint, cmap,
@@ -2970,10 +2970,13 @@ begin
     UsedThumbnails := SmallThumbnails;
   end;
 
+  ThumbnailSize := ScaledSize(ThumbnailSize);
+  ListBackPanel.Width := ThumbnailSize + ScaledSize(90);
+  UsedThumbnails.Width := ThumbnailSize;
+  UsedThumbnails.Height := ThumbnailSize;
   LoadThumbnailPlaceholder(ThumbnailSize);
 
   ListView1.LargeImages := UsedThumbnails;
-  ListBackPanel.Width := ThumbnailSize + 90;
   Splitter.Left := ListBackPanel.Width;
 
   if not cmdl.Lite then begin
@@ -3009,14 +3012,7 @@ begin
     Registry.RootKey := HKEY_CURRENT_USER;
     if Registry.OpenKey('\Software\' + APP_REGKEY + '\Forms\Main', False) then
     begin
-      if Registry.ValueExists('Left') then
-        MainForm.Left := Registry.ReadInteger('Left');
-      if Registry.ValueExists('Top') then
-        MainForm.Top := Registry.ReadInteger('Top');
-      if Registry.ValueExists('Width') then
-        MainForm.Width := Registry.ReadInteger('Width');
-      if Registry.ValueExists('Height') then
-        MainForm.Height := Registry.ReadInteger('Height');
+      ReadPlace(Registry, true);
     end;
     Registry.CloseKey;
   finally
@@ -3202,10 +3198,7 @@ begin
     if Registry.OpenKey('\Software\' + APP_REGKEY + '\Forms\Main', True) then
     begin
       if MainForm.WindowState <> wsMaximized then begin
-        Registry.WriteInteger('Top', MainForm.Top);
-        Registry.WriteInteger('Left', MainForm.Left);
-        Registry.WriteInteger('Width', MainForm.Width);
-        Registry.WriteInteger('Height', MainForm.Height);
+        WritePlace(Registry, true);
       end;
     end;
   finally
@@ -5926,7 +5919,7 @@ end;
 
 procedure TMainForm.mnuResetUIClick(Sender: TObject);
 begin
-  ListBackPanel.Width := ThumbnailSize + 90;
+  ListBackPanel.Width := ThumbnailSize + Scale96ToForm(90);
   Splitter.Left := ListBackPanel.Width;
 end;
 

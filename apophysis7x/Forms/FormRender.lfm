@@ -4,6 +4,8 @@ object RenderForm: TRenderForm
   BorderIcons = [biSystemMenu, biMinimize]
   BorderStyle = bsSingle
   Caption = 'Render to Disk'
+  Height = 571
+  Width = 497
   ClientHeight = 571
   ClientWidth = 497
   Color = clBtnFace
@@ -17,7 +19,6 @@ object RenderForm: TRenderForm
   OnCreate = FormCreate
   OnDestroy = FormDestroy
   OnShow = FormShow
-  PixelsPerInch = 96
   object btnRender: TButton
     Left = 256
     Top = 522
@@ -401,7 +402,7 @@ object RenderForm: TRenderForm
         object lblMemory: TLabel
           Left = 11
           Top = 3
-          Width = 442
+          Width = 428
           Height = 24
           Anchors = [akLeft, akTop, akRight]
           AutoSize = False
@@ -420,7 +421,7 @@ object RenderForm: TRenderForm
         object lblCPUCores: TLabel
           Left = 11
           Top = 29
-          Width = 442
+          Width = 428
           Height = 17
           Anchors = [akLeft, akTop, akRight]
           AutoSize = False

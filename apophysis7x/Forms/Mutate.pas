@@ -25,7 +25,7 @@ unit Mutate;
 interface
 
 uses
-  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
+  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Graphics, Controls, Forms, FormLayout, Dialogs,
   ExtCtrls, StdCtrls, ControlPoint, ComCtrls, Menus, Buttons, cmap,
   RenderingInterface, Translation, Curves;
 
@@ -118,7 +118,7 @@ var
 implementation
 
 uses
-  Main, Global, Registry, Editor, Adjust, XFormMan, FormLayout;
+  Main, Global, Registry, Editor, Adjust, XFormMan;
 
 {$R *.lfm}
 
@@ -359,10 +359,7 @@ begin
     Registry.RootKey := HKEY_CURRENT_USER;
     if Registry.OpenKey('Software\' + APP_REGKEY + '\Forms\Mutate', False) then
     begin
-      if Registry.ValueExists('Left') then
-        MutateForm.Left := Registry.ReadInteger('Left');
-      if Registry.ValueExists('Top') then
-        MutateForm.Top := Registry.ReadInteger('Top');
+      ReadPlace(Registry);
     end;
     Registry.CloseKey;
   finally
@@ -618,8 +615,7 @@ begin
     Registry.RootKey := HKEY_CURRENT_USER;
     if Registry.OpenKey('\Software\' + APP_REGKEY + '\Forms\Mutate', True) then
     begin
-      Registry.WriteInteger('Top', MutateForm.Top);
-      Registry.WriteInteger('Left', MutateForm.Left);
+      WritePlace(Registry);
     end;
   finally
     Registry.Free;

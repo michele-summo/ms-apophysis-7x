@@ -4,6 +4,8 @@ object AdjustForm: TAdjustForm
   BorderIcons = [biSystemMenu, biMinimize]
   BorderStyle = bsSingle
   Caption = 'Adjustment'
+  Height = 292
+  Width = 467
   ClientHeight = 292
   ClientWidth = 467
   Color = clBtnFace
@@ -55,7 +57,6 @@ object AdjustForm: TAdjustForm
   OnCreate = FormCreate
   OnDestroy = FormDestroy
   OnShow = FormShow
-  PixelsPerInch = 96
   object btnUndo: TSpeedButton
     Left = 415
     Top = 10
@@ -507,7 +508,7 @@ object AdjustForm: TAdjustForm
       object chkInvertLuminance: TCheckBox
         Left = 198
         Top = 78
-        Width = 190
+        Width = 140
         Height = 17
         Caption = 'Inv Luminance'
         TabOrder = 14
@@ -891,20 +892,29 @@ object AdjustForm: TAdjustForm
         Height = 13
         Caption = '100%'
       end
+      object chkReactInside: TCheckBox
+        Left = 440
+        Top = 36
+        Width = 134
+        Height = 17
+        ParentShowHint = False
+        ShowHint = True
+        TabOrder = 8
+        OnClick = ReactionChange
+      end
       object lblReactInfo: TLabel
         Left = 4
-        Top = 36
-        Width = 412
+        Top = 62
+        Width = 560
         Height = 34
         AutoSize = False
         WordWrap = True
       end
       object btnReactions: TSpeedButton
         Left = 436
-        Top = 6
+        Top = 5
         Width = 136
-        Height = 49
-        Layout = blGlyphTop
+        Height = 24
         ParentShowHint = False
         ShowHint = True
         OnClick = btnReactionsClick
@@ -1387,26 +1397,6 @@ object AdjustForm: TAdjustForm
     OnEnter = txtCamEnter
     OnExit = txtCamDistExit
     OnKeyPress = txtCamDistKeyPress
-  end
-  object Panel1: TPanel
-    Left = 8
-    Top = 300
-    Width = 401
-    Height = 46
-    BevelOuter = bvNone
-    Color = clInfoBk
-    TabOrder = 12
-    object Label1: TLabel
-      Left = 8
-      Top = 8
-      Width = 384
-      Height = 26
-      Caption = 
-        'WARNING! Using the "Zoom" setting will drastically decrease rend' +
-        'er speed. Use this setting only when you are sure what you are d' +
-        'oing.'
-      WordWrap = True
-    end
   end
   object pnlDOF: TLabel
     Left = 232

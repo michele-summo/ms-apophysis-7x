@@ -1,8 +1,8 @@
 object frmPostProcess: TfrmPostProcess
   Left = 421
   Top = 359
-  Width = 709
-  Height = 575
+  Width = 705
+  Height = 549
   Caption = 'Post Render'
   Color = clBtnFace
   Constraints.MinHeight = 200
@@ -16,7 +16,6 @@ object frmPostProcess: TfrmPostProcess
   OnCreate = FormCreate
   OnDestroy = FormDestroy
   OnShow = FormShow
-  PixelsPerInch = 96
   object Panel1: TPanel
     Left = 0
     Top = 0
@@ -221,7 +220,7 @@ object frmPostProcess: TfrmPostProcess
   end
   object btnSave: TButton
     Left = 599
-    Top = 516
+    Top = 518
     Width = 97
     Height = 25
     Anchors = [akRight, akBottom]

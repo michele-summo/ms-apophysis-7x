@@ -26,7 +26,7 @@ unit Options;
 interface
 
 uses
-  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
+  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Graphics, Controls, Forms, FormLayout, Dialogs,
   StdCtrls, ComCtrls, ExtCtrls, Buttons, Registry, MaskEdit, CheckLst,
   MMSystem, Translation, RegexHelper, FileCtrl, StrUtils;
 
@@ -313,7 +313,7 @@ implementation
 {$R *.lfm}
 
 uses
-  Main, Global, Editor, ControlPoint, XFormMan, Adjust, Icons, FormLayout;
+  Main, Global, Editor, ControlPoint, XFormMan, Adjust, Icons;
 
 procedure TOptionsForm.btnCancelClick(Sender: TObject);
 begin
@@ -345,10 +345,7 @@ begin
     Registry.RootKey := HKEY_CURRENT_USER;
     if Registry.OpenKey('Software\' + APP_REGKEY + '\Forms\Options', False) then
     begin
-      if Registry.ValueExists('Left') then
-        OptionsForm.Left := Registry.ReadInteger('Left');
-      if Registry.ValueExists('Top') then
-        OptionsForm.Top := Registry.ReadInteger('Top');
+      ReadPlace(Registry);
     end;
     Registry.CloseKey;
   finally
@@ -710,8 +707,7 @@ begin
     Registry.RootKey := HKEY_CURRENT_USER;
     if Registry.OpenKey('\Software\' + APP_REGKEY + '\Forms\Options', True) then
     begin
-      Registry.WriteInteger('Top', OptionsForm.Top);
-      Registry.WriteInteger('Left', OptionsForm.Left);
+      WritePlace(Registry);
     end;
   finally
     Registry.Free;
