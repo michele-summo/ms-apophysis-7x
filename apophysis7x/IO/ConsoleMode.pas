@@ -15,16 +15,21 @@ function RunConsole: integer;
 implementation
 
 uses
-  LCLIntf, LCLType, WinCompat, Classes, SysUtils, Math, Forms, Registry, Global, XFormMan, ControlPoint, RenderingCommon,
-  RenderingInterface, RenderingImplementation, NoiseReduction, ColorReactions, varGenericPlugin, SplashForm, Main, ImageFormats;
+  LCLIntf, LCLType, WinCompat, Classes, SysUtils, Math, Forms, Registry, Global, XFormMan, ControlPoint, RenderingCommon, RenderStore, HalfRender,
+  RenderingInterface, RenderingImplementation, NoiseReduction, ColorReactions, varGenericPlugin, SplashForm, Main, ImageFormats{$ifndef MSWINDOWS}, BaseUnix{$endif};
 
 type
   TConsoleError = class(Exception);
   TUsageError = class(TConsoleError);
+  TStoppedEarly = class(TConsoleError);    // and what was done is saved
 
   TConsoleJob = class
   private
-    FInput, FOutput, FName: string;
+    FInput, FOutput, FName, FPartial, FResume: string;
+    FMemory: integer;
+    FSaveEvery, FStopAfter: double;      // minutes
+    FStart: QWord;
+    FRenderer: TBaseRenderer;
     FWidth, FHeight, FIndex, FOversample, FThreads, FQuality: integer;
     FDensity, FFilter: double;
     FAll, FTransparent, FLossless, FQuiet, FInfo, FVariations, FPlugins, FHelp, FVersion: boolean;
@@ -34,10 +39,13 @@ type
     FSettings: TRegistry;
     FLastStep: integer;
     procedure ReadOptions;
+    procedure CheckOutput;
     procedure OpenSettings;
     procedure LoadProgram;
     procedure ShowProgress(prog: double);
     procedure RenderFlame(const xml, fileName: string);
+    procedure RenderPicture(cp: TControlPoint; partial: TPartialRender; fileName: string);
+    procedure ResumeRender;
     procedure ProcessFile;
     procedure ListVariations(first: integer);
     procedure ShowHelp;
@@ -92,14 +100,6 @@ begin
 end;
 {$endif}
 
-function ProcessorCount: integer;
-var
-  si: TSystemInfo;
-begin
-  GetSystemInfo(si);
-  Result := si.dwNumberOfProcessors;
-end;
-
 procedure PrepareConsole;
 begin
   {$ifdef MSWINDOWS}
@@ -129,6 +129,17 @@ begin
 end;
 
 { TConsoleJob }
+
+procedure TConsoleJob.CheckOutput;
+begin
+  if FormatOfFile(FOutput) = ifUnknown then
+    raise TUsageError.Create('the output image must be .png, .webp, .jpg or .bmp: ' + FOutput);
+  if FTransparent and not FormatHasAlpha(FormatOfFile(FOutput)) then
+    raise TUsageError.Create('--transparent needs a .png or .webp image');
+  if FLossless and (FormatOfFile(FOutput) <> ifWebP) then raise TUsageError.Create('--lossless needs a .webp image');
+  if (FormatOfFile(FOutput) = ifWebP) and not WebPAvailable then
+    raise TConsoleError.Create('WebP images need ' + WebPLibraryName + ', which was not found');
+end;
 
 procedure TConsoleJob.ReadOptions;
 var
@@ -222,6 +233,17 @@ begin
     else if (key = '-i') or (key = '--index') then FIndex := ToInt(key, Next, 1, MaxInt)
     else if (key = '-n') or (key = '--name') then FName := Next
     else if (key = '-j') or (key = '--threads') then FThreads := ToInt(key, Next, 1, 256)
+    else if key = '--memory' then FMemory := ToInt(key, Next, 1, 1 shl 30)
+    else if key = '--partial' then FPartial := Next
+    else if key = '--resume' then FResume := Next
+    else if key = '--save-every' then begin
+      FSaveEvery := ToFloat(key, Next);
+      if FSaveEvery <= 0 then raise TUsageError.Create('--save-every must be greater than 0');
+    end
+    else if key = '--stop-after' then begin
+      FStopAfter := ToFloat(key, Next);
+      if FStopAfter <= 0 then raise TUsageError.Create('--stop-after must be greater than 0');
+    end
     else if (key = '--image-quality') or (key = '--jpeg-quality') then FQuality := ToInt(key, Next, 1, 100)
     else if key = '--lossless' then FLossless := true
     else if (key = '-a') or (key = '--all') then FAll := true
@@ -240,9 +262,24 @@ begin
   end;
 
   if FHelp or FVersion or FVariations or FPlugins then exit;
+  if FResume <> '' then begin
+    // the picture is what it was: only how it is calculated can change
+    if (FInput <> '') or FInfo or FAll or (FIndex > 0) or (FName <> '') or (FWidth > 0) or (FHeight > 0) or (FDensity > 0) or (FOversample > 0)
+      or (FFilter > 0) or FReactionsGiven or FTransparent or FNoise.Active or (noiseOption <> '') then
+      raise TUsageError.Create('with --resume the flame and its settings are those of the file: only -o, -j, --memory, --partial, ' +
+        '--save-every, --stop-after, --image-quality, --lossless and --quiet can be given');
+    if FPartial = '' then FPartial := FResume;
+    if FOutput <> '' then CheckOutput;
+    exit;
+  end;
   if FInput = '' then raise TUsageError.Create('no flame file given');
   if FInfo then exit;
   if FOutput = '' then raise TUsageError.Create('no output image given (-o)');
+  if FPartial = '' then begin
+    if FSaveEvery > 0 then raise TUsageError.Create('--save-every needs --partial');
+    if FStopAfter > 0 then raise TUsageError.Create('--stop-after needs --partial');
+  end
+  else if FAll then raise TUsageError.Create('--partial cannot be used with --all');
   if FAll and ((FIndex > 0) or (FName <> '')) then
     raise TUsageError.Create('--all cannot be used with --index or --name');
   if (noiseOption <> '') and (FNoise.Method = nmNone) then raise TUsageError.Create(noiseOption + ' needs --noise');
@@ -254,13 +291,7 @@ begin
     FNoise.Params[param] := ToInt(key, noiseGiven[param], NoiseRanges[FNoise.Method, param].Low, NoiseMost[param]);
   end;
   if toleranceGiven and (FNoise.Space = nsFlat) then raise TUsageError.Create('--noise-tolerance needs --noise-space 3d');
-  if FormatOfFile(FOutput) = ifUnknown then
-    raise TUsageError.Create('the output image must be .png, .webp, .jpg or .bmp: ' + FOutput);
-  if FTransparent and not FormatHasAlpha(FormatOfFile(FOutput)) then
-    raise TUsageError.Create('--transparent needs a .png or .webp image');
-  if FLossless and (FormatOfFile(FOutput) <> ifWebP) then raise TUsageError.Create('--lossless needs a .webp image');
-  if (FormatOfFile(FOutput) = ifWebP) and not WebPAvailable then
-    raise TConsoleError.Create('WebP images need ' + WebPLibraryName + ', which was not found');
+  CheckOutput;
 end;
 
 procedure TConsoleJob.ShowHelp;
@@ -289,6 +320,16 @@ begin
   Say('      --image-quality N  of .jpg and .webp, 1 to 100 (default: from the settings)');
   Say('      --lossless         .webp without any loss');
   Say('  -j, --threads N        threads (default: one for each processor)');
+  Say('      --memory MB        memory that can be used (default: what is free). If the picture needs more');
+  Say('                         it is calculated in parts: slower, but it does not fail');
+  Say('');
+  Say('Long renders:');
+  Say('      --partial FILE     with Ctrl+C, or when the system asks the program to end, what was calculated');
+  Say('                         is saved there; the file is removed when the image is written');
+  Say('      --save-every N     saves it every N minutes too, against sudden interruptions');
+  Say('      --stop-after N     saves it and stops after N minutes');
+  Say('      --resume FILE      completes that render, in more than one time if needed. It takes the place of FILE.flame,');
+  Say('                         and -o can be left out; the files of the render window are good too');
   Say('');
   Say('Noise reduction (nothing by default):');
   Say('      --noise METHOD     adaptive      spreads the points where they are few: the best start');
@@ -356,7 +397,7 @@ begin
   Say('      --quiet            print only errors');
   Say('      --version, -h, --help');
   Say('');
-  Say('Exit code: 0 done, 1 error, 2 wrong command line.');
+  Say('Exit code: 0 done, 1 error, 2 wrong command line, 3 stopped and saved to be resumed.');
 end;
 
 // an error in an event would open a message that nobody can see or close
@@ -402,7 +443,10 @@ procedure TConsoleJob.ShowProgress(prog: double);
 var
   step: integer;
 begin
-  if FQuiet or IsNan(prog) then exit;
+  if IsNan(prog) then exit;
+  if (FStopAfter > 0) and (GetTickCount64 - FStart >= FStopAfter * 60000) and (prog < 1) then FRenderer.StopAndSave;
+  if FQuiet then exit;
+  if FRenderer.NrSlices > 1 then prog := (FRenderer.Slice + prog) / FRenderer.NrSlices;
   step := Trunc(prog * 10);
   if (step <= FLastStep) or (step > 10) then exit;
   FLastStep := step;
@@ -457,18 +501,50 @@ begin
   end;
 end;
 
+var
+  Stopping: TBaseRenderer = nil;     // the one that has to be saved when the program is asked to end
+
+{$ifdef MSWINDOWS}
+function SetConsoleCtrlHandler(handler: pointer; add: LongBool): LongBool; stdcall; external 'kernel32.dll' name 'SetConsoleCtrlHandler';
+
+function EndAsked(kind: DWORD): LongBool; stdcall;
+begin
+  Result := Stopping <> nil;
+  if Result then Stopping.StopAndSave;
+end;
+{$else}
+procedure EndAsked(signal: longint); cdecl;
+begin
+  if Stopping <> nil then Stopping.StopAndSave;
+end;
+{$endif}
+
+procedure CatchEnd(renderer: TBaseRenderer);
+begin
+  Stopping := renderer;
+  {$ifdef MSWINDOWS}
+  SetConsoleCtrlHandler(@EndAsked, renderer <> nil);
+  {$else}
+  if renderer <> nil then begin
+    fpSignal(SIGINT, EndAsked);
+    fpSignal(SIGTERM, EndAsked);
+    fpSignal(SIGHUP, EndAsked);
+  end
+  else begin
+    fpSignal(SIGINT, signalhandler(SIG_DFL));
+    fpSignal(SIGTERM, signalhandler(SIG_DFL));
+    fpSignal(SIGHUP, signalhandler(SIG_DFL));
+  end;
+  {$endif}
+end;
+
 procedure TConsoleJob.RenderFlame(const xml, fileName: string);
 var
   cp: TControlPoint;
-  renderer: TBaseRenderer;
   w, h: integer;
-  start: TDateTime;
 begin
   WarnMissingPlugins(xml);
-  if (ExtractFilePath(fileName) <> '') and not DirectoryExists(ExtractFilePath(fileName)) then
-    raise TConsoleError.Create('folder not found: ' + ExtractFilePath(fileName));
   cp := TControlPoint.Create;
-  renderer := nil;
   try
     MainForm.ParseXML(cp, xml, true);
     w := cp.Width;
@@ -487,20 +563,55 @@ begin
     if FFilter > 0 then cp.spatial_filter_radius := FFilter;
     if FReactionsGiven then cp.reactions := FReactions;
     cp.Transparency := FTransparent;
-    if FQuality > 0 then begin
-      JPEGQuality := FQuality;
-      WebPQuality := FQuality;
-      WebPLossless := false;
-    end;
-    if FLossless then WebPLossless := true;
+    RenderPicture(cp, nil, fileName);
+  finally
+    cp.Free;
+  end;
+end;
 
-    if not FQuiet then
-      Say(Format('"%s" %dx%d, quality %g, %d transforms', [cp.name, w, h, cp.sample_density, cp.NumXForms]));
-    if FileExists(fileName) and not SysUtils.DeleteFile(fileName) then
-      raise TConsoleError.Create('cannot overwrite ' + fileName);
+procedure TConsoleJob.ResumeRender;
+var
+  partial: TPartialRender;
+  half: THalfRender;
+  cp: TControlPoint;
+begin
+  if not FileExists(FResume) then raise TConsoleError.Create('file not found: ' + FResume);
+  LoadProgram;
+  SplashWindow := TSplashWindow.Create(Application);
+  Application.CreateForm(TMainForm, MainForm);
+  cp := nil;
+  partial := TPartialRender.Create(FResume);
+  try
+    WarnMissingPlugins(partial.Flame);
+    cp := FlameOfHalf(partial, half);
+    if FOutput = '' then FOutput := half.ImageName;
+    if FormatOfFile(FOutput) = ifUnknown then CheckOutput;
+    if half.Transparent and not FormatHasAlpha(FormatOfFile(FOutput)) then
+      raise TConsoleError.Create('the picture is transparent: it needs a .png or .webp image');
+    if not FQuiet then Say(Format('%s: %d%% done', [FResume, Round(100 * partial.Number('done'))]));
+  except
+    partial.Free;
+    cp.Free;
+    raise;
+  end;
+  try
+    RenderPicture(cp, partial, FOutput);
+  finally
+    cp.Free;
+  end;
+end;
 
-    FLastStep := 0;
-    start := Now;
+// "partial" is freed by the renderer
+procedure TConsoleJob.RenderPicture(cp: TControlPoint; partial: TPartialRender; fileName: string);
+var
+  renderer: TBaseRenderer;
+  start: TDateTime;
+  slices: integer;
+  memory: int64;
+begin
+  renderer := nil;
+  try
+    if FThreads = 0 then FThreads := ProcessorCount;
     // with only one thread there is nothing to share
     if FThreads > 1 then begin
       renderer := TRenderWorkerMT.Create;
@@ -508,10 +619,50 @@ begin
     end
     else
       renderer := TRenderWorkerST.Create;
-    renderer.OnProgress := ShowProgress;
+    FRenderer := renderer;
+    renderer.MaxMem := FMemory;
     renderer.Noise := FNoise;
     renderer.SetCP(cp);
-    renderer.Render;
+    if partial <> nil then begin
+      renderer.ResumeFrom(partial);
+      partial := nil;
+    end;
+
+    if (ExtractFilePath(fileName) <> '') and not DirectoryExists(ExtractFilePath(fileName)) then
+      raise TConsoleError.Create('folder not found: ' + ExtractFilePath(fileName));
+    if FQuality > 0 then begin
+      JPEGQuality := FQuality;
+      WebPQuality := FQuality;
+      WebPLossless := false;
+    end;
+    if FLossless then WebPLossless := true;
+    if not FQuiet then begin
+      Say(Format('"%s" %dx%d, quality %g, %d transforms, %d threads', [cp.name, cp.Width, cp.Height, cp.sample_density, cp.NumXForms, FThreads]));
+      renderer.Foresee(slices, memory);
+      if slices > 1 then Say(Format('%d MB are needed and %d can be used: calculated in %d parts, which takes longer',
+        [memory shr 20, IfThen(FMemory > 0, FMemory, UsableMemory shr 20), slices]));
+    end;
+    if FileExists(fileName) and not SysUtils.DeleteFile(fileName) then
+      raise TConsoleError.Create('cannot overwrite ' + fileName);
+
+    FLastStep := 0;
+    start := Now;
+    FStart := GetTickCount64;
+    renderer.OnProgress := ShowProgress;
+    if FPartial <> '' then begin
+      renderer.PartialFile := FPartial;
+      renderer.SaveEvery := Ceil(FSaveEvery * 60);
+      renderer.FlameText := MainForm.RetrieveXML(cp);
+      DescribeHalf(cp, fileName, false, renderer.Extra);
+      CatchEnd(renderer);
+    end;
+    try
+      renderer.Render;
+    finally
+      if FPartial <> '' then CatchEnd(nil);
+    end;
+    if renderer.Hibernated then
+      raise TStoppedEarly.Create(Format('stopped: what was done is in %s, complete it with --resume', [FPartial]));
     if renderer.Failed then raise TConsoleError.Create('rendering failed');
     if PluginFailures > 0 then begin
       // some variations would be missing from the picture
@@ -522,9 +673,13 @@ begin
     if not FileExists(fileName) then raise TConsoleError.Create('cannot write ' + fileName);
     if not FQuiet then
       Say(Format('%s written in %.1f s', [fileName, (Now - start) * 86400]));
+    // it is of no use any more
+    if FPartial <> '' then SysUtils.DeleteFile(FPartial);
+    if (FResume <> '') and (FResume <> FPartial) then SysUtils.DeleteFile(FResume);
   finally
+    partial.Free;
     renderer.Free;
-    cp.Free;
+    FRenderer := nil;
   end;
 end;
 
@@ -551,7 +706,6 @@ begin
     // the flame reader belongs to the main window, which is created but never shown
     SplashWindow := TSplashWindow.Create(Application);
     Application.CreateForm(TMainForm, MainForm);
-    if FThreads = 0 then FThreads := Max(1, ProcessorCount);
 
     if FAll then begin
       for i := 0 to flames.Count - 1 do
@@ -592,12 +746,17 @@ begin
         job.LoadProgram;
         if job.FPlugins then job.ListVariations(NumBuiltinVars) else job.ListVariations(0);
       end
+      else if job.FResume <> '' then job.ResumeRender
       else job.ProcessFile;
     except
       on E: TUsageError do begin
         Complain('error: ' + E.Message);
         Complain('Try --help.');
         Result := 2;
+      end;
+      on E: TStoppedEarly do begin
+        Complain(E.Message);
+        Result := 3;
       end;
       on E: Exception do begin
         Complain('error: ' + E.Message);

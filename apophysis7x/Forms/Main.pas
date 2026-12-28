@@ -354,7 +354,6 @@ type
     SubstTarget: TStringList;
 
     Renderer: TRenderThread;
-    FNrThreads: integer;
 
     FMouseMoveState: TMouseMoveState;
     FSelectRect, FClickRect: TRect;
@@ -2273,7 +2272,6 @@ begin
   cp.spatial_oversample := 1;
   cp.spatial_filter_radius := 1;
 
-  Render.NrThreads := NrTreads;
   Render.SetCP(cp);
   Render.Render;
   BM.Assign(Render.GetImage);
@@ -2284,7 +2282,7 @@ procedure TMainForm.DrawFlame;
 var
   GlobalMemoryInfo: TMemoryStatus; // holds the global memory status information
   RenderCP: TControlPoint;
-  Mem, ApproxMem: cardinal;
+  Mem, ApproxMem: int64;
   bs: integer;
 begin
   RedrawTimer.Enabled := False;
@@ -2354,7 +2352,7 @@ begin
       if TraceLevel > 0 then Renderer.Output := TraceForm.MainTrace.Lines;
       Renderer.OnProgress := OnProgress;
       Renderer.SetCP(RenderCP);
-      Renderer.NrThreads := FNrThreads;
+      Renderer.NrThreads := PreviewThreads;
 
       Trace2('Starting RenderThread #' + inttostr(Renderer.ThreadID));
       Renderer.Resume;
@@ -2895,7 +2893,6 @@ begin
   FillIcons(SmallImages, ['flame']);
   //KnownPlugins := TList.Create;
 
-  FNrThreads := 1;
   AppVersionString := APP_NAME + ' ' + APP_VERSION;
 
   SubstSource := TStringList.Create;
@@ -3166,7 +3163,6 @@ begin
 
   // .. and run autoexec.asc
 
-  //FNrThreads := Nrtreads;
 
   SplashWindow.SetProgress(100);
   SplashWindow.Hide;

@@ -27,7 +27,7 @@ interface
 uses
   LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Graphics, Controls, Forms, FormLayout, Dialogs,
   StdCtrls, ComCtrls, Math, Buttons, Registry, ExtCtrls, MMSystem, Windows7, 
-  ControlPoint, RenderThread, cmap, RenderingCommon, RenderingInterface, Translation, NoiseReduction, NoiseForm;
+  ControlPoint, RenderThread, cmap, RenderingCommon, RenderingInterface, Translation, NoiseReduction, NoiseForm, RenderStore;
 
 type
   TRenderForm = class(TForm)
@@ -35,6 +35,7 @@ type
     btnCancel: TButton;
     SaveDialog: TSaveDialog;
     btnPause: TButton;
+    btnHalf: TButton;           // while it renders: save and stop; otherwise: resume
     StatusBar: TStatusBar;
     PageCtrl: TPageControl;
     TabSettings: TTabSheet;
@@ -110,6 +111,7 @@ type
     procedure txtFilterRadiusChange(Sender: TObject);
     procedure FormClose(Sender: TObject; var Action: TCloseAction);
     procedure btnPauseClick(Sender: TObject);
+    procedure btnHalfClick(Sender: TObject);
     procedure FormCloseQuery(Sender: TObject; var CanClose: Boolean);
     procedure btnSavePresetClick(Sender: TObject);
     procedure btnBrowseClick(Sender: TObject);
@@ -127,6 +129,9 @@ type
     procedure DoPostProcess;
     procedure ShowNoise;
     procedure PrepareNoise;
+    procedure PrepareHalf;
+    procedure ShowHalfButton;
+    procedure Foresee;
 
     procedure HandleThreadCompletion(var Message: TMessage);
       message WM_THREAD_COMPLETE;
@@ -153,9 +158,14 @@ type
     zoom, Sample_Density, Brightness, Gamma, Vibrancy, Filter_Radius: double;
     center: array[0..1] of double;
     MaxMemory: integer;
+    FSlices: integer;            // in how many parts it will be calculated
+    FHalf: TPartialRender;       // the render to resume
+    FHalfName: string;
     bRenderAll: boolean;
 
+    procedure ResumeHalf(const fileName: string);
     procedure OnProgress(prog: double);
+    function UsableNow: int64;
     procedure ShowMemoryStatus;
     procedure ResetControls;
     function ScrollingPart: TWinControl; override;
@@ -168,7 +178,7 @@ var
 implementation
 
 uses
-  Main, Global, SavePreset, formPostProcess, PngImage, ImageMaker,Tracer, Icons, ImageFormats;
+  Main, Global, SavePreset, formPostProcess, PngImage, ImageMaker,Tracer, Icons, ImageFormats, RenderingImplementation, HalfRender;
 
 {$R *.lfm}
 
@@ -195,8 +205,6 @@ begin
   //chkLimitMem.Enabled := true;
   cbMaxMemory.enabled := true;
   //cbBitsPerSample.Enabled := true;
-  chkPostProcess.Enabled := not IsLimitingMemory;
-  chkSaveIncompleteRenders.Enabled := not IsLimitingMemory;
   btnRender.Enabled := true;
   cmbPreset.enabled := true;
   btnSaveLog.Enabled := false;
@@ -209,6 +217,7 @@ begin
   btnPause.enabled := false;
   ProgressBar2.Position := 0;
   chkMaintain.Enabled := true;
+  ShowHalfButton;
 
   SetTaskbarProgressValue(
     ProgressBar2.Position - ProgressBar2.Min,
@@ -252,57 +261,61 @@ begin
     );
 end;
 
-function GetCpuCount: integer;
+// what the renderer would do with these settings
+procedure TRenderForm.Foresee;
 var
-  si: TSystemInfo;
-begin;
-  GetSystemInfo(si);
-  Result := si.dwNumberOfProcessors;
+  r: TBaseRenderer;
+  sample: TControlPoint;
+  memory: int64;
+begin
+  FSlices := 1;
+  ApproxMemory := 0;
+  if (cp = nil) or (ImageWidth < 1) or (ImageHeight < 1) or (Oversample < 1) or not (Filter_Radius > 0) then exit;
+  sample := cp.Clone;
+  r := TRenderWorkerST.Create;
+  try
+    sample.AdjustScale(ImageWidth, ImageHeight);
+    sample.spatial_oversample := Oversample;
+    sample.spatial_filter_radius := Filter_Radius;
+    r.Noise := renderNoise;
+    if chkPostProcess.Checked then begin
+      r.ReserveMargin := MAX_NOISE_MARGIN;
+      r.KeepBuckets := true;
+      r.KeepDepths := true;
+    end;
+    if IsLimitingMemory then r.MaxMem := StrToIntDef(cbMaxMemory.Text, 0);
+    r.SetCP(sample);
+    r.Foresee(FSlices, memory);
+    ApproxMemory := memory div 1048576;
+  finally
+    r.Free;
+    sample.Free;
+  end;
+end;
+
+// the free memory, or the limit if it is lower
+function TRenderForm.UsableNow: int64;
+begin
+  Result := PhysicalMemory;
+  if IsLimitingMemory then Result := Min(Result, StrToInt64Def(cbMaxMemory.Text, Result));
 end;
 
 procedure TRenderForm.ShowMemoryStatus;
-var
-  GlobalMemoryInfo: TMemoryStatus; // holds the global memory status information
 begin
-  GlobalMemoryInfo.dwLength := SizeOf(GlobalMemoryInfo);
-  GlobalMemoryStatus(GlobalMemoryInfo);
-  PhysicalMemory := GlobalMemoryInfo.dwAvailPhys div 1048576;
-  TotalPhysicalMemory := GlobalMemoryInfo.dwTotalPhys div 1048576;
-  //TotalPhysicalMemory := TotalPhysicalMemory * 9 div 10; // assume that OS will take 10% of RAM ;)
+  if Renderer <> nil then exit;      // the memory is in use
+  PhysicalMemory := UsableMemory div 1048576;
+  Foresee;
+  if FSlices > 1 then lblMemory.Caption := Format(TextByKey('render-resourceusage-slices'), [ApproxMemory, UsableNow, FSlices])
+  else lblMemory.Caption := Format(TextByKey('render-resourceusage-infotext'), [ApproxMemory, PhysicalMemory]);
+  lblCPUCores.Caption := Format(TextByKey('render-resourceusage-infotext2'), [RenderThreads, ProcessorCount]);
+  PBMem.Position := EnsureRange(round(100 * (ApproxMemory / Max(1, PhysicalMemory))), 0, 100);
 
-  if SingleBuffer then
-    ApproxMemory := int64(ImageHeight) * int64(ImageWidth) * sqr(Oversample) * 16 div 1048576
-  else
-    ApproxMemory := int64(ImageHeight) * int64(ImageWidth) * sqr(Oversample) * 32 div 1048576;
-  inc(ApproxMemory, int64(ImageHeight) * ImageWidth * sqr(Oversample) * cp.ReactionMemory div 1048576);
-  // pixels for the filters, second copy of the counters for the post-processing
-  if renderNoise.OnPixels then inc(ApproxMemory, int64(ImageHeight) * ImageWidth * 64 div 1048576);
-  if chkPostProcess.Checked and not IsLimitingMemory and renderNoise.OnBuckets then inc(ApproxMemory, ApproxMemory);
-  // distances; the work on them needs as much again
-  if renderNoise.InDepth or (chkPostProcess.Checked and not IsLimitingMemory) then
-    inc(ApproxMemory, int64(ImageHeight) * ImageWidth * sqr(Oversample) * 8 div 1048576);
-  
-
-//  lblPhysical.Caption := Format('%u', [PhysicalMemory]) + ' Mb';
-//  lblApproxMem.Caption := Format('%u', [ApproxMemory]) + ' Mb';
-  lblMemory.Caption := Format(TextByKey('render-resourceusage-infotext'), [ApproxMemory, PhysicalMemory]);
-  lblCPUCores.Caption := Format(TextByKey('render-resourceusage-infotext2'), [NrTreads, GetCpuCount]);
-  PBMem.Position := round(100 * (ApproxMemory / PhysicalMemory));
-
-  if ApproxMemory > PhysicalMemory then //lblPhysical.Font.Color := clRed
-    lblMemory.Font.Color := clRed
-  else //lblPhysical.Font.Color := clWindowText;
-    lblMemory.Font.Color := clWindowText;
-
-  if NrTreads > GetCpuCount then
+  if RenderThreads > ProcessorCount then
     lblCpuCores.Font.Color := clRed
   else
     lblCpuCores.Font.Color := clWindowText;
 
-
-  //btnRender.Enabled := (ApproxMemory <= PhysicalMemory) or (cbMaxMemory.ItemIndex > 0);
-
-  if  ApproxMemory > 0 then
+  if (ApproxMemory > 0) and (sample_density > 0) then
     lblMaxbits.caption := format('%2.3f', [8 + log2(
       sample_density * sqr(power(2, cp.zoom)) * int64(ImageHeight) * int64(ImageWidth) / sqr(oversample)
     )]);
@@ -422,7 +435,10 @@ begin
 
   SetTaskbarProgressState(tbpsNone);
 
-  if not IsLimitingMemory and chkPostProcess.checked then
+  if (FHalfName <> '') and FileExists(FileName) then SysUtils.DeleteFile(FHalfName);     // it is complete
+  FHalfName := '';
+
+  if chkPostProcess.checked and Renderer.CanUpdate then
     DoPostProcess;
 
   Renderer.Free;
@@ -447,11 +463,15 @@ begin
     exit;
   end;
 
-  if Renderer.GetRenderer.Hibernated then
-    Output.Lines.Add(TimeToStr(Now) + ' : ' + TextByKey('render-status-renderhibernated'))
-  else
-      Output.Lines.Add(TimeToStr(Now) + ' : ' + TextByKey('render-status-renderterminated'));
-      
+  if Renderer.Hibernated then begin
+    Output.Lines.Add(TimeToStr(Now) + ' : ' + TextByKey('render-status-renderhibernated'));
+    Output.Lines.Add('  ' + Format(TextByKey('render-half-saved'), [Renderer.PartialFile]));
+  end
+  else begin
+    if Renderer.Problem <> '' then Output.Lines.Add(TimeToStr(Now) + ' : ' + Renderer.Problem);
+    Output.Lines.Add(TimeToStr(Now) + ' : ' + TextByKey('render-status-renderterminated'));
+  end;
+  FHalfName := '';
   Output.Lines.Add('');
   SetTaskbarProgressState(tbpsNone);
   sndPlaySound(pchar(SND_ALIAS_SYSTEMEXCLAMATION), SND_ALIAS_ID or SND_NOSTOP or SND_ASYNC);
@@ -494,7 +514,9 @@ begin
      Trunc(Elapsed * 24 * 60 * 60 * 100) mod 100]);
 
   edt := edt + dt;
-  if (edt > 1/24/60/60/2) and (prog > 0) then
+  if prog < oldProg then oldProg := 0;       // another render
+  // in pause it does not grow, and there is nothing to foresee
+  if (edt > 1/24/60/60/2) and (prog > oldProg) then
   begin
     Remaining := (1 - prog) * edt / (prog - oldProg);
     edt := 0;
@@ -559,6 +581,7 @@ begin
 
   cp := TControlPoint.Create;
   cbMaxMemory.ItemIndex := 0;
+  ShowHalfButton;
   //cbBitsPerSample.ItemIndex := 0;
   BitsPerSample := 0;
   bRenderAll := false;
@@ -572,6 +595,7 @@ begin
     Renderer.WaitFor;
     Renderer.Free;
   end;
+  FHalf.Free;
   cp.free;
 end;
 
@@ -626,28 +650,6 @@ begin
   end
   else lim := PhysicalMemory + 1;
 
-  if not ilm then begin
-    if (ApproxMemory > {Total}PhysicalMemory) then
-    begin
-      if IDYES <> Application.MessageBox(PChar(TextByKey('render-status-notenoughmemory1')), 'Apophysis', MB_ICONWARNING or MB_YESNO) then
-        exit;
-    end;
-{
-    if (ApproxMemory > PhysicalMemory) then
-    begin
-      if Application.MessageBox('There is not enough memory for this render. ' + #13 +
-                                'You can use memory limiting, or - if you are sure that your system *should* ' + #13 +
-                                'have the required amount of free RAM, you can try to allocate memory anyway. ' + #13#13 +
-                                'Dou you want to try? (SLOW AND UNSTABLE - USE AT YOUR OWN RISK!!!)', 'Apophysis',
-        MB_ICONWARNING or MB_YESNO) <> IDYES then exit;
-    end;
-}
-  end
-  else if (PhysicalMemory < lim) and (Approxmemory > PhysicalMemory) then begin
-    if IDYES <> Application.MessageBox(PChar(TextByKey('render-status-notenoughmemory2')), 'Apophysis', MB_ICONWARNING or MB_YESNO) then
-      exit;
-  end;
-
   t := txtFilename.Text;
   if t = '' then
   begin
@@ -698,13 +700,6 @@ begin
     Application.MessageBox(PChar(TextByKey('render-status-invalidheight')), 'Apophysis', 16);
     exit;
   end;
-  if (ilm) then
-    if lim * 1024*1024 < ImageWidth * (int64(ImageHeight) * 4 + oversample) then begin
-      // Must be enough memory to hold the final image (RGBA)
-      if IDYES <> Application.MessageBox(PChar(TextByKey('render-status-maxmemorytoosmall')), 'Apophysis', MB_ICONERROR or MB_YESNO) then
-        exit;
-    end;
-
   txtFilename.Enabled := false;
   btnBrowse.Enabled := false;
   cbWidth.Enabled := False;
@@ -725,6 +720,8 @@ begin
   btnRender.Enabled := false;
   btnSaveLog.Enabled := false;
   btnPause.enabled := true;
+  btnHalf.Caption := TextByKey('render-half-save');
+  btnHalf.Hint := TextByKey('render-half-save-tip');
   btnCancel.Caption := TextByKey('common-cancel');
   chkMaintain.Enabled := false;
   StartTime := Now;
@@ -840,8 +837,9 @@ begin
         Renderer.TargetHandle := self.Handle;
         Renderer.SetCP(cp);
         Renderer.Priority := tpLower;
-        Renderer.NrThreads := NrTreads;
+        Renderer.NrThreads := RenderThreads;
         PrepareNoise;
+        PrepareHalf;
         Renderer.Output := Output.Lines;
         Renderer.Resume;
         if bRenderAll then Renderer.WaitFor;
@@ -894,6 +892,7 @@ begin
       cp.spatial_filter_radius := Filter_Radius;
       cp.AdjustScale(ImageWidth, ImageHeight);
       cp.Transparency := (PNGTransparency <> 0) and FormatHasAlpha(FormatOfFile(FileName));
+      if FHalf <> nil then cp.Transparency := FHalf.Int('transparent') <> 0;
       renderPath := ExtractFilePath(Filename);
       if chkSave.checked then
         MainForm.SaveXMLFlame(cp, ExtractFileName(FileName), renderPath + 'renders7X.flame');
@@ -923,8 +922,9 @@ begin
   //    Renderer.Compatibility := compatibility;
       Renderer.SetCP(cp);
       Renderer.Priority := tpLower;
-      Renderer.NrThreads := NrTreads;
+      Renderer.NrThreads := RenderThreads;
       PrepareNoise;
+      PrepareHalf;
 
       Renderer.Output := Output.Lines;
       Renderer.Resume;
@@ -960,8 +960,11 @@ begin
   SaveDialog.FileName := Filename;
   txtFilename.Text := ChangeFileExt(SaveDialog.Filename, FormatExt(renderFileFormat));
   ShowFormat;
-  txtOversample.Text := IntToStr(renderOversample);
+  // not only the text: OnChange does not come when the box already had it
+  Oversample := Max(1, renderOversample);
+  txtOversample.Text := IntToStr(Oversample);
   ShowNoise;
+  Filter_Radius := renderFilterRadius;
   txtFilterRadius.Text := FloatToStr(renderFilterRadius);
   // the size of a new flame is for working on the screen: the final image is in Full HD
   if (cp.Width = DEFAULT_WIDTH) and (cp.Height = DEFAULT_HEIGHT) then begin
@@ -1059,7 +1062,8 @@ begin
 
     bRenderAll := false;
     if Assigned(Renderer) then
-      if SaveIncompleteRenders and (not IsLimitingMemory) then
+      // a picture made of slices would be left with an empty part
+      if SaveIncompleteRenders and (Renderer.NrSlices <= 1) then
       begin
         Renderer.BreakRender;
         Renderer.WaitFor; //?
@@ -1326,11 +1330,105 @@ end;
 procedure TRenderForm.PrepareNoise;
 begin
   Renderer.Noise := renderNoise;
-  if chkPostProcess.Checked and not IsLimitingMemory then begin
+  if chkPostProcess.Checked then begin
     // the settings can be changed there
     Renderer.ReserveMargin := MAX_NOISE_MARGIN;
     Renderer.KeepBuckets := true;
     Renderer.KeepDepths := true;
+  end;
+end;
+
+// where it will be saved, if the user wants to complete it later
+procedure TRenderForm.PrepareHalf;
+begin
+  Renderer.PartialFile := HalfNameFor(FileName);
+  Renderer.FlameText := MainForm.RetrieveXML(cp);
+  DescribeHalf(cp, FileName, chkPostProcess.Checked, Renderer.Extra);
+  if FHalf = nil then exit;
+  Renderer.PartialFile := FHalfName;
+  Output.Lines.Add('  ' + Format(TextByKey('render-half-resumed'), [FHalfName, Round(100 * FHalf.Number('done'))]));
+  Renderer.Partial := FHalf;
+  FHalf := nil;
+end;
+
+procedure TRenderForm.ShowHalfButton;
+begin
+  btnHalf.Enabled := true;
+  btnHalf.Caption := TextByKey('render-half-open');
+  btnHalf.Hint := TextByKey('render-half-open-tip');
+end;
+
+procedure TRenderForm.btnHalfClick(Sender: TObject);
+var
+  fn: string;
+begin
+  if Assigned(Renderer) then begin
+    // the window goes on while it is written; the end of the thread is seen as usual
+    bRenderAll := false;
+    btnHalf.Enabled := false;
+    btnPause.Enabled := false;
+    btnPause.Caption := TextByKey('common-pause');
+    Renderer.StopAndSave;
+    exit;
+  end;
+  if bRenderAll then exit;
+  if OpenSaveFileDialog(RenderForm, PARTIAL_EXT, Format('%s (*%s)|*%1:s|%2:s|*.*', [TextByKey('render-half-filter'), PARTIAL_EXT, TextByKey('common-filter-allfiles')]),
+    ExtractFilePath(txtFilename.Text), TextByKey('common-browse'), fn, true, false, false, true) then ResumeHalf(fn);
+end;
+
+procedure TRenderForm.ResumeHalf(const fileName: string);
+var
+  partial: TPartialRender;
+  half: THalfRender;
+  flame: TControlPoint;
+  noise: TNoiseSettings;
+  place: string;
+begin
+  if Assigned(Renderer) then exit;
+  partial := nil;
+  try
+    partial := TPartialRender.Create(fileName);
+    flame := FlameOfHalf(partial, half);
+    if NoiseFromText(partial['noise'], noise) then renderNoise := noise;
+  except
+    on E: Exception do begin
+      partial.Free;
+      Application.MessageBox(PChar(E.Message), 'Apophysis', MB_ICONERROR);
+      exit;
+    end;
+  end;
+  cp.Free;
+  cp := flame;
+  zoom := cp.zoom;
+  Center[0] := cp.center[0];
+  Center[1] := cp.center[1];
+  // the settings of that render take the place of those of the window
+  Ratio := half.Width / half.Height;
+  cbWidth.Text := IntToStr(half.Width);
+  cbHeight.Text := IntToStr(half.Height);
+  txtDensity.Text := FloatToStr(half.Density);
+  txtFilterRadius.Text := FloatToStr(half.Filter);
+  txtOversample.Text := IntToStr(half.Oversample);
+  chkPostProcess.Checked := half.Retouch;
+  ShowNoise;
+  ImageWidth := half.Width;
+  ImageHeight := half.Height;
+  Sample_Density := half.Density;
+  Filter_Radius := half.Filter;
+  Oversample := half.Oversample;
+  // the file may come from another computer
+  place := half.ImageName;
+  if not DirectoryExists(ExtractFileDir(place)) then
+    place := ExtractFilePath(ExpandFileName(fileName)) + ExtractFileName(StringReplace(place, '\', '/', [rfReplaceAll]));
+  txtFilename.Text := place;
+  Self.FileName := place;
+  FHalf := partial;
+  FHalfName := fileName;
+  bRenderAll := false;
+  btnRenderClick(btnRender);
+  if not Assigned(Renderer) then begin     // something was refused, or the user changed idea
+    FreeAndNil(FHalf);
+    FHalfName := '';
   end;
 end;
 
@@ -1396,10 +1494,7 @@ end;
 
 procedure TRenderForm.cbMaxMemoryChange(Sender: TObject);
 begin
-  //cbMaxMemory.enabled := IsLimitingMemory;
-  chkPostProcess.Enabled := not IsLimitingMemory;
-  chkSaveIncompleteRenders.Enabled := not IsLimitingMemory;
-  //btnRender.Enabled := (ApproxMemory <= PhysicalMemory) or (cbMaxMemory.ItemIndex > 0);
+  ShowMemoryStatus;
 end;
 
 procedure TRenderForm.btnSaveLogClick(Sender: TObject);

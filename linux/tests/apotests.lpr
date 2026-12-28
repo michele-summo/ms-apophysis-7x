@@ -1,11 +1,11 @@
 { Test di unita' di Apophysis per Linux. Uso: apotests [gruppo...]
-  Gruppi: Adattatori, Motore, Rumore, Reazioni, Plugin, Lingue, Interfaccia, Editor, ComandiPrincipale, ComandiEditor, ComandiColori, ComandiAltre, ComandiNuovi, Misure100...Misure200 (senza argomenti: tutti). Codice d'uscita 1 se qualcosa fallisce. }
+  Gruppi: Adattatori, Motore, Rumore, Reazioni, Memoria, Plugin, Lingue, Interfaccia, Rendering, Finestre, Editor, ComandiPrincipale, ComandiEditor, ComandiColori, ComandiAltre, ComandiNuovi, Misure100...Misure200 (senza argomenti: tutti). Codice d'uscita 1 se qualcosa fallisce. }
 program apotests;
 {$ifdef MSWINDOWS}{$APPTYPE CONSOLE}{$endif}
 {$R '../../apophysis7x/Resources/apophysis7x.res'}
 uses
   {$ifdef UNIX}cthreads, cwstring,{$endif} Interfaces, Classes, SysUtils, Math, Forms, fpcunit, testregistry,
-  testshims, testengine, testnoise, testreactions, testplugins, testlang, testgui, testscale, testbuttons, Settings, Global, FormLayout, varGenericPlugin,
+  testshims, testengine, testnoise, testreactions, testmemory, testplugins, testlang, testgui, testscale, testbuttons, Settings, Global, FormLayout, varGenericPlugin,
   varHemisphere, varLog, varPolar2, varRings2, varFan2, varCross, varWedge, varEpispiral, varBwraps, varpdj,
   varJuliaN, varJuliaScope, varJulia3Djf, varJulia3Dz, varCurl, varCurl3D, varRadialBlur, varBlurCircle, varBlurZoom,
   varBlurPixelize, varFalloff2, varRectangles, varSplits, varSeparation, varBipolar, varLoonie, varEscher, varScry,
@@ -37,6 +37,16 @@ begin
   Result := ParamCount = 0;
   for i := 1 to ParamCount do if SameText(ParamStr(i), n) then Result := True;
 end;
+
+procedure RunOnly(s: TTestSuite; const name: string; res: TTestResult);
+var i: Integer;
+begin
+  for i := 0 to s.ChildTestCount - 1 do
+    // la finestra principale apre il flame su cui lavorano le altre prove
+    if SameText(s.Test[i].TestName, name) or SameText(s.Test[i].TestName, 'TMainForm') then s.Test[i].Run(res)
+    else if s.Test[i] is TTestSuite then RunOnly(TTestSuite(s.Test[i]), name, res);
+end;
+
 var r: TReport; res: TTestResult; i: Integer; t: TTest;
 begin
   SetExceptionMask([exInvalidOp, exDenormalized, exZeroDivide, exOverflow, exUnderflow, exPrecision]);
@@ -51,7 +61,10 @@ begin
   r := TReport.Create; r._AddRef; res := TTestResult.Create; res.AddListener(r);
   for i := 0 to GetTestRegistry.ChildTestCount - 1 do begin
     t := GetTestRegistry.Test[i];
-    if Wanted(t.TestName) then t.Run(res);
+    if not Wanted(t.TestName) then continue;
+    // APO_ONLY=nome: una prova sola del gruppo
+    if (GetEnvironmentVariable('APO_ONLY') = '') or not (t is TTestSuite) then t.Run(res)
+    else RunOnly(TTestSuite(t), GetEnvironmentVariable('APO_ONLY'), res);
   end;
   WriteLn('test eseguiti: ', res.RunTests, ', falliti: ', r.Bad);
   Flush(Output);

@@ -279,10 +279,11 @@ object NoiseWindow: TNoiseWindow
       Top = 538
       Width = 334
       Height = 21
+      AutoSize = False
       Caption = 'Compare'
       Checked = True
       State = cbChecked
-      OnClick = ZoomChange
+      OnClick = CompareClick
       TabOrder = 9
     end
     object lblInfo: TLabel

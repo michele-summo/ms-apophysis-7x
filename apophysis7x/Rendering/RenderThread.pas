@@ -27,7 +27,7 @@ interface
 uses
   Classes, SyncObjs, LCLIntf, LCLType, WinCompat, LMessages, Graphics,
   ControlPoint, RenderingInterface, NoiseReduction,
-  Global, RenderingCommon, PngImage,
+  Global, RenderingCommon, PngImage, RenderStore,
   RenderingImplementation;
 
   //Disabled:
@@ -56,6 +56,10 @@ type
     FKeepBuckets, FKeepDepths, FKeepLayers: boolean;
     FOutput: TStrings;
     FExportBuffer: boolean;
+    FPartial: TPartialRender;
+    FPartialFile, FFlameText: string;
+    FExtra: TStringList;
+    FSaving: boolean;
 
     FPaused: boolean;
     FWaiting: boolean;            // the picture is ready, and there may be more to calculate
@@ -104,8 +108,9 @@ type
     procedure Resume;
     property Suspended: boolean read GetSuspended;   // in pause, waiting for more, or not started
     procedure BreakRender;
-    procedure HibernateRender(filePath: string);
-    procedure ResumeFromHibernation(filePath: string);
+    procedure StopAndSave;       // see TBaseRenderer
+    function Hibernated: boolean;
+    function CanUpdate: boolean;
 
 //    procedure GetBucketStats(var Stats: TBucketStats);
     procedure ShowBigStats;
@@ -151,6 +156,16 @@ type
        write FKeepDepths;
     property KeepLayers: boolean
        write FKeepLayers;
+    // the render that was left half done: to be set before the start; the thread frees it
+    property Partial: TPartialRender
+       write FPartial;
+    property PartialFile: string
+        read FPartialFile
+       write FPartialFile;
+    property FlameText: string
+       write FFlameText;
+    property Extra: TStringList
+        read FExtra;
     property ExportBuffer: boolean
         read GetExportBuffer
        write SetExportBuffer;
@@ -174,6 +189,8 @@ begin
   inherited;
   FOutput.Free;
   FMore.Free;
+  FExtra.Free;
+  FPartial.Free;
 end;
 
 procedure TRenderThread.SetOutput(value: TStrings);
@@ -245,6 +262,8 @@ begin
   WaitForMore := false;
 
   FMore := TEvent.Create(nil, false, false, '');
+  FExtra := TStringList.Create;
+  FNoise := DefaultNoise;
   inherited Create(True);               // Create Suspended;
 end;
 
@@ -257,23 +276,16 @@ begin
   end;
   Trace('Creating renderer');
 
-  if NrThreads <= 1 then begin
-    if MaxMem = 0 then begin
-      FRenderer := TRenderWorkerST.Create;
-    end else begin
-      FRenderer := TRenderWorkerST_MM.Create;
-      FRenderer.MaxMem := MaxMem;
-    end;
-  end
+  if NrThreads <= 1 then FRenderer := TRenderWorkerST.Create
   else begin
-    if MaxMem = 0 then begin
-      FRenderer := TRenderWorkerMT.Create;
-    end else begin
-      FRenderer := TRenderWorkerMT_MM.Create;
-      FRenderer.MaxMem := MaxMem;
-    end;
+    FRenderer := TRenderWorkerMT.Create;
     FRenderer.NumThreads := NrThreads;
   end;
+  FRenderer.MaxMem := MaxMem;
+  FRenderer.KeepWhole := WaitForMore;
+  FRenderer.PartialFile := FPartialFile;
+  FRenderer.FlameText := FFlameText;
+  FRenderer.Extra.Assign(FExtra);
 
   FRenderer.ExportBuffer := FExportbuffer;
   FRenderer.SetCP(FCP);
@@ -285,6 +297,9 @@ begin
   FRenderer.KeepLayers := FKeepLayers;
   FRenderer.OnProgress := ThreadProgress;
   FRenderer.Output := FOutput;
+  if FPartial <> nil then FRenderer.ResumeFrom(FPartial);
+  FPartial := nil;
+  if FSaving then FRenderer.StopAndSave;
   if FPaused then FRenderer.Pause;
 end;
 
@@ -326,7 +341,7 @@ RenderMore:
 
   if Terminated or FRenderer.Failed then begin
     Trace('Sending WM_THREAD_TERMINATE');
-    if not Terminated then FProblem := TextByKey('render-status-rendererror-message');
+    if not Terminated and not FRenderer.Hibernated then FProblem := TextByKey('render-status-rendererror-message');
     PostMessage(TargetHandle, WM_THREAD_TERMINATE, 0, ThreadID);
     Trace('Terminated');
     exit;
@@ -389,18 +404,23 @@ begin
     FRenderer.BreakRender;
 end;
 
-procedure TRenderThread.HibernateRender(filePath: string);
+// not through GetRenderer, that takes it away
+function TRenderThread.Hibernated: boolean;
 begin
-  if assigned(FRenderer) then
-    FRenderer.Hibernate(filePath);
+  Result := assigned(FRenderer) and FRenderer.Hibernated;
 end;
 
-procedure TRenderThread.ResumeFromHibernation(filePath: string);
+function TRenderThread.CanUpdate: boolean;
 begin
-  if assigned(FRenderer) then
-    FRenderer.Stop;
-    FRenderer.Resume(filePath);
-    FRenderer.UnPause;
+  Result := assigned(FRenderer) and FRenderer.CanUpdate;
+end;
+
+procedure TRenderThread.StopAndSave;
+begin
+  WaitForMore := false;
+  FSaving := true;
+  if assigned(FRenderer) then FRenderer.StopAndSave;
+  Resume;
 end;
 
 ///////////////////////////////////////////////////////////////////////////////

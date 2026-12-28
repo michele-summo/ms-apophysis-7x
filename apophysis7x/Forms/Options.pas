@@ -26,7 +26,7 @@ unit Options;
 interface
 
 uses
-  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Graphics, Controls, Forms, FormLayout, Dialogs,
+  LCLIntf, LCLType, WinCompat, Math, LMessages, SysUtils, Classes, Graphics, Controls, Forms, FormLayout, Dialogs,
   StdCtrls, ComCtrls, ExtCtrls, Buttons, Registry, MaskEdit, CheckLst,
   MMSystem, Translation, RegexHelper, FileCtrl, StrUtils;
 
@@ -56,6 +56,8 @@ type
     chkShowRenderStats: TCheckBox;
     pnlMultithreading: TLabel;
     cbNrTheads: TComboBox;
+    pnlPreviewThreads: TLabel;
+    cbPreviewThreads: TComboBox;
     pnlPNGTransparency: TLabel;
     grpGuidelines: TGroupBox;
     cbGL: TCheckBox;
@@ -315,6 +317,22 @@ implementation
 uses
   Main, Global, Editor, ControlPoint, XFormMan, Adjust, Icons;
 
+// the first is "all of them": it follows the computer, if the settings are brought to another one
+procedure FillThreads(box: TComboBox; chosen: integer);
+var
+  i: integer;
+begin
+  box.Items.BeginUpdate;
+  try
+    box.Items.Clear;
+    box.Items.Add(Format(TextByKey('options-tab-general-threads-all'), [ProcessorCount]));
+    for i := 1 to Max(chosen, Max(16, 2 * ProcessorCount)) do box.Items.Add(IntToStr(i));
+    box.ItemIndex := Max(0, chosen);
+  finally
+    box.Items.EndUpdate;
+  end;
+end;
+
 procedure TOptionsForm.btnCancelClick(Sender: TObject);
 begin
   Close;
@@ -359,28 +377,8 @@ begin
   txtTryLength.text := IntToStr(Trylength);
   udBatchSize.Position := BatchSize;
 //  chkResize.checked := ResizeOnLoad;
-  if NrTreads <= 1 then
-    cbNrTheads.ItemIndex := 0
-  else begin
-    // not with fucking Delphi 2005... :(
-    //cbNrTheads.text := intTostr(NrTreads);
-
-    // Hack
-    cbNrTheads.ItemIndex := 0;
-    case NrTreads of
-      2: cbNrTheads.ItemIndex := 1;
-      3: cbNrTheads.ItemIndex := 2;
-      4: cbNrTheads.ItemIndex := 3;
-      5: cbNrTheads.ItemIndex := 4;
-      6: cbNrTheads.ItemIndex := 5;
-      7: cbNrTheads.ItemIndex := 6;
-      8: cbNrTheads.ItemIndex := 7;
-      9: cbNrTheads.ItemIndex := 8;
-      10: cbNrTheads.ItemIndex := 9;
-      11: cbNrTheads.ItemIndex := 10;
-      12: cbNrTheads.ItemIndex := 11;
-    end;
-  end;
+  FillThreads(cbNrTheads, NrTreads);
+  FillThreads(cbPreviewThreads, NrPreviewThreads);
 
   chkConfirmDel.Checked := ConfirmDelete;
   chkOldPaletteFormat.Checked := OldPaletteFormat;
@@ -559,7 +557,8 @@ begin
   PNGTransparency := cbPNGTransparency.ItemIndex;
   ShowTransparency := chkShowTransparency.Checked;
 
-  NrTreads := StrToIntDef(cbNrTheads.text, 0);
+  NrTreads := Max(0, cbNrTheads.ItemIndex);
+  NrPreviewThreads := Max(0, cbPreviewThreads.ItemIndex);
   ConfirmDelete := chkConfirmDel.Checked;
   OldPaletteFormat := chkOldPaletteFormat.Checked;
   ConfirmExit := chkConfirmExit.Checked;
@@ -896,7 +895,11 @@ begin
 	GeneralPage.Caption := TextByKey('options-tab-general-title');
   Panel46.Caption := TextByKey('options-tab-general-language');
 	pnlMultithreading.Caption := TextByKey('options-tab-general-multithreading');
-	cbNrTheads.Items[0] := TextByKey('options-tab-general-multithreading-off');
+	pnlMultithreading.Hint := TextByKey('options-tab-general-threads-tip');
+	cbNrTheads.Hint := pnlMultithreading.Hint;
+	pnlPreviewThreads.Caption := TextByKey('options-tab-general-previewthreads');
+	pnlPreviewThreads.Hint := TextByKey('options-tab-general-previewthreads-tip');
+	cbPreviewThreads.Hint := pnlPreviewThreads.Hint;
 	//pnlBufferDepth.Caption := TextByKey('options-tab-general-bufferdepth');
 	pnlJPEGQuality.Caption := TextByKey('options-tab-general-jpegquality');
 	pnlPNGTransparency.Caption := TextByKey('options-tab-general-pngtransparency');

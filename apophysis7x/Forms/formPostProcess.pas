@@ -28,16 +28,13 @@ interface
 uses
   LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Variants, Classes, Graphics, Controls, Forms, FormLayout,
   Dialogs, ExtCtrls, RenderingInterface, ControlPoint, StdCtrls, ComCtrls,
-  Translation;
+  NoiseForm, Translation;
 
 type
   TfrmPostProcess = class(TForm)
     Panel1: TPanel;
-    ScrollBox1: TScrollBox;
-    Image: TImage;
     pnlBackColor: TPanel;
     ColorDialog: TColorDialog;
-    ProgressBar1: TProgressBar;
     txtFilterRadius: TEdit;
     txtGamma: TEdit;
     txtVibrancy: TEdit;
@@ -51,11 +48,7 @@ type
     shBack: TShape;
     pnlBackground: TLabel;
     btnSave: TButton;
-    chkFitToWindow: TCheckBox;
     btnApply: TButton;
-    btnNoise: TButton;
-    procedure btnNoiseClick(Sender: TObject);
-    procedure chkFitToWindowClick(Sender: TObject);
     procedure FormCreate(Sender: TObject);
     procedure btnSaveClick(Sender: TObject);
     procedure btnApplyClick(Sender: TObject);
@@ -76,6 +69,7 @@ type
   private
     { Private declarations }
     FRenderer: TBaseRenderer;
+    FView: TNoiseWindow;          // the picture, with the noise reduction at its side
     FCP: TControlPoint;
     FImagename: string;
 
@@ -92,14 +86,14 @@ type
     procedure UpdateFlame;
     procedure SetDefaultValues;
 
-    procedure OnProgress(prog: double);
-
   public
     cp : TControlPoint;
 
     procedure SetRenderer(Renderer: TBaseRenderer);
     procedure SetControlPoint(CP: TControlPoint);
     procedure SetImageName(imagename: string);
+    function ScrollingPart: TWinControl; override;
+    property View: TNoiseWindow read FView;
   end;
 
 var
@@ -108,7 +102,7 @@ var
 implementation
 
 uses
-  Registry, Global, Main, NoiseForm;
+  Registry, Global, Main;
 
 {$R *.lfm}
 
@@ -117,12 +111,9 @@ uses
 ///////////////////////////////////////////////////////////////////////////////
 procedure TfrmPostProcess.SetRenderer(Renderer: TBaseRenderer);
 begin
-  if assigned(FRenderer) then
-    FRenderer.Free;
-
+  FView.LeaveRenderer;
+  FRenderer.Free;
   FRenderer := Renderer;
-  Frenderer.OnProgress := OnProgress;
-  Image.Picture.Graphic := FRenderer.GetImage;
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -161,9 +152,8 @@ begin
     Registry.Free;
   end;
 
-  FRenderer.Free; // weirdness!!! :-/
-  FRenderer := nil;
-  Image.Picture.Graphic := nil;
+  FView.LeaveRenderer;
+  FreeAndNil(FRenderer);
   FCP.Free;
   FCP := nil;
 end;
@@ -194,6 +184,9 @@ begin
 
   FCP := cp.Clone;
   SetDefaultValues;
+  // the settings of the render, that can be changed here without calculating the points again
+  FView.Noise := FRenderer.Noise;
+  FView.UseRenderer(FRenderer, FCP);
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -216,26 +209,20 @@ end;
 ///////////////////////////////////////////////////////////////////////////////
 procedure TfrmPostProcess.UpdateFlame;
 begin
+  if FRenderer = nil then exit;
   Screen.Cursor := crHourGlass;
-  FRenderer.UpdateImage(FCP);
-  Image.Picture.Graphic := FRenderer.GetImage;
+  FView.ChangeFlame(FCP);
   Screen.Cursor := crDefault;
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
 procedure TfrmPostProcess.FormDestroy(Sender: TObject);
 begin
-  if assigned(FRenderer) then
-    FRenderer.Free;
+  FView.LeaveRenderer;
+  FRenderer.Free;
 
   if assigned(FCP) then
     FCP.Free;
-end;
-
-///////////////////////////////////////////////////////////////////////////////
-procedure TfrmPostProcess.OnProgress(prog: double);
-begin
-  ProgressBar1.Position := round(100 * prog);
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -294,18 +281,10 @@ begin
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
-procedure TfrmPostProcess.btnNoiseClick(Sender: TObject);
-begin
-  if FRenderer = nil then exit;
-  EditNoiseOf(FRenderer, FCP);
-  FRenderer.OnProgress := OnProgress;
-  UpdateFlame;
-end;
-
-///////////////////////////////////////////////////////////////////////////////
 procedure TfrmPostProcess.btnSaveClick(Sender: TObject);
 begin
   if FRenderer = nil then exit;
+  FView.Finish;
   FRenderer.SaveImage(FImagename);
 end;
 
@@ -509,18 +488,14 @@ begin
 	pnlContrast.Hint := TextByKey('common-dragpanelhint');
 	self.Caption := TextByKey('postprocess-title');
 	btnSave.Caption := TextByKey('postprocess-save');
-  chkFitToWindow.Caption := TextByKey('postprocess-fittowindow');
+  FView := TNoiseWindow.Create(self);
+  FView.PutIn(self);
 end;
 
-procedure TfrmPostProcess.chkFitToWindowClick(Sender: TObject);
+function TfrmPostProcess.ScrollingPart: TWinControl;
 begin
-  {if (chkFitToWindow.Checked) then begin
-    Image.Stretch := true;
-    Image.Align := alClient;
-  end else begin
-    Image.Stretch := false;
-    Image.Align := alNone;
-  end; }
+  Result := nil;
+  if FView <> nil then Result := FView.ScrollingPart;
 end;
 
 end.

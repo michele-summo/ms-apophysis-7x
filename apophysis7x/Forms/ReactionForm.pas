@@ -289,7 +289,7 @@ begin
   FThread := TRenderThread.Create;
   FThread.OnFinished := ThreadFinished;
   FThread.OnProgress := ShowProgress;
-  FThread.NrThreads := NrTreads;
+  FThread.NrThreads := PreviewThreads;
   FThread.KeepLayers := true;
   FThread.SetCP(FCP);
   FThread.Resume;

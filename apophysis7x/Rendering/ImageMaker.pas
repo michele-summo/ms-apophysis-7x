@@ -69,12 +69,15 @@ type
     function SafeGetBucket(x, y: integer): TBucket;
 
     procedure NewPixels;
-    procedure CreateFilter;
     procedure NormalizeFilter;
 
     function ColorLine(y: integer): pointer;
     function AlphaLine(y: integer): pointer;
   public
+    procedure CreateFilter;                    // Init does it too
+    function PixelSize: int64;                 // 0: nothing yet
+    procedure WritePixels(target: TStream);
+    procedure ReadPixels(source: TStream);     // after Init
     constructor Create;
     destructor Destroy; override;
 
@@ -786,6 +789,33 @@ end;
 function TImageMaker.ColorLine(y: integer): pointer;
 begin
   Result := FShown.Row[y];
+end;
+
+// what is ready of a picture made of slices
+function TImageMaker.PixelSize: int64;
+begin
+  if FShown = nil then Result := 0 else Result := int64(FShown.Height) * FShown.Width * 4;
+end;
+
+procedure TImageMaker.WritePixels(target: TStream);
+var
+  y: integer;
+begin
+  for y := 0 to FShown.Height - 1 do begin
+    target.WriteBuffer(FShown.Row[y]^, FShown.Width * 3);
+    target.WriteBuffer(FShownAlpha.Row[y]^, FShown.Width);
+  end;
+end;
+
+procedure TImageMaker.ReadPixels(source: TStream);
+var
+  y: integer;
+begin
+  if FPixels = nil then NewPixels;
+  for y := 0 to FHeight - 1 do begin
+    source.ReadBuffer(FPixels.Row[y]^, FWidth * 3);
+    source.ReadBuffer(FAlphaPixels.Row[y]^, FWidth);
+  end;
 end;
 
 function TImageMaker.AlphaLine(y: integer): pointer;

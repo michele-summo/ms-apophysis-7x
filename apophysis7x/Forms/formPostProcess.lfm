@@ -1,12 +1,12 @@
 object frmPostProcess: TfrmPostProcess
   Left = 421
   Top = 359
-  Width = 705
-  Height = 549
+  Width = 1000
+  Height = 690
   Caption = 'Post Render'
   Color = clBtnFace
-  Constraints.MinHeight = 200
-  Constraints.MinWidth = 700
+  Constraints.MinHeight = 690
+  Constraints.MinWidth = 820
   Font.Charset = DEFAULT_CHARSET
   Font.Color = clWindowText
   Font.Height = -11
@@ -19,8 +19,8 @@ object frmPostProcess: TfrmPostProcess
   object Panel1: TPanel
     Left = 0
     Top = 0
-    Width = 701
-    Height = 81
+    Width = 1000
+    Height = 62
     Align = alTop
     BevelOuter = bvNone
     TabOrder = 0
@@ -94,14 +94,6 @@ object frmPostProcess: TfrmPostProcess
       AutoSize = False
       Layout = tlCenter
     end
-    object ProgressBar1: TProgressBar
-      Left = 8
-      Top = 61
-      Width = 690
-      Height = 20
-      Anchors = [akLeft, akRight, akBottom]
-      TabOrder = 1
-    end
     object txtFilterRadius: TEdit
       Left = 128
       Top = 32
@@ -173,20 +165,10 @@ object frmPostProcess: TfrmPostProcess
         OnMouseUp = shBackMouseUp
       end
     end
-    object btnNoise: TButton
-      Left = 528
-      Top = 32
-      Width = 166
-      Height = 25
-      Anchors = [akTop, akRight]
-      Caption = 'Noise reduction'
-      TabOrder = 14
-      OnClick = btnNoiseClick
-    end
     object btnApply: TButton
-      Left = 597
+      Left = 882
       Top = 4
-      Width = 97
+      Width = 110
       Height = 25
       Anchors = [akTop, akRight]
       Caption = '&Apply'
@@ -194,52 +176,16 @@ object frmPostProcess: TfrmPostProcess
       TabOrder = 13
       OnClick = btnApplyClick
     end
-  end
-  object ScrollBox1: TScrollBox
-    Left = 8
-    Top = 88
-    Width = 689
-    Height = 417
-    Align = alCustom
-    Anchors = [akLeft, akTop, akRight, akBottom]
-    BorderStyle = bsNone
-    Color = 3025447
-    ParentColor = False
-    TabOrder = 1
-    object Image: TImage
-      Left = 0
-      Top = 0
-      Width = 687
-      Height = 415
-      Align = alClient
-      AutoSize = True
-      Center = True
-      Proportional = True
-      Stretch = True
+    object btnSave: TButton
+      Left = 882
+      Top = 32
+      Width = 110
+      Height = 25
+      Anchors = [akTop, akRight]
+      Caption = '&Save'
+      TabOrder = 14
+      OnClick = btnSaveClick
     end
-  end
-  object btnSave: TButton
-    Left = 599
-    Top = 518
-    Width = 97
-    Height = 25
-    Anchors = [akRight, akBottom]
-    Caption = '&Save'
-    TabOrder = 2
-    OnClick = btnSaveClick
-  end
-  object chkFitToWindow: TCheckBox
-    Left = 8
-    Top = 520
-    Width = 490
-    Height = 17
-    Anchors = [akLeft, akRight, akBottom]
-    Caption = 'Fit to window'
-    Checked = True
-    State = cbChecked
-    TabOrder = 3
-    Visible = False
-    OnClick = chkFitToWindowClick
   end
   object ColorDialog: TColorDialog
     Left = 612

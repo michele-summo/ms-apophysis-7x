@@ -10,9 +10,11 @@ size() { magick identify -format '%wx%h' "$1" 2>/dev/null; }
 lit() { [ "$(magick "$1" -alpha off -colorspace Gray -format '%[fx:mean>0.002?1:0]' info: 2>/dev/null)" = 1 ]; }
 # grana: differenza media fra pixel vicini, per mille
 grain() { magick "$1" -alpha off -colorspace Gray \( +clone -roll +1+0 \) -compose difference -composite -format '%[fx:int(mean*100000)]' info:; }
+# differenza fra due immagini, per mille
+diff_of() { magick "$1" "$2" -alpha off -metric RMSE -compare -format '%[fx:int(1000*%[distortion])]' info: 2>/dev/null || echo 9999; }
 suite() {
   cp "$F" "$T/due.flame"; cd "$T"
-  run --version;                                  ok versione     '[ $rc = 0 ] && grep -q "^Apophysis MS 1\.7" out'
+  run --version;                                  ok versione     '[ $rc = 0 ] && grep -q "^Apophysis MS 1\.8" out'
   run --help;                                     ok aiuto        '[ $rc = 0 ] && grep -q -- --output out'
   run --info due.flame;                           ok info         '[ $rc = 0 ] && [ $(wc -l < out) = 2 ] && grep -q Beta out'
   run --plugins;                                  ok plugin       '[ $rc = 0 ] && [ $(wc -l < out) -ge 1 ]'
@@ -53,6 +55,29 @@ suite() {
   # piu' copie insieme non si disturbano (impostazioni ed elenco dei plugin sono in comune)
   p=(); for i in 1 2 3 4; do env -u WAYLAND_DISPLAY HOME="${KEEPHOME:-$T}" timeout 60 "${CMD[@]}" due.flame -o m$i.png -w 80 -q 2 --quiet >/dev/null 2>&1 & p+=($!); done
   rc=0; for i in "${p[@]}"; do wait $i || rc=1; done; ok insieme '[ $rc = 0 ] && [ -s m1.png ] && [ -s m2.png ] && [ -s m3.png ] && [ -s m4.png ]'
+  # poca memoria: a fette, con lo stesso risultato
+  run due.flame -o i0.png -w 300 -q 40;           ok intero       '[ $rc = 0 ] && ! grep -q parts out'
+  run due.flame -o i1.png -w 300 -q 40 --memory 2; ok a-fette     '[ $rc = 0 ] && grep -q "calculated in [0-9]* parts" out && [ $(diff_of i0.png i1.png) -lt 40 ]'
+  # a metà e ripreso, anche più volte, con altri thread e meno memoria
+  run due.flame -o h.png -w 300 -q 400 --partial h.half --stop-after 0.01; ok a-meta '[ $rc = 3 ] && [ -s h.half ] && [ ! -e h.png ]'
+  run --resume h.half -j 1 --stop-after 0.01;     ok di-nuovo     '[ $rc = 3 ] && [ -s h.half ] && grep -q "% done" out'
+  run --resume h.half --memory 2 --partial h2.half; ok ripreso    '[ $rc = 0 ] && [ "$(size h.png)" = 300x225 ] && [ ! -e h.half ] && [ ! -e h2.half ] && [ $(diff_of i0.png h.png) -lt 40 ]'
+  run due.flame -o j.webp -t -w 100 -q 900 --lossless --partial j.half --stop-after 0.001; ok a-meta-trasparente '[ $rc = 3 ]'
+  run --resume j.half -o k.jpg;                   ok serve-trasparenza '[ $rc = 1 ] && [ -s j.half ]'
+  run --resume j.half --quiet;                    ok trasparente-ripreso '[ $rc = 0 ] && head -c 16 j.webp | grep -q VP8L && [ "$(magick j.webp -format "%[fx:mean.a<1]" info:)" = 1 ]'
+  if [ ${#CMD[@]} = 1 ]; then      # Wine non passa i segnali
+    for g in INT TERM; do
+      env HOME="$T" timeout 40 "${CMD[@]}" due.flame -o s.png -w 300 -q 4000 --partial s.half > out 2> err & P=$!; sleep 2.5; pkill -$g -P $P; wait $P; rc=$?
+      ok "segnale-$g" '[ $rc = 3 ] && [ -s s.half ] && [ ! -e s.png ]'
+    done
+    head -c 100000 s.half > t.half; run --resume t.half; ok troncato '[ $rc = 1 ] && grep -q "t.half" err && [ -e t.half ]'
+    rm -f s.half t.half
+    run due.flame -o e.png -w 200 -q 900 --partial e.half --save-every 0.01; ok salva-ogni-tanto '[ $rc = 0 ] && [ -s e.png ] && [ ! -e e.half ]'
+  fi
+  run --resume due.flame;                         ok non-a-meta   '[ $rc = 1 ] && [ -s due.flame ]'
+  run --resume h.half -w 80;                      ok ripreso-altra-misura '[ $rc = 2 ]'
+  run due.flame -o x.png --stop-after 1;          ok ferma-senza-file '[ $rc = 2 ]'
+  run due.flame -a -o x.png --partial x.half;     ok tutti-a-meta '[ $rc = 2 ]'
   run due.flame -w 80;                            ok senza-uscita '[ $rc = 2 ]'
   run due.flame -o x.gif;                         ok formato      '[ $rc = 2 ]'
   run --boh due.flame -o x.png;                   ok opzione      '[ $rc = 2 ] && [ ! -e x.png ]'

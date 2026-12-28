@@ -101,9 +101,6 @@ type
     mnuCopyTriangle: TMenuItem;
     mnuPasteTriangle: TMenuItem;
     ChaosPopup: TPopupMenu;
-    mnuChaosViewTo: TMenuItem;
-    mnuChaosViewFrom: TMenuItem;
-    N9: TMenuItem;
     mnuChaosClearAll: TMenuItem;
     mnuChaosSetAll: TMenuItem;
     N10: TMenuItem;
@@ -145,9 +142,7 @@ type
     vleVariables: TValueListEditor;
     chkCollapseVariables: TCheckBox;
     TabChaos: TTabSheet;
-    vleChaos: TValueListEditor;
-    optFrom: TRadioButton;
-    optTo: TRadioButton;
+    gridXaos: TStringGrid;       // a row for each transform or group, with a column for each direction
     cbXaosOf: TComboBox;
     txtP: TEdit;
     pnlWeight: TLabel;
@@ -410,14 +405,17 @@ type
     procedure ValidateChaos;
     procedure cbXaosOfChange(Sender: TObject);
     procedure tbAutoWeightsClick(Sender: TObject);
-    procedure vleChaosExit(Sender: TObject);
-    procedure vleChaosKeyPress(Sender: TObject; var Key: Char);
-    procedure vleChaosValidate(Sender: TObject; ACol, ARow: Integer;
-      const KeyName, KeyValue: String);
-    procedure VleChaosDrawCell(Sender: TObject; ACol, ARow: Integer;
-      Rect: TRect; State: TGridDrawState);
-    procedure mnuChaosViewToClick(Sender: TObject);
-    procedure mnuChaosViewFromClick(Sender: TObject);
+    procedure gridXaosExit(Sender: TObject);
+    procedure gridXaosKeyPress(Sender: TObject; var Key: Char);
+    procedure gridXaosValidateEntry(Sender: TObject; aCol, aRow: Integer; const OldValue: string; var NewValue: string);
+    procedure gridXaosDrawCell(Sender: TObject; ACol, ARow: Integer; Rect: TRect; State: TGridDrawState);
+    procedure gridXaosDblClick(Sender: TObject);
+    procedure gridXaosMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure gridXaosMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
+    procedure gridXaosMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure gridXaosResize(Sender: TObject);
+    procedure gridXaosSelectEditor(Sender: TObject; aCol, aRow: Integer; var Editor: TWinControl);
+    procedure ChaosPopupPopup(Sender: TObject);
     procedure chkPlotModeClick(Sender: TObject);
     procedure mnuChaosClearAllClick(Sender: TObject);
     procedure mnuChaosSetAllClick(Sender: TObject);
@@ -447,7 +445,10 @@ type
     procedure FitPreview;
     function XaosOfGroups: boolean;
     procedure ShowXaos;
-    function XaosWeight(row: integer): PDouble;
+    function XaosWeight(row, column: integer): PDouble;
+    function XaosText(const weight: PDouble): string;
+    function SetXaos(column, row: integer; const text: string): boolean;
+    function XaosColumn: integer;
     procedure SetAllXaos(value: double);
     procedure StackFromBottom(const list: array of TControl);
   public
@@ -942,7 +943,7 @@ begin
       txtP.text := Format('%.6g', [density]);
       txtP.Enabled := true;
       txtName.Enabled := true;
-      vleChaos.Enabled := true;
+      gridXaos.Enabled := true;
       chkXformInvisible.Enabled := true;
       chkXformInvisible.Checked := transOpacity = 0;
       chkXformSolo.Enabled := true;
@@ -962,7 +963,7 @@ begin
       txtP.Enabled := false;
       txtP.Text := 'n/a';
       txtName.Enabled := false;
-      vleChaos.Enabled := false;
+      gridXaos.Enabled := false;
       chkXformInvisible.Enabled := false;
       chkXformInvisible.Checked := false;
       txtOpacity.Enabled := false;
@@ -1912,12 +1913,6 @@ begin
 	vleVariables.TitleCaptions[1] := TextByKey('editor-tab-variables-value');
 	chkCollapseVariables.Caption := TextByKey('editor-tab-variables-toggleshowall');
 	TabChaos.Caption := TextByKey('editor-tab-chaos-title');
-	vleChaos.TitleCaptions[0] := TextByKey('editor-tab-chaos-path');
-	vleChaos.TitleCaptions[1] := TextByKey('editor-tab-chaos-modifier');
-	optTo.Caption := TextByKey('editor-tab-chaos-viewasto');
-	mnuChaosViewTo.Caption := TextByKey('editor-tab-chaos-viewasto');
-	optFrom.Caption := TextByKey('editor-tab-chaos-viewasfrom');
-	mnuChaosViewFrom.Caption := TextByKey('editor-tab-chaos-viewasfrom');
 	TriangleTab.Caption := TextByKey('editor-tab-triangle-title');
 	GroupBox3.Caption := TextByKey('editor-tab-triangle-pivot');
 
@@ -2065,7 +2060,6 @@ begin
     vleVariables.InsertRow(vn, '0', True);
   end;
 
-  vleChaos.InsertRow(Format(TextByKey('editor-common-toprefix'), [1]), '1', true);
   cbXaosOf.Items.Add(TextByKey('editor-tab-chaos-transforms'));
   cbXaosOf.Items.Add(TextByKey('editor-tab-chaos-groups'));
   cbXaosOf.ItemIndex := 0;
@@ -2077,7 +2071,7 @@ begin
   vleVariables.TopRow := 1;
   StackFromBottom([bClear, chkCollapseVariations, VEVars]);
   StackFromBottom([chkCollapseVariables, vleVariables]);
-  StackFromBottom([optFrom, optTo, vleChaos]);
+  StackFromBottom([gridXaos]);
   mnuChaosRebuild.Checked := RebuildXaosLinks;
 
   GraphZoom := 1;
@@ -3781,16 +3775,6 @@ begin
       varDragValue := cp.xform[SelectedTriangle].GetVariation(varDragIndex)
     else if Sender = vleVariables then
       cp.xform[SelectedTriangle].GetVariable(vleVariables.Keys[varDragIndex+1], varDragValue)
-    else if Sender = vleChaos then begin
-      pDragValue := XaosWeight(varDragIndex);
-      if pDragValue = nil then begin
-        varDragMode := false;
-        SetCaptureControl(nil);
-        Screen.Cursor := crDefault;
-        exit;
-      end;
-      varDragValue := pDragValue^;
-    end
     else Assert(false);
 
     HasChanged := False;
@@ -3838,12 +3822,6 @@ begin
     else if Sender = vleVariables then begin
       cp.xform[SelectedTriangle].SetVariable(vleVariables.Keys[varDragIndex+1], v);
       vleVariables.Values[vleVariables.Keys[varDragIndex+1]] := FloatToStr(v);
-    end
-    else begin
-      if v < 0 then v := 0;
-      //cp.xform[SelectedTriangle].modWeights[varDragIndex] := v;
-      pDragValue^ := v;
-      vleChaos.Cells[1, varDragIndex+1] := FloatToStr(v);
     end;
 
     HasChanged := True;
@@ -3907,18 +3885,7 @@ begin
         changed := (v1 <> v);
       //end;
     end
-    else if Sender = vleChaos then begin
-      pDragValue := XaosWeight(n);
-      if pDragValue = nil then
-        changed := false
-      else begin
-        MainForm.UpdateUndo;
-        pDragValue^ := ifthen(pDragValue^ = 1, 0, 1);
-        UpdateFlame(true);
-        exit;
-      end
-        //else Assert(false);
-    end else changed := false;
+    else changed := false;
   end;
 
   if changed then MainForm.UpdateUndo;
@@ -5536,30 +5503,50 @@ begin
   Result := cbXaosOf.ItemIndex = 1;
 end;
 
-// the weight that a row shows, nil if there is none: the final transform does not follow any other
-function TEditForm.XaosWeight(row: integer): PDouble;
+const
+  XAOS_FROM = 1;     // column: from the transform of the row to the selected one
+  XAOS_TO = 2;       // from the selected one to that of the row
+
+// the weight that a cell shows, nil if there is none: the final transform does not follow any other
+function TEditForm.XaosWeight(row, column: integer): PDouble;
 var
   other, group: integer;
 begin
   Result := nil;
-  if (row < 0) or (row > High(FXaosRows)) or (SelectedTriangle < 0) or (SelectedTriangle >= Transforms) then exit;
-  other := FXaosRows[row];
+  if (row < 1) or (row > Length(FXaosRows)) or (SelectedTriangle < 0) or (SelectedTriangle >= Transforms) then exit;
+  other := FXaosRows[row - 1];
   if XaosOfGroups then begin
     group := cp.xform[SelectedTriangle].group;
-    if mnuChaosViewTo.Checked then Result := @cp.groupXaos.Weights[group, other]
+    if column = XAOS_TO then Result := @cp.groupXaos.Weights[group, other]
     else Result := @cp.groupXaos.Weights[other, group];
   end
-  else if mnuChaosViewTo.Checked then Result := @cp.xform[SelectedTriangle].modWeights[other]
+  else if column = XAOS_TO then Result := @cp.xform[SelectedTriangle].modWeights[other]
   else Result := @cp.xform[other].modWeights[SelectedTriangle];
+end;
+
+function TEditForm.XaosText(const weight: PDouble): string;
+begin
+  if weight = nil then Result := 'n/a' else Result := Format('%.6g', [weight^]);
+end;
+
+// where a click on the name, or a command of the menu, acts
+function TEditForm.XaosColumn: integer;
+begin
+  Result := EnsureRange(gridXaos.Col, XAOS_FROM, XAOS_TO);
 end;
 
 // a row for each transform, or for each group in use
 procedure TEditForm.ShowXaos;
 var
   i, g: integer;
-  name, value: string;
-  weight: PDouble;
+  name: string;
   used: set of 0..MAX_GROUPS - 1;
+
+  procedure Put(column, row: integer; const text: string);
+  begin
+    if gridXaos.Cells[column, row] <> text then gridXaos.Cells[column, row] := text;
+  end;
+
 begin
   FXaosRows := nil;
   if XaosOfGroups then begin
@@ -5576,21 +5563,20 @@ begin
     for i := 0 to Transforms - 1 do FXaosRows[i] := i;
   end;
 
-  while vleChaos.RowCount > Max(2, Length(FXaosRows) + 1) do vleChaos.DeleteRow(vleChaos.RowCount - 1);
-  while vleChaos.RowCount < Length(FXaosRows) + 1 do vleChaos.InsertRow('-' + IntToStr(vleChaos.RowCount), '1', true);
-  for i := 0 to High(FXaosRows) do begin
-    if XaosOfGroups then begin
-      if mnuChaosViewTo.Checked then name := TextByKey('editor-common-togroup') else name := TextByKey('editor-common-fromgroup');
-      name := Format(name, [GroupName(FXaosRows[i])]);
-    end
-    else begin
-      if mnuChaosViewTo.Checked then name := TextByKey('editor-common-toprefix') else name := TextByKey('editor-common-fromprefix');
-      name := Format(name, [FXaosRows[i] + 1]);
-    end;
-    weight := XaosWeight(i);
-    if weight = nil then value := 'n/a' else value := Format('%.6g', [weight^]);
-    if vleChaos.Cells[0, i + 1] <> name then vleChaos.Cells[0, i + 1] := name;
-    if vleChaos.Cells[1, i + 1] <> value then vleChaos.Cells[1, i + 1] := value;
+  if gridXaos.RowCount <> Max(2, Length(FXaosRows) + 1) then gridXaos.RowCount := Max(2, Length(FXaosRows) + 1);
+  if SelectedTriangle >= Transforms then name := '-'
+  else if XaosOfGroups then name := GroupName(cp.xform[Max(0, SelectedTriangle)].group)
+  else name := IntToStr(SelectedTriangle + 1);
+  if XaosOfGroups then Put(0, 0, TextByKey('reaction-group')) else Put(0, 0, TextByKey('editor-tab-transform-title'));
+  Put(XAOS_FROM, 0, Format('%s (→ %s)', [TextByKey('editor-tab-chaos-from'), name]));
+  Put(XAOS_TO, 0, Format('%s (%s →)', [TextByKey('editor-tab-chaos-to'), name]));
+  if FXaosRows = nil then for i := 0 to 2 do Put(i, 1, '');
+  for i := 1 to Length(FXaosRows) do begin
+    if XaosOfGroups then name := GroupName(FXaosRows[i - 1])
+    else name := Trim(IntToStr(FXaosRows[i - 1] + 1) + ' ' + cp.xform[FXaosRows[i - 1]].TransformName);
+    Put(0, i, name);
+    Put(XAOS_FROM, i, XaosText(XaosWeight(i, XAOS_FROM)));
+    Put(XAOS_TO, i, XaosText(XaosWeight(i, XAOS_TO)));
   end;
 end;
 
@@ -5609,93 +5595,176 @@ begin
   ShowXaos;
 end;
 
-procedure TEditForm.ValidateChaos;
+function TEditForm.SetXaos(column, row: integer; const text: string): boolean;
 var
-  i: integer;
-  NewVal, OldVal: double;
+  v: double;
   weight: PDouble;
 begin
-  i := vleChaos.Row - 1;
-  weight := XaosWeight(i);
-  if weight = nil then begin
-    ShowXaos;
-    exit;
-  end;
-  OldVal := Round6(weight^);
-  if not TryStrToFloat(vleChaos.Cells[1, i+1], NewVal) or not (NewVal >= 0) then begin
-    vleChaos.Cells[1, i+1] := Format('%.6g', [OldVal]);
-    exit;
-  end;
-  NewVal := Round6(NewVal);
-  if (NewVal <> OldVal) then
-  begin
-    MainForm.UpdateUndo;
-    weight^ := NewVal;
-    ShowSelectedInfo;
-    UpdateFlame(True);
-  end;
+  Result := false;
+  weight := XaosWeight(row, column);
+  if weight = nil then exit;
+  if not TryStrToFloat(Trim(text), v) or not (v >= 0) then exit;
+  v := Round6(v);
+  if v = Round6(weight^) then exit;
+  MainForm.UpdateUndo;
+  weight^ := v;
+  UpdateFlame(true);
+  Result := true;
 end;
 
-procedure TEditForm.vleChaosExit(Sender: TObject);
+procedure TEditForm.ValidateChaos;
+begin
+  if gridXaos.Col >= XAOS_FROM then SetXaos(gridXaos.Col, gridXaos.Row, gridXaos.Cells[gridXaos.Col, gridXaos.Row]);
+  ShowXaos;
+end;
+
+procedure TEditForm.gridXaosExit(Sender: TObject);
 begin
   ValidateChaos;
 end;
 
-procedure TEditForm.vleChaosKeyPress(Sender: TObject; var Key: Char);
+procedure TEditForm.gridXaosKeyPress(Sender: TObject; var Key: Char);
 begin
-  if key = #13 then
-  begin
+  if key = #13 then begin
     key := #0;
     ValidateChaos;
   end;
 end;
 
-procedure TEditForm.vleChaosValidate(Sender: TObject; ACol, ARow: Integer;
-  const KeyName, KeyValue: String);
+procedure TEditForm.gridXaosValidateEntry(Sender: TObject; aCol, aRow: Integer; const OldValue: string; var NewValue: string);
 begin
-  ValidateChaos;
+  if (aCol < XAOS_FROM) or (aRow < 1) then exit;
+  SetXaos(aCol, aRow, NewValue);
+  NewValue := XaosText(XaosWeight(aRow, aCol));
 end;
 
-procedure TEditForm.VleChaosDrawCell(Sender: TObject; ACol, ARow: Integer;
-  Rect: TRect; State: TGridDrawState);
-var
-  h,ax,ay,bx,by: integer;
-  trgColor: TColor;
+procedure TEditForm.gridXaosSelectEditor(Sender: TObject; aCol, aRow: Integer; var Editor: TWinControl);
 begin
-  if (ACol > 0) or (ARow = 0) then exit;
+  if aCol < XAOS_FROM then Editor := nil;
+end;
 
-  if XaosOfGroups or (ARow > Length(FXaosRows)) then exit;
-  trgColor := GetTriangleColor(ARow - 1);
-  with vleChaos.Canvas do begin
+procedure TEditForm.gridXaosResize(Sender: TObject);
+var
+  w: integer;
+begin
+  w := gridXaos.ClientWidth;
+  if w < 30 then exit;
+  gridXaos.ColWidths[XAOS_FROM] := w * 31 div 100;
+  gridXaos.ColWidths[XAOS_TO] := w * 31 div 100;
+  gridXaos.ColWidths[0] := w - 2 * (w * 31 div 100) - 1;
+end;
+
+// as in the other lists: the values change by dragging, here also those under the mouse
+procedure TEditForm.gridXaosMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+var
+  cell: TGridCoord;
+begin
+  cell := gridXaos.MouseCoord(X, Y);
+  if (cell.Y < 1) or (cell.Y > Length(FXaosRows)) then exit;
+  if cell.X < XAOS_FROM then cell.X := XaosColumn;
+  if Button = mbRight then begin
+    gridXaos.Col := cell.X;
+    gridXaos.Row := cell.Y;
+    exit;
+  end;
+  pDragValue := XaosWeight(cell.Y, cell.X);
+  if (Button <> mbLeft) or (ssDouble in Shift) or (pDragValue = nil) then exit;
+  varDragOld := X;
+  varDragPos := 0;
+  varDragValue := pDragValue^;
+  varDragMode := true;
+  varMM := false;
+  mousePos := gridXaos.ClientToScreen(Point(X, Y));
+  HasChanged := false;
+end;
+
+procedure TEditForm.gridXaosMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
+var
+  cell: TGridCoord;
+  v: double;
+begin
+  cell := gridXaos.MouseCoord(X, Y);
+  if (cell.Y > 0) and (cell.Y <= Length(FXaosRows)) then gridXaos.Cursor := crHandPoint
+  else gridXaos.Cursor := crDefault;
+  if varMM then begin       // the mouse that was put back in its place
+    varMM := false;
+    exit;
+  end;
+  if not varDragMode or (X = varDragOld) then exit;
+  // a click that trembles is not a drag
+  if not HasChanged and (Abs(X - varDragOld) < 3) then exit;
+  if not HasChanged then begin
+    Screen.Cursor := crHSplit;
+    SetCaptureControl(gridXaos);
+  end;
+  inc(varDragPos, X - varDragOld);
+  if GetKeyState(VK_MENU) < 0 then v := 100000
+  else if GetKeyState(VK_CONTROL) < 0 then v := 10000
+  else if GetKeyState(VK_SHIFT) < 0 then v := 100
+  else v := 1000;
+  pDragValue^ := Max(0, Round6(varDragValue + varDragPos / v));
+  SetCursorPos(mousePos.x, mousePos.y);
+  varMM := true;
+  HasChanged := true;
+  ShowXaos;
+  UpdateFlameX;
+end;
+
+procedure TEditForm.gridXaosMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  if (Button <> mbLeft) or not varDragMode then exit;
+  varDragMode := false;
+  if not HasChanged then exit;
+  SetCaptureControl(nil);
+  Screen.Cursor := crDefault;
+  HasChanged := false;
+  MainForm.UpdateUndo;
+  UpdateFlame(true);
+end;
+
+// on the name: 0 or 1 towards that transform
+procedure TEditForm.gridXaosDblClick(Sender: TObject);
+var
+  weight: PDouble;
+begin
+  varDragMode := false;
+  if gridXaos.Col >= XAOS_FROM then exit;
+  weight := XaosWeight(gridXaos.Row, XAOS_TO);
+  if weight = nil then exit;
+  MainForm.UpdateUndo;
+  weight^ := IfThen(weight^ = 1, 0, 1);
+  UpdateFlame(true);
+end;
+
+procedure TEditForm.gridXaosDrawCell(Sender: TObject; ACol, ARow: Integer; Rect: TRect; State: TGridDrawState);
+var
+  h, ax, ay, bx, by: integer;
+begin
+  if (ACol > 0) or (ARow = 0) or XaosOfGroups or (ARow > Length(FXaosRows)) then exit;
+  with gridXaos.Canvas do begin
     h := Rect.Bottom - Rect.Top - 2;
-//    TextOut(Rect.Left+h+2, Rect.Top+1, vleChaos.Cells[ACol, ARow]);
-
-    ax:=Rect.Right-3;
-    ay:=Rect.Top+2;
-    bx:=Rect.Right-h;
-    by:=Rect.Bottom-3;
+    ax := Rect.Right - 3;
+    ay := Rect.Top + 2;
+    bx := Rect.Right - h;
+    by := Rect.Bottom - 3;
 
     pen.Color := clBlack;
-    Polyline([Point(ax+1, ay-2), Point(ax+1, by+1), Point(bx-2, by+1), Point(ax+1, ay-2)]);
+    Polyline([Point(ax + 1, ay - 2), Point(ax + 1, by + 1), Point(bx - 2, by + 1), Point(ax + 1, ay - 2)]);
 
-    pen.Color := trgColor;
+    pen.Color := GetTriangleColor(ARow - 1);
     brush.Color := pen.Color shr 1 and $7f7f7f;
     Polygon([Point(ax, ay), Point(ax, by), Point(bx, by)]);
   end;
 end;
 
-procedure TEditForm.mnuChaosViewToClick(Sender: TObject);
+// the commands act on one column: they say which one
+procedure TEditForm.ChaosPopupPopup(Sender: TObject);
+var
+  title: string;
 begin
-  mnuChaosViewTo.Checked := true;
-  optTo.Checked := true;
-  ShowXaos;
-end;
-
-procedure TEditForm.mnuChaosViewFromClick(Sender: TObject);
-begin
-  mnuChaosViewFrom.Checked := true;
-  optFrom.Checked := true;
-  ShowXaos;
+  title := gridXaos.Cells[XaosColumn, 0];
+  mnuChaosClearAll.Caption := TextByKey('editor-popup-chaos-clearall') + ': ' + title;
+  mnuChaosSetAll.Caption := TextByKey('editor-popup-chaos-setall') + ': ' + title;
 end;
 
 procedure TEditForm.chkPlotModeClick(Sender: TObject);
@@ -5719,11 +5788,11 @@ var
   changed: boolean;
 begin
   changed := false;
-  for i := 0 to High(FXaosRows) do
-    if (XaosWeight(i) <> nil) and (XaosWeight(i)^ <> value) then begin
+  for i := 1 to Length(FXaosRows) do
+    if (XaosWeight(i, XaosColumn) <> nil) and (XaosWeight(i, XaosColumn)^ <> value) then begin
       if not changed then MainForm.UpdateUndo;
       changed := true;
-      XaosWeight(i)^ := value;
+      XaosWeight(i, XaosColumn)^ := value;
     end;
   if changed then UpdateFlame(true);
 end;

@@ -185,7 +185,7 @@ end;
 function Render(cp: TControlPoint; const n: TNoiseSettings; memory: Integer = 0): TScanBuffer;
 var r: TBaseRenderer;
 begin
-  if memory > 0 then begin r := TRenderWorkerMT_MM.Create; r.MaxMem := memory; end else r := TRenderWorkerMT.Create;
+  if memory > 0 then begin r := TRenderWorkerMT.Create; r.MaxMem := memory; end else r := TRenderWorkerMT.Create;
   try
     r.NumThreads := 2; r.Noise := n; r.SetCP(cp); r.Render; Result := TScanBuffer.CreateFrom(r.GetImage);
   finally r.Free; end;

@@ -40,6 +40,18 @@ object RenderForm: TRenderForm
     TabOrder = 1
     OnClick = btnCancelClick
   end
+  object btnHalf: TButton
+    Left = 8
+    Top = 522
+    Width = 170
+    Height = 25
+    Anchors = [akLeft, akBottom]
+    Caption = 'Resume...'
+    ParentShowHint = False
+    ShowHint = True
+    TabOrder = 8
+    OnClick = btnHalfClick
+  end
   object btnPause: TButton
     Left = 336
     Top = 522
@@ -527,6 +539,7 @@ object RenderForm: TRenderForm
           Height = 17
           Anchors = [akLeft, akTop, akRight]
           Caption = 'Post-process after completion'
+          OnClick = cbMaxMemoryChange
           TabOrder = 0
         end
         object chkShutdown: TCheckBox

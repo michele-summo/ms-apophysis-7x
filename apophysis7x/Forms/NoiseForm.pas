@@ -68,6 +68,7 @@ type
     procedure btnResetClick(Sender: TObject);
     procedure TimerTimer(Sender: TObject);
     procedure ZoomChange(Sender: TObject);
+    procedure CompareClick(Sender: TObject);
     procedure ViewPaint(Sender: TObject);
     procedure ViewMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure ViewMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
@@ -82,6 +83,8 @@ type
     FLoading: boolean;
     FReserve: integer;            // pixels around the picture that the points of the preview have
     FInfo: string;
+    FHasOriginal: boolean;        // FOriginal is that of the settings in use
+    FCurrent: boolean;            // the picture in the renderer is the reduced one, not the original
     // one line for each parameter: only those of the method in use are visible
     FLabels: array[TNoiseParam] of TLabel;
     FSliders: array[TNoiseParam] of TTrackBar;
@@ -105,9 +108,18 @@ type
     procedure ShowQuality(editable: boolean);
     function ReadQuality: boolean;
     procedure DevelopOriginal;
+    procedure NeedOriginal;
   public
     procedure StartPreview(cp: TControlPoint; maxWidth, maxHeight: integer);
+    // on a finished render, that remains of the caller
     procedure UseRenderer(renderer: TBaseRenderer; cp: TControlPoint);
+    procedure LeaveRenderer;
+    // the same render with other gamma, brightness...
+    procedure ChangeFlame(cp: TControlPoint);
+    // the renderer has the picture that is shown, ready to be saved
+    procedure Finish;
+    // as a part of another window
+    procedure PutIn(place: TWinControl);
     procedure Apply;
     property Noise: TNoiseSettings read FNoise write FNoise;
     property Ready: TBaseRenderer read FRenderer;
@@ -125,8 +137,6 @@ const
 function NoiseSummary(const noise: TNoiseSettings): string;
 // true if the user confirmed; cp has the size and the quality of the final render, which can be changed too
 function EditNoise(var noise: TNoiseSettings; cp: TControlPoint): boolean;
-// the same on a finished render, whose settings are changed only if the user confirms
-function EditNoiseOf(renderer: TBaseRenderer; cp: TControlPoint): boolean;
 
 implementation
 
@@ -163,24 +173,6 @@ begin
       cp.spatial_oversample := window.FCP.spatial_oversample;
       cp.spatial_filter_radius := window.FCP.spatial_filter_radius;
     end;
-  finally
-    window.Free;
-  end;
-end;
-
-function EditNoiseOf(renderer: TBaseRenderer; cp: TControlPoint): boolean;
-var
-  window: TNoiseWindow;
-  before: TNoiseSettings;
-begin
-  before := renderer.Noise;
-  window := TNoiseWindow.Create(Application);
-  try
-    window.Noise := before;
-    window.UseRenderer(renderer, cp);
-    Result := window.ShowModal = mrOk;
-    if Result then renderer.Noise := window.Noise
-    else renderer.Noise := before;
   finally
     window.Free;
   end;
@@ -337,6 +329,7 @@ procedure TNoiseWindow.FormShow(Sender: TObject);
 var
   area: TRect;
 begin
+  if Parent <> nil then exit;
   area := Monitor.WorkareaRect;
   if (area.Right > area.Left) and (area.Bottom > area.Top) then begin
     Left := Max(area.Left, Min(Left, area.Right - Width - 16));
@@ -392,7 +385,7 @@ begin
   FThread := TRenderThread.Create;
   FThread.OnFinished := ThreadFinished;
   FThread.OnProgress := ShowProgress;
-  FThread.NrThreads := NrTreads;
+  FThread.NrThreads := PreviewThreads;
   FReserve := Max(MAX_NOISE_MARGIN, FNoise.Margin(1));
   FThread.ReserveMargin := FReserve;
   FThread.KeepBuckets := true;
@@ -402,15 +395,75 @@ begin
 end;
 
 procedure TNoiseWindow.UseRenderer(renderer: TBaseRenderer; cp: TControlPoint);
+var
+  given: TNoiseSettings;
 begin
+  LeaveRenderer;
+  FCP.Free;
   FCP := cp.Clone;
   FRenderer := renderer;
   FRenderer.OnProgress := ShowProgress;
-  FInfo := Format(TextByKey('noise-final-info'), [renderer.GetImage.Width, renderer.GetImage.Height]);
+  // it is already developed: with large pictures it would take time
+  FResult.Assign(FRenderer.GetImage);
+  FCurrent := true;
+  FInfo := Format(TextByKey('noise-final-info'), [FResult.Width, FResult.Height]);
+  if not FRenderer.DepthsKnown then FInfo := FInfo + ' ' + TextByKey('noise-flat');
+  lblInfo.Caption := FInfo;
   ShowSettings;
   ShowQuality(false);
-  DevelopOriginal;
-  Timer.Enabled := true;
+  NeedOriginal;
+  ZoomChange(nil);
+  given := FRenderer.Noise;
+  if not CompareMem(@given, @FNoise, SizeOf(given)) then Timer.Enabled := true;
+end;
+
+procedure TNoiseWindow.LeaveRenderer;
+begin
+  Timer.Enabled := false;
+  if not FOwned and (FRenderer <> nil) then begin
+    FRenderer.OnProgress := nil;
+    FRenderer := nil;
+  end;
+  FHasOriginal := false;
+  FCurrent := false;
+end;
+
+procedure TNoiseWindow.ChangeFlame(cp: TControlPoint);
+begin
+  FCP.Free;
+  FCP := cp.Clone;
+  ShowQuality(false);
+  FHasOriginal := false;
+  NeedOriginal;
+  Apply;
+end;
+
+procedure TNoiseWindow.Finish;
+begin
+  if (FRenderer <> nil) and (Timer.Enabled or not FCurrent) then Apply;
+end;
+
+procedure TNoiseWindow.PutIn(place: TWinControl);
+var
+  c: TControl;
+begin
+  // the points are what they are, and there is nothing to confirm
+  for c in TArray<TControl>.Create(lblDensity, cbDensity, lblFilter, edFilter, lblOversample, edOversample, btnOK, btnCancel) do
+    c.Visible := false;
+  btnOK.Default := false;
+  btnCancel.Cancel := false;
+  for c in TArray<TControl>.Create(lblZoom, cbZoom, chkCompare, lblInfo, Progress) do c.Top := c.Top - Scale96ToForm(52);
+  btnReset.Top := Progress.Top + Progress.Height + Scale96ToForm(8);
+  cbZoom.ItemIndex := 0;
+  chkCompare.Checked := false;
+  Position := poDesigned;
+  BorderStyle := bsNone;
+  Constraints.MinHeight := 0;
+  Constraints.MinWidth := 0;
+  Parent := place;
+  Align := alClient;
+  ShowSettings;
+  Visible := true;
 end;
 
 procedure TNoiseWindow.ShowQuality(editable: boolean);
@@ -485,7 +538,11 @@ begin
   FOwned := true;
   FreeAndNil(FThread);
   FRenderer.OnProgress := ShowProgress;
+  if not FRenderer.DepthsKnown then FInfo := FInfo + ' ' + TextByKey('noise-flat');
+  lblInfo.Caption := FInfo;
   DevelopOriginal;
+  FResult.Assign(FOriginal);
+  ZoomChange(nil);
   Apply;
 end;
 
@@ -500,13 +557,29 @@ var
   nothing: TNoiseSettings;
 begin
   nothing := DefaultNoise;
+  FCurrent := false;
   FRenderer.Noise := nothing;
   FRenderer.UpdateImage(FCP);
   FOriginal.Assign(FRenderer.GetImage);
-  FResult.Assign(FOriginal);
-  ZoomChange(nil);
-  if not FRenderer.DepthsKnown then FInfo := FInfo + ' ' + TextByKey('noise-flat');
-  lblInfo.Caption := FInfo;
+  FHasOriginal := true;
+end;
+
+// only when it is looked at
+procedure TNoiseWindow.NeedOriginal;
+begin
+  if FHasOriginal or (FRenderer = nil) or not chkCompare.Checked then exit;
+  Screen.Cursor := crHourGlass;
+  try
+    DevelopOriginal;
+  finally
+    Screen.Cursor := crDefault;
+  end;
+end;
+
+procedure TNoiseWindow.CompareClick(Sender: TObject);
+begin
+  NeedOriginal;
+  View.Invalidate;
 end;
 
 procedure TNoiseWindow.Apply;
@@ -523,6 +596,7 @@ begin
     FRenderer.Noise := FNoise;
     FRenderer.UpdateImage(FCP);
     FResult.Assign(FRenderer.GetImage);
+    FCurrent := true;
     if not FOwned and (FRenderer.Noise.Margin(1) < FNoise.Margin(1)) then begin
       // a finished render has the points it has: the widest that they allow
       FNoise := FRenderer.Noise;
@@ -667,9 +741,9 @@ begin
   if FCP = nil then exit;       // the window is being created
   w := Max(1, FCP.Width);
   h := Max(1, FCP.Height);
-  if FOriginal.Width > 0 then begin
-    w := FOriginal.Width;
-    h := FOriginal.Height;
+  if FResult.Width > 0 then begin
+    w := FResult.Width;
+    h := FResult.Height;
   end;
   case cbZoom.ItemIndex of
     0: scale := Min(Max(50, Scroll.ClientWidth) / w, Max(50, Scroll.ClientHeight) / h);
@@ -677,7 +751,10 @@ begin
     3: scale := 4;
     else scale := 1;
   end;
-  View.SetBounds(View.Left, View.Top, Max(1, Round(w * scale)), Max(1, Round(h * scale)));
+  w := Max(1, Round(w * scale));
+  h := Max(1, Round(h * scale));
+  View.SetBounds(Max(0, (Scroll.ClientWidth - w) div 2) - Scroll.HorzScrollBar.Position,
+    Max(0, (Scroll.ClientHeight - h) div 2) - Scroll.VertScrollBar.Position, w, h);
   View.Invalidate;
 end;
 
@@ -685,13 +762,13 @@ procedure TNoiseWindow.ViewPaint(Sender: TObject);
 var
   line, cut: integer;
 begin
-  if (FResult.Width = 0) or (FOriginal.Width = 0) then begin
+  if FResult.Width = 0 then begin
     View.Canvas.Brush.Color := clBlack;
     View.Canvas.FillRect(0, 0, View.Width, View.Height);
     exit;
   end;
   View.Canvas.StretchDraw(Rect(0, 0, View.Width, View.Height), FResult);
-  if not chkCompare.Checked then exit;
+  if not chkCompare.Checked or not FHasOriginal then exit;
   // the original up to a whole pixel, so that the two halves match at every zoom
   cut := EnsureRange(Round(FSplit * FOriginal.Width), 0, FOriginal.Width);
   line := Round(cut * View.Width / FOriginal.Width);

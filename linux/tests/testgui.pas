@@ -5,7 +5,7 @@ interface
 uses Classes, SysUtils, Registry, RndFlame, XFormMan, Math, ImgList, IntfGraphics, FPImage, TypInfo, Forms, FormLayout, Controls, StdCtrls, ComCtrls, Buttons, ExtCtrls, Menus, Graphics, LCLIntf, fpcunit, testregistry, ScanBuf,
   Main, Tracer, About, Adjust, Browser, Editor, FormExport, formPostProcess, FormRender, Fullscreen, ImageColoring,
   LoadTracker, Mutate, Options, Save, SavePreset, SplashForm, Template, Curves, Global, varGenericPlugin,
-  Translation, NoiseForm, ReactionForm, ColorReactions, ControlPoint, testengine, NoiseReduction, RenderingInterface, RenderingImplementation, Icons, ImageFormats;
+  Translation, NoiseForm, ReactionForm, ColorReactions, ControlPoint, Settings, testengine, NoiseReduction, RenderingInterface, RenderingImplementation, Icons, ImageFormats;
 type
   TErrorSink = class procedure Handle(Sender: TObject; E: Exception); end;
   TFormCase = class(TTestCase)
@@ -22,18 +22,26 @@ type
     procedure SelectingAnotherFlameRedraws;
     procedure MenusOpenWorkingTools;
     procedure FullscreenRenders;
-    procedure RenderToFile;
     procedure NoisePreview;
     procedure NoisePreviewAsUsersOpenIt;
     procedure NoiseAfterTheRender;
+    procedure NoiseInTheRetouchWindow;
     procedure ReactionWindow;
     procedure GroupInTheEditor;
     procedure IconsAreDrawn;
     procedure AdjustTabsAreWhole;
     procedure ColorsInAdjust;
     procedure NewFlamesAreWide;
+  end;
+  TTestRendering = class(TTestCase)
+  published
+    procedure RenderToFile;
+    procedure RememberedValuesAreUsed;
     procedure RenderFormats;
     procedure PauseInTheRenderWindow;
+    procedure HalfDoneInTheRenderWindow;
+    procedure RetouchWithLittleMemory;
+    procedure ThreadsInTheOptions;
   end;
   TTestEditor = class(TTestCase)
   published
@@ -129,7 +137,6 @@ end;
 procedure ShowNarrow(f: TForm);
 var i, w, room: Integer; c: TControl; v: string; b: TBitmap;
 begin
-  if GetEnvironmentVariable('APO_FIT') = '' then exit;
   for i := 0 to f.ComponentCount - 1 do if f.Components[i] is TPageControl then with TPageControl(f.Components[i]) do
     for w := 0 to PageCount - 1 do if Pages[w].TabVisible then begin ActivePageIndex := w; Photograph(f, '-' + IntToStr(w)); end;
   b := TBitmap.Create;
@@ -369,6 +376,27 @@ begin
   finally w.Free; r.Free; end;
 end;
 
+// tutte le opzioni del rumore anche dopo il rendering, nella finestra di ritocco, e nel file salvato
+procedure TTestGui.NoiseInTheRetouchWindow;
+var r: TBaseRenderer; v: TNoiseWindow; first, seen: TBitmap; f: string; k: Integer; n: TNoiseSettings; pic: TPicture;
+begin
+  r := TRenderWorkerST.Create; first := TBitmap.Create; seen := TBitmap.Create; pic := TPicture.Create; LastError := ''; f := GetTempDir + 'ritocco.png'; DeleteFile(f);
+  try
+    r.KeepBuckets := True; r.KeepDepths := True; r.ReserveMargin := MAX_NOISE_MARGIN; MainCp.sample_density := 5; r.SetCP(MainCp); r.Render;
+    frmPostProcess.SetRenderer(r); frmPostProcess.SetControlPoint(MainCp); frmPostProcess.SetImageName(f); frmPostProcess.Show; Pump(400); v := frmPostProcess.View;
+    AssertTrue('opzioni in vista', v.pnlSide.IsVisible and v.cbMethod.IsVisible and v.cbMethod.IsEnabled); AssertFalse(v.btnOK.IsVisible); first.Assign(v.Reduced); AssertTrue('immagine', first.Width > 0);
+    v.cbMethod.ItemIndex := Ord(nmNonLocal); v.SettingsChange(v.cbMethod); Pump(1500); AssertEquals('', LastError); AssertFalse('rumore non ridotto', SameBitmap(first, v.Reduced)); seen.Assign(v.Reduced);
+    v.chkCompare.Checked := True; Pump(500); AssertTrue('originale', SameBitmap(first, v.Original)); AssertTrue('il risultato resta', SameBitmap(seen, v.Reduced)); Photograph(frmPostProcess, '-rumore');
+    // nel file c'è l'immagine ridotta, anche se si stava confrontando con l'originale
+    frmPostProcess.btnSave.Click; pic.LoadFromFile(f); first.Assign(pic.Bitmap); AssertTrue('nel file', SameBitmap(first, seen));
+    v.chkCompare.Checked := False; frmPostProcess.txtGamma.Text := FloatToStr(6); frmPostProcess.btnApply.Click; AssertFalse('gamma', SameBitmap(seen, v.Reduced)); n := r.Noise; AssertTrue('il rumore resta', n.Method = nmNonLocal);
+    // salvato prima che il cursore si fermi
+    v.tbDetail.Position := 90; frmPostProcess.btnSave.Click; n := r.Noise; AssertEquals(90, n.Detail);
+    for k := 0 to 3 do begin v.cbZoom.ItemIndex := k; v.ZoomChange(nil); Pump(30); AssertTrue(v.View.Width > 0); end;
+    frmPostProcess.Close; Pump(300); AssertTrue(v.Ready = nil); frmPostProcess.Show; Pump(200); frmPostProcess.Close; AssertEquals('', LastError);
+  finally first.Free; seen.Free; pic.Free; end;
+end;
+
 procedure WaitFor(w: TReactionWindow);
 var t: QWord;
 begin
@@ -426,7 +454,7 @@ begin
   MainForm.Undo; Pump(100); AssertEquals('annulla', 0, MainCp.xform[0].group); AssertEquals(LastError, '', LastError); EditForm.Close;
 end;
 
-procedure TTestGui.RenderToFile;
+procedure TTestRendering.RenderToFile;
 var f: string; t: QWord; p: TPicture;
 begin
   f := GetTempDir + 'apotest-' + IntToStr(GetProcessID) + '.png'; DeleteFile(f); LastError := '';
@@ -528,23 +556,38 @@ begin
   AssertEquals('700', RenderForm.cbWidth.Text); AssertEquals('500', RenderForm.cbHeight.Text); RenderForm.Close;
 end;
 
-procedure TTestGui.PauseInTheRenderWindow;
+function RenderEnds(ms: Integer): Boolean;
+var t: QWord;
+begin t := GetTickCount64; repeat Pump(20) until (RenderForm.Renderer = nil) or (GetTickCount64 - t > QWord(ms)); Result := RenderForm.Renderer = nil; end;
+
+procedure TTestRendering.PauseInTheRenderWindow;
 var f: string; before, k: Integer; confirm: Boolean;
 begin
   f := GetTempDir + 'pausa.png'; DeleteFile(f); confirm := ConfirmStopRender; ConfirmStopRender := False;
   RenderForm.cp.Copy(MainCp); RenderForm.Filename := f; RenderForm.Show; Pump(100);
   try
-    RenderForm.txtFilename.Text := f; RenderForm.cbWidth.Text := '200'; RenderForm.cbHeight.Text := '150'; RenderForm.txtDensity.Text := '20000'; Pump(50);
+    RenderForm.txtFilename.Text := f; RenderForm.cbWidth.Text := '200'; RenderForm.cbHeight.Text := '150'; RenderForm.txtDensity.Text := '20000'; RenderForm.txtDensityChange(nil); Pump(50);
     RenderForm.btnRender.Click; k := 0; while (k < 150) and (RenderForm.ProgressBar2.Position < 1) do begin Pump(100); Inc(k); end;
     AssertTrue('partito', Assigned(RenderForm.Renderer)); RenderForm.btnPause.Click; AssertEquals(TextByKey('common-resume'), RenderForm.btnPause.Caption); AssertTrue(RenderForm.Renderer.Suspended);
-    Pump(600); before := RenderForm.ProgressBar2.Position; Pump(1200); AssertEquals('fermo durante la pausa', before, RenderForm.ProgressBar2.Position);
+    Pump(1600); before := RenderForm.ProgressBar2.Position; Pump(1300); AssertEquals('fermo durante la pausa', before, RenderForm.ProgressBar2.Position); AssertEquals('tempo rimanente: ' + RenderForm.StatusBar.Panels[1].Text, 0, Pos('-', RenderForm.StatusBar.Panels[1].Text));
     RenderForm.btnPause.Click; AssertEquals(TextByKey('common-pause'), RenderForm.btnPause.Caption); k := 0; while (k < 150) and (RenderForm.ProgressBar2.Position <= before) do begin Pump(100); Inc(k); end;
     AssertTrue('riprende', RenderForm.ProgressBar2.Position > before); RenderForm.btnCancel.Click; k := 0; while (k < 100) and Assigned(RenderForm.Renderer) do begin Pump(100); Inc(k); end;
     AssertFalse('interrotto', Assigned(RenderForm.Renderer));
-  finally ConfirmStopRender := confirm; RenderForm.Close; end;
+  finally if Assigned(RenderForm.Renderer) then begin RenderForm.btnCancel.Click; RenderEnds(5000); end; ConfirmStopRender := confirm; RenderForm.Close; end;
 end;
 
-procedure TTestGui.RenderFormats;
+// i valori ricordati valgono anche se le caselle li mostravano già: con oversampling 1 «Avvia» diceva che non era valido
+procedure TTestRendering.RememberedValuesAreUsed;
+var o: Integer; f: Double;
+begin
+  o := renderOversample; f := renderFilterRadius;
+  try
+    renderOversample := 1; renderFilterRadius := 0.1; RenderForm.txtOversample.Text := '1'; RenderForm.txtFilterRadius.Text := '0.1'; RenderForm.Oversample := 0; RenderForm.Filter_Radius := 0;
+    RenderForm.cp.Copy(MainCp); RenderForm.Show; Pump(50); AssertEquals(1, RenderForm.Oversample); AssertEquals(0.1, RenderForm.Filter_Radius, 1e-9);
+  finally RenderForm.Close; renderOversample := o; renderFilterRadius := f; end;
+end;
+
+procedure TTestRendering.RenderFormats;
 var f, sign: string; k: Integer; format: TImageFormat; t: QWord; s: TFileStream; sizes: array[0..5] of Int64; saveJpeg, saveWebP: Integer;
 const Order: array[0..5] of TImageFormat = (ifPNG, ifWebP, ifWebP, ifWebP, ifJPEG, ifBMP);
 begin
@@ -629,9 +672,9 @@ begin
     for k := 0 to NRVAR - 1 do AssertEquals(VarNames(k), EditForm.VEVars.Cells[0, k + 1]);
     for k := 0 to GetNrVariableNames - 1 do AssertEquals(GetVariableNameAt(k), EditForm.vleVariables.Cells[0, k + 1]);
     AssertEquals('prima riga', 1, EditForm.VEVars.TopRow); AssertEquals('prima riga', 1, EditForm.vleVariables.TopRow);
-    for k := 0 to 2 do begin
-      case k of 0: begin low := EditForm.bClear; list := EditForm.VEVars; end; 1: begin low := EditForm.chkCollapseVariables; list := EditForm.vleVariables; end;
-        else begin low := EditForm.optFrom; list := EditForm.vleChaos; end; end;
+    for k := 0 to 1 do begin
+      case k of 0: begin low := EditForm.bClear; list := EditForm.VEVars; end; else begin low := EditForm.chkCollapseVariables; list := EditForm.vleVariables; end;
+      end;
       page := low.Parent; EditForm.PageControl.ActivePage := page as TTabSheet; Pump(100);
       AssertTrue(Format('%s: fondo %d di %d', [low.Name, low.BoundsRect.Bottom, page.ClientHeight]), (low.BoundsRect.Bottom <= page.ClientHeight) and (low.BoundsRect.Bottom >= page.ClientHeight - EditForm.Scale96ToForm(8)));
       AssertTrue(list.Name, (list.BoundsRect.Bottom <= low.Top) and (list.BoundsRect.Bottom >= low.Top - EditForm.Scale96ToForm(40)) and (list.Height > EditForm.Scale96ToForm(100)));
@@ -705,18 +748,67 @@ begin
   end;
 end;
 
+procedure PrepareRender(const f: string; w, h: Integer; density: Double);
+begin
+  DeleteFile(f); renderNoise := DefaultNoise; RenderForm.cp.Copy(MainCp); RenderForm.Filename := f; RenderForm.Show; Pump(100); RenderForm.txtFilename.Text := f;
+  RenderForm.chkMaintain.Checked := False; RenderForm.cbWidth.Text := IntToStr(w); RenderForm.cbHeight.Text := IntToStr(h); RenderForm.txtWidthChange(nil); RenderForm.txtHeightChange(nil); RenderForm.txtDensity.Text := FloatToStr(density); RenderForm.txtDensityChange(nil); RenderForm.txtOversample.Text := '1'; RenderForm.txtOversampleChange(nil);
+  RenderForm.chkSave.Checked := False; RenderForm.chkPostProcess.Checked := False; RenderForm.cbMaxMemory.ItemIndex := 0; RenderForm.ShowMemoryStatus;
+end;
+
+// «Completa dopo», e poi «Riprendi»: anche dopo aver cambiato le impostazioni della finestra
+procedure TTestRendering.HalfDoneInTheRenderWindow;
+var f, h: string; p: TPicture; k: Integer;
+begin
+  f := GetTempDir + 'ametà.png'; h := ChangeFileExt(f, '.aporender'); DeleteFile(h); LastError := ''; p := TPicture.Create;
+  try
+    ConfirmStopRender := False; PrepareRender(f, 400, 300, 1500); AssertTrue(RenderForm.btnHalf.Enabled); AssertEquals(TextByKey('render-half-open'), RenderForm.btnHalf.Caption);
+    RenderForm.btnRender.Click; Pump(400); AssertTrue('in corso', RenderForm.Renderer <> nil); AssertEquals(TextByKey('render-half-save'), RenderForm.btnHalf.Caption); Photograph(RenderForm, '-in-corso');
+    RenderForm.btnHalf.Click; AssertTrue('si ferma', RenderEnds(10000)); AssertTrue('salvato', FileExists(h)); AssertFalse('immagine incompleta', FileExists(f)); AssertTrue(Pos(h, RenderForm.Output.Text) > 0);
+    AssertTrue(RenderForm.btnRender.Enabled); AssertEquals(TextByKey('render-half-open'), RenderForm.btnHalf.Caption);
+    for k := 0 to 1 do begin
+      RenderForm.cbWidth.Text := '123'; RenderForm.txtDensity.Text := '1'; RenderForm.txtDensityChange(nil); RenderForm.txtFilename.Text := GetTempDir + 'altro.png'; RenderForm.txtOversample.Text := '2'; RenderForm.txtOversampleChange(nil);
+      RenderForm.ResumeHalf(h); AssertTrue('ripreso', RenderForm.Renderer <> nil); AssertEquals(400, RenderForm.ImageWidth); AssertEquals(f, RenderForm.txtFilename.Text); AssertEquals('1', RenderForm.txtOversample.Text);
+      if k = 0 then begin Pump(200); RenderForm.btnHalf.Click; AssertTrue(RenderEnds(10000)); AssertTrue('ancora', FileExists(h)); end;
+    end;
+    AssertTrue('finisce', RenderEnds(60000)); AssertTrue('immagine', FileExists(f)); AssertFalse('il file a metà resta', FileExists(h)); p.LoadFromFile(f); AssertEquals(400, p.Width); AssertEquals(300, p.Height);
+    Photograph(RenderForm, '-ripreso'); AssertEquals('', LastError);
+  finally p.Free; if RenderForm.Renderer <> nil then begin RenderForm.btnCancel.Click; RenderEnds(5000); end; RenderForm.Close; DeleteFile(f); DeleteFile(h); end;
+end;
+
+// memoria limitata e ritocco insieme: i contatori stanno su disco e le opzioni del rumore funzionano lo stesso
+procedure TTestRendering.RetouchWithLittleMemory;
+var f: string; v: TNoiseWindow; first: TBitmap;
+begin
+  f := GetTempDir + 'poca.png'; LastError := ''; first := TBitmap.Create;
+  try
+    PrepareRender(f, 1200, 900, 1); RenderForm.txtOversample.Text := '2'; RenderForm.txtOversampleChange(nil); RenderForm.chkPostProcess.Checked := True; Pump(100); AssertFalse('la memoria basta', Pos(TextByKey('common-trace-slices'), RenderForm.lblMemory.Caption) > 0);
+    RenderForm.cbMaxMemory.ItemIndex := 3; RenderForm.cbMaxMemoryChange(nil); AssertTrue('ritocco permesso', RenderForm.chkPostProcess.Enabled); AssertTrue(RenderForm.cbMaxMemory.Text, StrToInt(RenderForm.cbMaxMemory.Text) < 200); RenderForm.PageCtrl.ActivePageIndex := 0; Photograph(RenderForm, '-fette');
+    AssertTrue(RenderForm.lblMemory.Caption, RenderForm.FSlices > 1); AssertTrue('dice il limite: ' + RenderForm.lblMemory.Caption, Pos(' 128', RenderForm.lblMemory.Caption) > 0); RenderForm.btnRender.Click; AssertTrue('finisce', RenderEnds(60000)); AssertTrue('ritocco: ' + RenderForm.Output.Text, frmPostProcess.Visible); v := frmPostProcess.View; Pump(200); AssertTrue(v.Ready <> nil); AssertTrue(v.Ready.NrSlices > 1); AssertTrue(v.Ready.CanUpdate);
+    first.Assign(v.Reduced); AssertEquals(1200, first.Width); v.cbMethod.ItemIndex := Ord(nmMedian); v.SettingsChange(v.cbMethod); Pump(1500); AssertFalse('rumore non ridotto', SameBitmap(first, v.Reduced)); AssertEquals('', LastError);
+  finally frmPostProcess.Close; first.Free; RenderForm.cbMaxMemory.ItemIndex := 0; RenderForm.chkPostProcess.Checked := False; RenderForm.txtOversample.Text := '1'; RenderForm.Close; DeleteFile(f); end;
+end;
+
+procedure TTestRendering.ThreadsInTheOptions;
+var a, b: Integer;
+begin
+  a := NrTreads; b := NrPreviewThreads;
+  try
+    NrTreads := 0; NrPreviewThreads := 0; OptionsForm.Show; Pump(100); AssertEquals(0, OptionsForm.cbNrTheads.ItemIndex); AssertTrue(Pos(IntToStr(ProcessorCount), OptionsForm.cbPreviewThreads.Text) > 0); TTabSheet(OptionsForm.cbPreviewThreads.Parent).PageControl.ActivePage := TTabSheet(OptionsForm.cbPreviewThreads.Parent); Photograph(OptionsForm, '-thread');
+    OptionsForm.cbNrTheads.ItemIndex := 3; OptionsForm.cbPreviewThreads.ItemIndex := 2; OptionsForm.btnOK.Click; Pump(100); AssertEquals('rendering', 3, NrTreads); AssertEquals('anteprime', 2, NrPreviewThreads);
+    SaveSettings; NrTreads := 9; NrPreviewThreads := 9; ReadSettings; AssertEquals('salvato', 3, NrTreads); AssertEquals('salvato', 2, NrPreviewThreads);
+    OptionsForm.Show; Pump(50); AssertEquals(3, OptionsForm.cbNrTheads.ItemIndex); AssertEquals(2, OptionsForm.cbPreviewThreads.ItemIndex); OptionsForm.Close;
+  finally NrTreads := a; NrPreviewThreads := b; SaveSettings; end;
+end;
+
 procedure RegisterGuiTests;
 var s: TTestSuite; i: Integer;
 begin
   s := TTestSuite.Create('Interfaccia');
   s.AddTest(TFormCase.CreateFor(MainForm));
   s.AddTestSuiteFromClass(TTestGui);
-  for i := 0 to Screen.CustomFormCount - 1 do
-    if (Screen.CustomForms[i] is TForm) and (Screen.CustomForms[i] <> MainForm) and not (Screen.CustomForms[i] is TSplashWindow) then
-      s.AddTest(TFormCase.CreateFor(TForm(Screen.CustomForms[i])));
   GetTestRegistry.AddTest(s);
+  s := TTestSuite.Create('Rendering'); s.AddTest(TFormCase.CreateFor(MainForm)); s.AddTestSuiteFromClass(TTestRendering); GetTestRegistry.AddTest(s);
   s := TTestSuite.Create('Editor'); s.AddTest(TFormCase.CreateFor(MainForm)); s.AddTestSuiteFromClass(TTestEditor); GetTestRegistry.AddTest(s);
-  if GetEnvironmentVariable('APO_FIT') = '' then exit;
   s := TTestSuite.Create('Finestre');
   for i := 0 to Screen.CustomFormCount - 1 do
     if (Screen.CustomForms[i] is TForm) and not (Screen.CustomForms[i] is TSplashWindow) then

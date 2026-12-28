@@ -306,13 +306,24 @@ begin
 end;
 
 procedure TTestCommands.XaosOfGroupsTab;
-var g: TGroupXaos;
+var g: TGroupXaos; e: TEditForm; n: Integer;
+  procedure Write(col, row: Integer; const t: string);
+  begin e.gridXaos.Col := col; e.gridXaos.Row := row; e.gridXaos.Cells[col, row] := t; e.ValidateChaos; end;
 begin
-  MainCp.xform[0].group := 0; MainCp.xform[1].group := 1; EditForm.Show; EditForm.UpdateDisplay; ShowPageOf(EditForm.vleChaos); Pump(200);
-  EditForm.cbXaosOf.ItemIndex := 1; EditForm.cbXaosOfChange(nil); Pump(100); AssertEquals('una riga per gruppo', 3, EditForm.vleChaos.RowCount);
-  EditForm.vleChaos.Row := 2; EditForm.vleChaos.Cells[1, 2] := '0.25'; EditForm.ValidateChaos; g := MainCp.groupXaos;
-  AssertEquals(0.25, g.Weights[Ord(EditForm.cp.xform[EditForm.SelectedTriangle].group), 1], 1e-9); AssertTrue('nel file', Pos('group_chaos=', MainForm.RetrieveXML(MainCp)) > 0); Photograph(EditForm, '-gruppi');
-  EditForm.cbXaosOf.ItemIndex := 0; EditForm.cbXaosOfChange(nil); EditForm.Close; MainCp.groupXaos := DefaultGroupXaos;
+  e := EditForm; MainCp.xform[0].group := 0; MainCp.xform[1].group := 1; e.Show; e.UpdateDisplay; ShowPageOf(e.gridXaos); Pump(200);
+  // «da» e «a» insieme, ciascuno nella sua colonna
+  n := e.SelectedTriangle; AssertEquals('una riga per trasformazione', MainCp.NumXForms + 1, e.gridXaos.RowCount); AssertEquals(3, e.gridXaos.ColCount);
+  Write(1, 2 - n, FloatToStr(0.5)); Write(2, 2 - n, FloatToStr(0.25));
+  AssertEquals('da', 0.5, MainCp.xform[1 - n].modWeights[n], 1e-9); AssertEquals('a', 0.25, MainCp.xform[n].modWeights[1 - n], 1e-9); Photograph(e, '-xaos');
+  Write(1, 2 - n, '-3'); AssertEquals('non valido', 0.5, MainCp.xform[1 - n].modWeights[n], 1e-9);
+  e.gridXaos.Col := 1; e.mnuChaosSetAll.Click; AssertEquals('solo la sua colonna', 0.25, MainCp.xform[n].modWeights[1 - n], 1e-9); AssertEquals(1.0, MainCp.xform[1 - n].modWeights[n], 1e-9);
+  e.gridXaos.Col := 2; e.mnuChaosSetAll.Click; AssertEquals(1.0, MainCp.xform[n].modWeights[1 - n], 1e-9);
+  AssertTrue('si vede tutta', e.gridXaos.ColWidths[0] + e.gridXaos.ColWidths[1] + e.gridXaos.ColWidths[2] <= e.gridXaos.ClientWidth);
+  e.cbXaosOf.ItemIndex := 1; e.cbXaosOfChange(nil); Pump(100); AssertEquals('una riga per gruppo', 3, e.gridXaos.RowCount);
+  Write(2, 2, FloatToStr(0.25)); Write(1, 2, FloatToStr(0.75)); g := MainCp.groupXaos; n := e.cp.xform[e.SelectedTriangle].group;
+  AssertEquals(IfThen(n = 1, 0.75, 0.25), g.Weights[n, 1], 1e-9); if n = 0 then AssertEquals(0.75, g.Weights[1, 0], 1e-9);
+  AssertTrue('nel file', Pos('group_chaos=', MainForm.RetrieveXML(MainCp)) > 0); Photograph(e, '-gruppi');
+  e.cbXaosOf.ItemIndex := 0; e.cbXaosOfChange(nil); e.Close; MainCp.groupXaos := DefaultGroupXaos;
 end;
 
 // il numero accanto a ogni cursore si può scrivere: vale subito, fuori misura torna nei limiti

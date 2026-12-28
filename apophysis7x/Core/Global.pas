@@ -69,7 +69,7 @@ const
   FULL_WIDTH = 1920;
   FULL_HEIGHT = 1080;
   APP_NAME: string = 'Apophysis MS';
-  APP_VERSION: string = '1.7';
+  APP_VERSION: string = '1.8';
   MAX_PREVIEW_QUALITY = 10000;
   APP_REGKEY: string = 'Apophysis 7x'; // settings key: unchanged, so that existing settings are kept
   APP_BUILD: string = '64 bit';
@@ -153,8 +153,8 @@ var
   renderFileFormat: integer;
   InternalBitsPerSample: integer;
 
-  NrTreads: Integer;
-  UseNrThreads: integer;
+  NrTreads: Integer;        // of the final render, from the options; 0: one for each processor
+  NrPreviewThreads: Integer = 0;   // of everything that is calculated to be looked at
 
   PNGTransparency: integer;
   ShowTransparency: boolean;
@@ -239,7 +239,29 @@ var
 
 function Round6(x: double): double;
 
+function ProcessorCount: integer;
+function RenderThreads: integer;
+function PreviewThreads: integer;
+
 implementation
+
+function ProcessorCount: integer;
+var
+  s: TSystemInfo;
+begin
+  GetSystemInfo(s);
+  Result := Max(1, integer(s.dwNumberOfProcessors));
+end;
+
+function RenderThreads: integer;
+begin
+  if NrTreads > 0 then Result := NrTreads else Result := ProcessorCount;
+end;
+
+function PreviewThreads: integer;
+begin
+  if NrPreviewThreads > 0 then Result := NrPreviewThreads else Result := ProcessorCount;
+end;
 
 function GetEnvVarValue(const VarName: string): string;
 begin

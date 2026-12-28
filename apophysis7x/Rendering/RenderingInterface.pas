@@ -28,7 +28,7 @@ interface
 uses
   NoiseReduction, FastRandom,
   LCLIntf, LCLType, WinCompat, Graphics, Classes, RenderingCommon,
-  ControlPoint, ImageMaker, PngImage, Translation, ColorReactions;
+  ControlPoint, ImageMaker, PngImage, Translation, ColorReactions, RenderStore;
 
 ///////////////////////////////////////////////////////////////////////////////
 //
@@ -39,12 +39,10 @@ uses
 const
   opRendering: integer = 0;
   opSampling: integer = 1;
-  opHibernating: integer = 2;
 
 type
   TOnOutput = procedure(s: string) of object;
   TOnOperation = procedure(op: integer) of object;
-  TCopyBufferCallback = procedure(tgr: Pointer; x, y: integer) of object;
 
 type
   TColorMapColor = Record
@@ -99,7 +97,6 @@ type
   private
     FOnProgress: TOnProgress;
     FOnOperation: TOnOperation;
-    FCopyBuffer: TCopyBufferCallback;
     strOutput: TStrings;
     destroyed: boolean;
   protected
@@ -119,8 +116,6 @@ type
     procedure ReduceNoise(work: TBucketArray; const layers: TReactionLayers);
     procedure AllocateBuckets;
     procedure ClearBuckets;
-    procedure SetBucketsPtr(ptr: pointer);
-    function GetBucketsPtr: pointer;
 
   protected
     camX0, camX1, camY0, camY1, // camera bounds
@@ -129,8 +124,11 @@ type
     ppux, ppuy: extended;
 
     BucketWidth, BucketHeight: int64;
-    BucketSize: int64;
-    SampledSize: int64;         // buckets without the margin: the number of points depends on them
+    SampledSize: int64;         // buckets of the whole picture without the margin: the number of points depends on them
+    FWholeRows: integer;        // the picture may be calculated in slices: "Buckets" are the rows from FFirstRow
+    FFirstRow: integer;
+    FSliceRows: integer;        // rows of the picture in each slice; the last one begins earlier, if it would be shorter
+    FFullHeight: integer;       // of the picture
     FMargin: integer;           // buckets around the picture, for the noise reduction
     FNoise: TNoiseSettings;
     FReserve: integer;
@@ -143,7 +141,16 @@ type
 
     FCP: TControlPoint;
     FStop: integer;//boolean;
-    FHibernated: boolean;
+    FSaveOnStop, FHibernated: boolean;
+    FKeepWhole: boolean;
+    FDisk: TDiskMemory;         // counters of all the slices, if they are needed later
+    FStored: TRowPlanes;        // those in it
+    FPartial: TPartialRender;   // where the render was left
+    FPartialFile, FFlameText: string;
+    FExtra: TStringList;
+    FSaveEvery: integer;
+    FLastSave: QWord;
+    FHasWindow: boolean;        // the counters of the current slice have some points
     FPaused: boolean;
 
     FImageMaker: TImageMaker;
@@ -152,20 +159,18 @@ type
 
     FMaxMem: integer;
     FSlice, FNumSlices: integer;
-    image_Width, image_Height: Int64;
-    image_Center_X, image_Center_Y: double;
-
     FCompatibility: integer;
     FNumThreads: integer;
     FNumBatches: integer;//int64;
     FBatch: integer;
+    FWantBatches: integer;      // for the wanted quality
+    FFirstBatch: integer;       // those before it are in the counters already
     FThreadPriority: TThreadPriority;
 
     FMinDensity: double;
     FMinBatches: integer;
     FRenderOver: boolean;
 
-    FBufferPath: string;
     FDoExportBuffer: boolean;
 
     StartTime, RenderTime, PauseTime: TDateTime;
@@ -177,15 +182,25 @@ type
 
     procedure CreateColorMap; virtual;
     procedure CreateCamera;
-    procedure CreateCameraMM;
     procedure Prepare; virtual; abstract;
     procedure SetPixels; virtual; abstract;
 
     procedure CalcBufferSize; virtual;
-    procedure CalcBufferSizeMM;
-    
-    procedure InitBuffers;
-    procedure RenderMM;
+    // memory for a slice of so many rows of the picture, bytes
+    function MemoryFor(rows: integer): int64;
+    procedure ChooseSlices;
+    function SliceTop(i: integer): integer;
+    procedure StartSlice(i: integer);
+    procedure FinishSlice(i: integer);
+    procedure DevelopStored;
+    function Planes: TRowPlanes;
+    procedure UsePlanes(const p: TRowPlanes);
+    procedure ForgetPlanes;
+    procedure CountBatches;
+    function SaveIsDue: boolean;
+    procedure SavePartial;
+    function SizeText: string;
+    function InitBuffers: boolean;
 
     procedure Trace(const str: string);
     procedure TimeTrace(const str: string);
@@ -196,19 +211,23 @@ type
     // locks is nil if there is only one thread
     procedure AddPoints(const points: TPointsArray; var work: TPointWork; var chance: TRandomState; locks: PBandLocks);
     function HasDepths: boolean;
+    function GetCanUpdate: boolean;
   public
     constructor Create; virtual;
     destructor Destroy; override;
 
     procedure DoDestroy;
 
-    procedure Hibernate(filePath: string);
-    procedure Resume(filePath: string);
+    // Continues a render that was left half done: to be called before Render, after SetCP with the same flame.
+    // The noise settings, and what is kept for later, are those of the file. The renderer frees it.
+    procedure ResumeFrom(partial: TPartialRender);
+    // The render ends, and what was calculated is written in PartialFile. Any thread can call it.
+    procedure StopAndSave;
+    // for who wants to know it before: slices and memory (bytes) of a render with these settings
+    procedure Foresee(out slices: integer; out memory: int64);
 
     procedure SetCP(CP: TControlPoint);
     procedure Render; virtual;
-    procedure ProcessBuffer(density: double);
-    
     function  GetImage: TBitmap; virtual;
     procedure GetImageAndDelete(target:tBitmap); virtual;
     function  GetTransparentImage: TPngObject;
@@ -227,13 +246,12 @@ type
     procedure ShowBigStats;
     procedure ShowSmallStats;
 
-    property CopyBufferCallback: TCopyBufferCallback
-       write FCopyBuffer;
     property OnProgress: TOnProgress
 //      read FOnProgress
        write FOnProgress;
     property OnOperation: TOnOperation
        write FOnOperation;
+    // MB that can be used; 0: what is free. With less than the picture needs it is calculated in slices.
     property MaxMem : integer
         read FMaxMem
        write FMaxMem;
@@ -272,9 +290,21 @@ type
         read FBatch;
     property NrBatches: integer
         read FNumBatches;
-    property BufferPath: string
-        read FBufferPath
-       write FBufferPath;
+    // never in slices: for who reads the counters, or calculates more points later
+    property KeepWhole: boolean
+       write FKeepWhole;
+    property PartialFile: string        // see StopAndSave
+        read FPartialFile
+       write FPartialFile;
+    property SaveEvery: integer         // seconds; 0: only when it is stopped
+       write FSaveEvery;
+    property FlameText: string          // written in it, with the lines of Extra, for who will open it
+       write FFlameText;
+    property Extra: TStringList
+        read FExtra;
+    // false if the settings can no longer be changed: slices, without room on the disk for their counters
+    property CanUpdate: boolean
+        read GetCanUpdate;
     property ExportBuffer: boolean
         read FDoExportBuffer
        write FDoExportBuffer;
@@ -293,10 +323,7 @@ type
 
     FOnProgress: TOnProgress;
     FOnOperation: TOnOperation;
-    FCopyBuffer: TCopyBufferCallback;
     FCP: TControlPoint;
-    FMaxMem: int64;
-    FBufferPath: string;
     FNrThreads: integer;
 
     function GetSlice: integer;
@@ -312,18 +339,12 @@ type
 
     procedure SetCP(CP: TControlPoint);
     procedure Render;
-    procedure ProcessBuffer(density: double);
 
     function GetImage: TBitmap;
     procedure GetImageAndDelete(target: TBitmap);
     function  GetTransparentImage: TPngObject;
     procedure Stop;
 
-    procedure IntermediateSample(imgmkr: TImageMaker);
-
-    property CopyBufferCallback: TCopyBufferCallback
-      read FCopyBuffer
-      write FCopyBuffer;
     property OnProgress: TOnProgress
       read FOnProgress
       write FOnProgress;
@@ -340,14 +361,9 @@ type
       read GetBatch;
     property NrBatches: integer
       read GetNrBatches;
-    property NrThreads: integer
+    property NrThreads: integer        // 0: those of the previews, in the options
       read FNrThreads
      write FNrThreads;
-    property BufferPath: string
-      read FBufferPath
-      write FBufferPath;
-
-    procedure Hibernate(fileName: string);
   end;
 
 implementation
@@ -362,117 +378,6 @@ uses
 //  { TBaseRenderer }
 //
 ///////////////////////////////////////////////////////////////////////////////
-procedure TBaseRenderer.Hibernate(filePath: string);
-begin
-  // todo
-end;
-procedure TBaseRenderer.Resume(filePath: string);
-begin
-  // todo
-end;
-procedure TBaseRenderer.CalcBufferSizeMM;
-begin
-  oversample := fcp.spatial_oversample;
-  gutter_width := (FImageMaker.GetFilterSize - oversample) div 2;
-  CalcMargin;
-  BucketHeight := oversample * image_height + 2 * gutter_width;
-  Bucketwidth := oversample * image_width + 2 * gutter_width;
-  SampledSize := BucketWidth * BucketHeight;
-  inc(BucketWidth, 2 * FMargin);
-  inc(BucketHeight, 2 * FMargin);
-  BucketSize := BucketWidth * BucketHeight;
-end;
-procedure TBaseRenderer.RenderMM;
-const
-  Dividers: array[0..15] of integer = (1, 2, 3, 4, 5, 6, 7, 8, 10, 16, 20, 32, 64, 128, 256, 512);
-var
-  ApproxMemory, MaxMemory: int64;
-  i: integer;
-  zoom_scale, center_base, center_y: double;
-  t: TDateTime;
-begin
-  if FStop < 0 then FStop := 0;          // who asked to stop before the beginning has not to wait for the end
-
-  image_Center_X := fcp.center[0];
-  image_Center_Y := fcp.center[1];
-
-  image_Height := fcp.Height;
-  image_Width := fcp.Width;
-  oversample := fcp.spatial_oversample;
-  PrepareDepth;     // of the whole picture: the slices must agree
-  FMiddle := 0;
-  if FNoise.Balanced then FMiddle := MiddleDensity;
-
-  // entered memory - imagesize
-  MaxMemory := FMaxMem * 1024 * 1024 - 4 * image_Height * int64(image_Width);
-
-  if (SingleBuffer) then
-    ApproxMemory := 16 * sqr(oversample) * image_Height * int64(image_Width)
-  else
-    ApproxMemory := 32 * sqr(oversample) * image_Height * int64(image_Width);
-  ApproxMemory := ApproxMemory + fcp.ReactionMemory * sqr(oversample) * image_Height * int64(image_Width);
-
-  assert(MaxMemory > 0);
-  if MaxMemory <= 0 then exit;
-
-  FNumSlices := 1 + ApproxMemory div MaxMemory;
-
-  if FNumSlices > Dividers[High(Dividers)] then begin
-    for i := High(Dividers) downto 0 do begin
-      if image_height <> (image_height div dividers[i]) * dividers[i] then begin
-        FNumSlices := dividers[i];
-        break;
-      end;
-    end;
-  end else begin
-    for i := 0 to High(Dividers) do begin
-      if image_height <> (image_height div dividers[i]) * dividers[i] then
-        continue;
-      if FNumSlices <= dividers[i] then begin
-        FNumSlices := dividers[i];
-        break;
-      end;
-    end;
-  end;
-
-  FImageMaker.SetCP(FCP);
-  FImageMaker.Init;
-
-  fcp.height := fcp.height div FNumSlices;
-  center_y := fcp.center[1];
-  zoom_scale := power(2.0, fcp.zoom);
-  center_base := center_y - ((FNumSlices - 1) * fcp.height) /  (2 * fcp.pixels_per_unit * zoom_scale);
-
-  image_height := fcp.Height;
-  image_Width := fcp.Width;
-
-  InitBuffers;
-  CreateColorMap;
-  Prepare;
-
-  RenderTime := 0;
-  for i := 0 to FNumSlices - 1 do begin
-    if FStop <> 0 then Exit;
-
-    FSlice := i;
-    fcp.center[1] := center_base + fcp.height * slice / (fcp.pixels_per_unit * zoom_scale);
-    CreateCameraMM;
-    ClearBuckets;
-    FBucketsReduced := false;
-    fcp.actual_density := 0;
-
-    t := Now;
-    SetPixels;
-    RenderTime := RenderTime + (Now - t);
-
-    if FStop = 0 then begin
-      TimeTrace(TextByKey('common-trace-creating-simple'));
-      Develop(Slice * fcp.height);
-    end;
-  end;
-
-  fcp.height := fcp.height * FNumSlices;
-end;
 // Which layers have their own buckets: all those that can be seen, except the first, which is what the
 // others leave of the total
 procedure TBaseRenderer.PrepareLayers;
@@ -561,7 +466,7 @@ const
   AHEAD = 12;
 var
   first: array[0..BANDS] of integer;
-  i, n, band, turn, start: integer;
+  i, n, band, turn, start, row: integer;
   px, py: double;
   rotated, deep, layered: boolean;
 
@@ -621,7 +526,9 @@ begin
       if not ((px >= 0) and (px <= camW) and (py >= 0) and (py <= camH)) then continue;
       if (o < 1) and (chance.Real >= o) then continue;
       work.placed[n].x := Round(bws * px);
-      work.placed[n].y := Round(bhs * py);
+      row := Round(bhs * py) - FFirstRow;
+      if (row < 0) or (row >= BucketHeight) then continue;      // of another slice
+      work.placed[n].y := row;
       // some plugins bring the colour out of its range
       if not (c > 0) then work.placed[n].color := 0
       else if c >= 1 then work.placed[n].color := 255
@@ -739,15 +646,6 @@ begin
     cp.Free;
   end;
 end;
-procedure TBaseRenderer.SetBucketsPtr(ptr: pointer);
-begin
-  Buckets := TBucketArray(ptr);
-end;
-function TBaseRenderer.GetBucketsPtr: pointer;
-begin
-  Result := Buckets;
-end;
-
 constructor TBaseRenderer.Create;
 begin
   inherited Create;
@@ -756,8 +654,10 @@ begin
   FSlice := 0;
   FStop := 0; // False;
   FThreadPriority := tpNormal;
+  FNoise := DefaultNoise;
 
   FImageMaker := TImageMaker.Create;
+  FExtra := TStringList.Create;
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -774,9 +674,11 @@ begin
   begin
     FImageMaker.Free;
 
-    SetLength(buckets, 1, 1);
-    Depths := nil;
-    FLayers.Clear;
+    ForgetPlanes;
+    FStored := Planes;
+    FreeAndNil(FDisk);
+    FreeAndNil(FPartial);
+    FExtra.Free;
 
     if assigned(FCP) then
       FCP.Free;
@@ -952,10 +854,12 @@ begin
   FCP.brightness := cp.brightness;
   FCP.reactions := cp.reactions;
 
+  if not CanUpdate then exit;
   FImageMaker.SetCP(FCP);
   FImageMaker.Init;
 
-  Develop;
+  if FDisk <> nil then DevelopStored
+  else if FNumSlices = 1 then Develop;
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -1020,7 +924,7 @@ begin
   else
     Ysize := 1;
   bws := (BucketWidth - 0.5)  * Xsize;
-  bhs := (BucketHeight - 0.5) * Ysize;
+  bhs := (FWholeRows - 0.5) * Ysize;
 
   if FCP.FAngle <> 0 then
   begin
@@ -1032,51 +936,6 @@ begin
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
-procedure TBaseRenderer.CreateCameraMM;
-var
-  scale: double;
-  t0, t1: double;
-  corner_x, corner_y, Xsize, Ysize: double;
-  shift: Integer; 
-begin
-  scale := power(2, fcp.zoom);
-  sample_density := fcp.sample_density * scale * scale;
-  ppux := fcp.pixels_per_unit * scale;
-  ppuy := fcp.pixels_per_unit * scale;
-  // todo field stuff
-  shift := 0;
-  t0 := (gutter_width + FMargin) / (oversample * ppux);
-  t1 := (gutter_width + FMargin) / (oversample * ppuy);
-  corner_x := fcp.center[0] - image_width / ppux / 2.0;
-  corner_y := fcp.center[1] - image_height / ppuy / 2.0;
-
-  camX0 := corner_x - t0;
-  camY0 := corner_y - t1 + shift;
-  camX1 := corner_x + image_width / ppux + t0;
-  camY1 := corner_y + image_height / ppuy + t1; //+ shift;
-
-  camW := camX1 - camX0;
-  if abs(camW) > 0.01 then
-    Xsize := 1.0 / camW
-  else
-    Xsize := 1;
-  camH := camY1 - camY0;
-  if abs(camH) > 0.01 then
-    Ysize := 1.0 / camH
-  else
-    Ysize := 1;
-  bws := (BucketWidth - 0.5)  * Xsize;
-  bhs := (BucketHeight - 0.5) * Ysize;
-
-  if FCP.FAngle <> 0 then
-  begin
-    cosa := cos(FCP.FAngle);
-    sina := sin(FCP.FAngle);
-    rcX := image_Center_X*(1 - cosa) - image_Center_Y*sina - camX0;
-    rcY := image_Center_Y*(1 - cosa) + image_Center_X*sina - camY0;
-  end;
-end;
-
 ///////////////////////////////////////////////////////////////////////////////
 procedure TBaseRenderer.CalcBufferSize;
 begin
@@ -1084,44 +943,187 @@ begin
   max_gutter_width := (MAX_FILTER_WIDTH - oversample) div 2;
   gutter_width := (FImageMaker.GetFilterSize - oversample) div 2;
   BucketWidth := oversample * fcp.Width + 2 * max_gutter_width;
-  BucketHeight := oversample * fcp.Height + 2 * max_gutter_width;
+  FWholeRows := oversample * FFullHeight + 2 * max_gutter_width;
   CalcMargin;
-  SampledSize := BucketWidth * BucketHeight;
+  SampledSize := BucketWidth * FWholeRows;
   inc(BucketWidth, 2 * FMargin);
-  inc(BucketHeight, 2 * FMargin);
-  BucketSize := BucketWidth * BucketHeight;
+  inc(FWholeRows, 2 * FMargin);
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
-procedure TBaseRenderer.InitBuffers;
+function TBaseRenderer.MemoryFor(rows: integer): int64;
 var
-  error_string : string;
+  layerOf: TLayerOfXForm;
+  n: integer;
+  buckets, pixels, own, work: int64;
 begin
-  error_string := TextByKey('common-trace-notenoughmemory');
+  buckets := (int64(oversample) * rows + 2 * max_gutter_width + 2 * FMargin) * BucketWidth;
+  pixels := buckets div Sqr(oversample);
+  own := SizeOf(TBucket);
+  n := 0;
+  if FKeepLayers or fcp.HasReactions then begin
+    n := Length(fcp.ReactionLayers(layerOf));
+    if n < 2 then n := 0
+    else begin
+      inc(own, (n - 1) * SizeOf(TBucket));
+      if not (FKeepLayers or fcp.ReactionsUseGradient) then n := 0;
+      inc(own, n * SizeOf(double));
+    end;
+  end;
+  if FKeepDepths or FNoise.InDepth then inc(own, SizeOf(single));
+  // what the noise reduction needs besides them: copies, tables, positions as colours
+  work := 0;
+  if FNoise.OnBuckets then begin
+    inc(work, 16 + n * SizeOf(TBucket));
+    if FKeepBuckets then inc(work, own);
+  end;
+  Result := buckets * (own + work);
+  if FNoise.InDepth then inc(Result, pixels * 48);
+  if FNoise.Balanced then inc(Result, pixels * 12);
+  if FNoise.OnPixels then inc(Result, pixels * 64);
+end;
 
+// The whole picture if there is memory for it. Otherwise slices: each one needs the calculation of all the points,
+// but the disk used as memory would be far slower.
+procedure TBaseRenderer.ChooseSlices;
+const
+  LEAST = 8;
+var
+  room: int64;
+  low, high, middle: integer;
+begin
+  if FPartial <> nil then begin
+    FNumSlices := Max(1, FPartial.Int('slices'));
+    FSliceRows := EnsureRange(FPartial.Int('slice-rows'), 1, FFullHeight);
+    if FNumSlices > 1 then exit;         // as it was begun
+  end;
+  FNumSlices := 1;
+  FSliceRows := FFullHeight;
+  if FKeepWhole or FRenderOver then exit;
+  // pixels: those that are shown, the new ones and the bitmap
+  if FMaxMem > 0 then room := int64(FMaxMem) shl 20
+  else begin
+    room := UsableMemory;
+    if room = 0 then exit;               // not known
+    room := room - Max(room div 10, 64 shl 20);
+  end;
+  dec(room, int64(12) * fcp.Width * FFullHeight);
+  if MemoryFor(FFullHeight) <= room then exit;
+  low := Min(LEAST, FFullHeight);
+  high := FFullHeight;
+  while low < high do begin
+    middle := (low + high + 1) div 2;
+    if MemoryFor(middle) <= room then low := middle else high := middle - 1;
+  end;
+  FNumSlices := (FFullHeight + low - 1) div low;
+  FSliceRows := (FFullHeight + FNumSlices - 1) div FNumSlices;
+end;
+
+procedure TBaseRenderer.Foresee(out slices: integer; out memory: int64);
+begin
+  FImageMaker.SetCP(FCP);
+  FImageMaker.CreateFilter;
+  FFullHeight := fcp.Height;
   CalcBufferSize;
+  ChooseSlices;
+  slices := FNumSlices;
+  memory := MemoryFor(FFullHeight) + int64(12) * fcp.Width * FFullHeight;
+end;
 
-  try
-    TrimWorkingSet;
-    if SingleBuffer then
-      TimeTrace(Format(TextByKey('common-trace-allocating'), [BucketSize * 16 / 1048576]))
-    else
-      TimeTrace(Format(TextByKey('common-trace-allocating'), [BucketSize * (32 + fcp.ReactionMemory) / 1048576]));
+function TBaseRenderer.SliceTop(i: integer): integer;
+begin
+  Result := Min(i * FSliceRows, FFullHeight - FSliceRows);
+end;
 
-    AllocateBuckets;
+function TBaseRenderer.InitBuffers: boolean;     // false: there is not enough memory even for a slice
+var
+  ready: boolean;
+  p: TRowPlanes;
+  space: int64;
+  i: integer;
+begin
+  Result := true;
+  CalcBufferSize;
+  if FRenderOver and (Buckets <> nil) then exit;
+  FImageMaker.SetBucketData(nil, 0, 0, 64, 0);
+  ForgetPlanes;
+  FStored := Planes;
+  FreeAndNil(FDisk);
+  TrimWorkingSet;
+  ChooseSlices;
+  repeat
+    if FNumSlices > 1 then TimeTrace(Format(TextByKey('common-trace-slices'), [MemoryFor(FFullHeight) div 1048576, FNumSlices]));
+    TimeTrace(Format(TextByKey('common-trace-allocating'), [MemoryFor(FSliceRows) / 1048576]));
+    BucketHeight := oversample * FSliceRows + 2 * max_gutter_width + 2 * FMargin;
+    ready := true;
+    try
+      AllocateBuckets;
+    except
+      on EOutOfMemory do begin
+        // less than it seemed
+        ForgetPlanes;
+        if FKeepWhole or (FPartial <> nil) or (FSliceRows <= 8) then begin
+          TimeTrace(TextByKey('common-trace-notenoughmemory'));
+          FStop := 1;
+          TrimWorkingSet;
+          exit(false);
+        end;
+        ready := false;
+        FNumSlices := (FFullHeight + FSliceRows div 2 - 1) div (FSliceRows div 2);
+        FSliceRows := (FFullHeight + FNumSlices - 1) div FNumSlices;
+      end;
+    end;
+  until ready;
 
-  except
-    on EOutOfMemory do begin
-      if Assigned(strOutput) then
-        strOutput.Add(error_string);
-      FStop := 1;
-      TrimWorkingSet;
-      exit;
+  if (FNumSlices > 1) and (FKeepBuckets or FKeepDepths or FKeepLayers) then begin
+    // someone will change the settings later: all the counters are needed then
+    p := Planes;
+    space := 0;
+    for i := 0 to p.Count - 1 do inc(space, FWholeRows * TDiskMemory.RowSpace(BucketWidth, p.ItemSize(i)));
+    try
+      FDisk := TDiskMemory.Create(space);
+      FStored := NewPlanes(p, FWholeRows, BucketWidth, FDisk);
+      TimeTrace(Format(TextByKey('common-trace-ondisk'), [space div 1048576]));
+    except
+      on E: Exception do begin
+        FreeAndNil(FDisk);
+        TimeTrace(E.Message);
+        TimeTrace(TextByKey('common-trace-noretouch'));
+      end;
     end;
   end;
 
   // share the buffer with imagemaker
-  FImageMaker.SetBucketData(GetBucketsPtr, BucketWidth, BucketHeight, 64, FMargin);
+  FImageMaker.SetBucketData(Pointer(Buckets), BucketWidth, BucketHeight, 64, FMargin);
+end;
+
+function TBaseRenderer.GetCanUpdate: boolean;
+begin
+  Result := (FNumSlices = 1) or (FDisk <> nil);
+end;
+
+function TBaseRenderer.Planes: TRowPlanes;
+begin
+  Result.Buckets := Buckets;
+  Result.Depths := Depths;
+  Result.Layers := FLayers;
+end;
+
+procedure TBaseRenderer.UsePlanes(const p: TRowPlanes);
+begin
+  Buckets := p.Buckets;
+  Depths := p.Depths;
+  FLayers := p.Layers;
+  FDepthGuide := NoDepths;
+  FBucketsReduced := false;
+end;
+
+procedure TBaseRenderer.ForgetPlanes;
+begin
+  Buckets := nil;
+  Depths := nil;
+  FLayers.Clear;
+  FDepthGuide := NoDepths;
 end;
 
 procedure TBaseRenderer.CalcMargin;
@@ -1172,6 +1174,7 @@ begin
   Result := 0;
   cp := FCP.Clone;
   small := TRenderWorkerST.Create;
+  small.KeepWhole := true;
   try
     if cp.Width >= cp.Height then cp.AdjustScale(SIDE, Max(1, Round(SIDE * cp.Height / cp.Width)))
     else cp.AdjustScale(Max(1, Round(SIDE * cp.Width / cp.Height)), SIDE);
@@ -1219,7 +1222,7 @@ begin
   if fcp.actual_density > 0 then points := points * fcp.actual_density / fcp.sample_density;
   FDepthGuide.Cell := oversample;
   FDepthGuide.Density := BuildDensity(Buckets, oversample,
-    FMiddle * points * SampledSize / (1.0 * Sqr(oversample * oversample) * fcp.Width * fcp.Height));
+    FMiddle * points * SampledSize / (1.0 * Sqr(oversample * oversample) * fcp.Width * FFullHeight));
 end;
 
 procedure TBaseRenderer.Develop(YOffset: integer);
@@ -1236,7 +1239,7 @@ begin
   FNoise.Fit(FMargin div oversample);    // changed after the points were made
   PrepareGuide;
   if FNoise.OnBuckets and not FBucketsReduced then begin
-    if FKeepBuckets then begin
+    if FKeepBuckets or (FDisk <> nil) then begin
       work := nil;
       SetLength(work, Length(Buckets));
       for i := 0 to High(work) do work[i] := Copy(Buckets[i]);
@@ -1266,50 +1269,151 @@ begin
   FImageMaker.Threads := FNumThreads;
   FImageMaker.OnProgress := FOnProgress;
   FImageMaker.CreateImage(YOffset);
-  if work <> Buckets then FImageMaker.SetBucketData(GetBucketsPtr, BucketWidth, BucketHeight, 64, FMargin);
+  if work <> Buckets then FImageMaker.SetBucketData(Pointer(Buckets), BucketWidth, BucketHeight, 64, FMargin);
   layers.Clear;
   FImageMaker.Layers := layers;    // nobody else keeps them
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
-procedure TRenderer.IntermediateSample(imgmkr: TImageMaker);
+procedure TBaseRenderer.CountBatches;
 begin
-  FCP.actual_density := FCP.sample_density * FRenderer.FBatch / FRenderer.FNumBatches;
-  imgmkr.SetCP(FCP);
-  imgmkr.Init;
-  imgmkr.SetBucketData(FRenderer.GetBucketsPtr, FRenderer.BucketWidth, FRenderer.BucketHeight, 64, FRenderer.FMargin);
-  if FCP.HasReactions then imgmkr.Layers := FRenderer.FLayers;
-  imgmkr.CreateImage;
+  FWantBatches := Max(1, Round(sample_density * SampledSize / (oversample * oversample) / (fcp.nbatches * SUB_BATCH_SIZE)));
+  FNumBatches := FWantBatches;
+  FMinBatches := Max(1, Round(FNumBatches * FMinDensity / fcp.sample_density));
+  FFirstBatch := Min(FFirstBatch, FNumBatches);
+  FBatch := FFirstBatch;
+  FHasWindow := true;
+end;
+
+// The counters of a slice: empty, or as they were left
+procedure TBaseRenderer.StartSlice(i: integer);
+begin
+  FSlice := i;
+  FFirstRow := oversample * SliceTop(i);
+  FFirstBatch := 0;
+  FHasWindow := false;
+  FBucketsReduced := false;
+  if FRenderOver then exit;
+  fcp.actual_density := 0;
+  if FPartial <> nil then begin
+    FDepthGuide := NoDepths;
+    if FPartial.Has(psWindow) and (FPartial.Int('slice') = i) then begin
+      FPartial.ReadRows(psWindow, Planes, 0, BucketHeight, BucketWidth);
+      FFirstBatch := FPartial.Int('batch');
+      FPartial.Forget(psWindow);
+    end
+    else if FPartial.Has(psRest) then begin
+      FPartial.ReadRows(psRest, Planes, FFirstRow, FWholeRows, BucketWidth);
+      FFirstBatch := FPartial.Int('rest-batch');
+    end
+    else ClearBuckets;
+    // the file is open as long as there is something to read in it
+    if not FPartial.Has(psRest) or (i = FNumSlices - 1) then FreeAndNil(FPartial);
+  end
+  else ClearBuckets;
+end;
+
+procedure TBaseRenderer.FinishSlice(i: integer);
+begin
+  if FDisk <> nil then begin
+    CopyRows(Planes, FStored, FFirstRow, BucketWidth);
+    exit;
+  end;
+  if FNumSlices > 1 then TimeTrace(TextByKey('common-trace-creating-simple'));
+  fcp.height := FSliceRows;
+  try
+    Develop(SliceTop(i));
+  finally
+    fcp.height := FFullHeight;
+  end;
+end;
+
+procedure TBaseRenderer.DevelopStored;
+var
+  i: integer;
+begin
+  try
+    fcp.height := FSliceRows;
+    for i := 0 to FNumSlices - 1 do begin
+      FFirstRow := oversample * SliceTop(i);
+      UsePlanes(FStored.Part(FFirstRow, BucketHeight));
+      Develop(SliceTop(i));
+    end;
+  finally
+    fcp.height := FFullHeight;
+  end;
 end;
 
 procedure TBaseRenderer.Render;
+var
+  i, first: integer;
+  whole: boolean;
 begin
   if fcp.NumXForms <= 0 then
   begin
     exit;
   end;
   if FStop < 0 then FStop := 0;          // who asked to stop before the beginning has not to wait for the end
+  FHibernated := false;
+  FFullHeight := fcp.Height;
 
   FImageMaker.SetCP(FCP);
   FImageMaker.Init;
 
-  PrepareDepth;
-  FMiddle := 0;
-  InitBuffers;
-  if FStop <> 0 then exit; // memory allocation error?
+  if FPartial = nil then begin
+    PrepareDepth;
+    if not FRenderOver then FMiddle := 0;
+  end;
+  if not InitBuffers then exit;
 
   CreateColorMap;
   Prepare;
-
   CreateCamera;
-  if not FRenderOver then ClearBuckets;
+  first := 0;
+  if FPartial <> nil then begin
+    if FPartial['size'] <> SizeText then raise EPartialRender.Create(TextByKey('partial-other'));
+    first := EnsureRange(FPartial.Int('slice'), 0, FNumSlices);
+    if (FNumSlices > 1) and (FPartial.Int('slices') = 1) then FPartial.UseWindowAsRest;
+    if FPartial.Has(psPixels) then FImageMaker.ReadPixels(FPartial.Open(psPixels));
+    if FPartial.Has(psStore) then begin
+      if FDisk = nil then raise EPartialRender.Create(TextByKey('common-trace-noretouch'));
+      FPartial.ReadRows(psStore, FStored, 0, FWholeRows, BucketWidth);
+    end;
+  end
+  // the slices must agree
+  else if (FNumSlices > 1) and FNoise.Balanced then FMiddle := MiddleDensity;
 
   Operation(opRendering);
 
   StartTime := Now;
   RenderTime := Now;
-  SetPixels;
+  FLastSave := GetTickCount64;
+  whole := true;
+  for i := first to FNumSlices - 1 do begin
+    if (FStop = 0) or (i = first) then StartSlice(i)
+    else begin
+      FSlice := i;
+      FHasWindow := false;
+      whole := false;
+      break;
+    end;
+    SetPixels;
+    if FStop > 0 then begin
+      whole := FBatch >= FWantBatches;
+      if not whole then break;
+    end;
+    if FNumSlices > 1 then FinishSlice(i);
+  end;
   RenderTime := Now - RenderTime;
+
+  if FSaveOnStop then begin
+    if whole then FStop := 0              // it was the last moment: there is nothing left to do later
+    else begin
+      SavePartial;
+      FHibernated := true;
+    end;
+  end;
+  FreeAndNil(FPartial);
 
   if FStop <= 0 then begin
     if fcp.sample_density = fcp.actual_density then
@@ -1317,82 +1421,108 @@ begin
     else
       TimeTrace(Format(TextByKey('common-trace-creating-detailed'), [fcp.actual_density]));
 
-    if (FBufferPath <> '') then begin
-      Operation(opHibernating);
-      Hibernate(FBufferPath);
-    end;
-
     Operation(opSampling);
-    Develop;
+    if FDisk <> nil then DevelopStored
+    else if FNumSlices = 1 then Develop;
+    if FSaveOnStop then FStop := 0;
   end;
 end;
 
-procedure TBaseRenderer.ProcessBuffer(density: double);
-var
-  nsamples: int64;
-  x, y: integer;
-  bucket : TBucket;
-  ptr: TBucketArray;
+///////////////////////////////////////////////////////////////////////////////
+//  Renders left half done
+///////////////////////////////////////////////////////////////////////////////
+
+procedure TBaseRenderer.StopAndSave;
 begin
-  if fcp.NumXForms <= 0 then exit;
-  if FStop < 0 then FStop := 0;          // who asked to stop before the beginning has not to wait for the end
+  FSaveOnStop := true;
+  FStop := 1;
+end;
 
-  FImageMaker.SetCP(FCP);
-  FImageMaker.Init;
+function TBaseRenderer.SaveIsDue: boolean;
+begin
+  Result := (FSaveEvery > 0) and (FPartialFile <> '') and (GetTickCount64 - FLastSave >= QWord(FSaveEvery) * 1000);
+end;
 
-  InitBuffers;
-  if FStop <> 0 then exit; // memory allocation error?
+// what must be the same when the render is resumed
+function TBaseRenderer.SizeText: string;
+begin
+  Result := Format('%dx%d %d %d %s', [fcp.Width, FFullHeight, BucketWidth, FWholeRows, Planes.Text]);
+end;
 
-  CreateColorMap;
-  Prepare;
-
-  CreateCamera;
-  if not FRenderOver then ClearBuckets;
-
-  Operation(opSampling);
-
-  StartTime := Now;
-  RenderTime := Now;
-  //////////////// <SetPixels>
-  Randomize;
-
-  NSamples := Round(sample_density * NrSlices * SampledSize / (oversample * oversample));
-  FNumBatches := Round(nsamples / (fcp.nbatches * SUB_BATCH_SIZE));
-  if FNumBatches = 0 then FNumBatches := 1;
-  FMinBatches := Round(FNumBatches * FMinDensity / fcp.sample_density);
-  if FMinBatches = 0 then FMinBatches := 1;
-
-  ptr := TBucketArray(GetBucketsPtr);
-  if (assigned(FCopyBuffer)) then begin
-    for y := 0 to BucketHeight - 1 do
-    for x := 0 to BucketWidth - 1 do
-    begin
-      FCopyBuffer(@bucket, x, y);
-      ptr[y, x].red := bucket.red;
-      ptr[y, x].green := bucket.green;
-      ptr[y, x].blue := bucket.blue;
-      ptr[y, x].count := bucket.count;
-    end;
-
+procedure TBaseRenderer.SavePartial;
+var
+  header: TStringList;
+  writer: TPartialWriter;
+  sizes: array[0..3] of int64;
+  now_: TRowPlanes;
+  rest: boolean;
+  done: double;
+begin
+  if FPartialFile = '' then raise EPartialRender.Create('no file for the partial render');
+  now_ := Planes;
+  rest := (FPartial <> nil) and FPartial.Has(psRest);
+  FillChar(sizes, SizeOf(sizes), 0);
+  if FDisk <> nil then sizes[Ord(psStore)] := FStored.RowSize(BucketWidth) * FWholeRows
+  else if FNumSlices > 1 then begin
+    // those of the slices that are ready
+    if FSlice > 0 then sizes[Ord(psPixels)] := FImageMaker.PixelSize;
   end;
-  FBatch := FNumBatches;
+  if FHasWindow then sizes[Ord(psWindow)] := now_.RowSize(BucketWidth) * BucketHeight;
+  if rest then sizes[Ord(psRest)] := now_.RowSize(BucketWidth) * FWholeRows;
+  TimeTrace(Format(TextByKey('common-trace-saving-partial'), [FPartialFile]));
 
-  fcp.actual_density := density;
-
-  Progress(0);
-  //////////////// </SetPixels>
-  RenderTime := Now - RenderTime;
-
-  if FStop <= 0 then begin
-    if fcp.sample_density = fcp.actual_density then
-      TimeTrace(TextByKey('common-trace-creating-simple'))
-    else
-      TimeTrace(Format(TextByKey('common-trace-creating-detailed'), [fcp.actual_density]));
-
-    //Operation(opSampling);
-    Develop;
+  header := TStringList.Create;
+  writer := nil;
+  try
+    header.Assign(FExtra);
+    header.Values['size'] := SizeText;
+    header.Values['slices'] := IntToStr(FNumSlices);
+    header.Values['slice-rows'] := IntToStr(FSliceRows);
+    header.Values['slice'] := IntToStr(FSlice);
+    header.Values['batch'] := IntToStr(FBatch);
+    if rest then header.Values['rest-batch'] := FPartial['rest-batch'];
+    done := FSlice;
+    if FHasWindow then done := done + FBatch / FWantBatches;
+    if rest then done := done + (FNumSlices - FSlice - Ord(FHasWindow)) * FPartial.Int('rest-batch') / FWantBatches;
+    header.Values['done'] := NumberToText(done / FNumSlices);
+    header.Values['depth-middle'] := NumberToText(FDepthMiddle);
+    header.Values['depth-scale'] := NumberToText(FDepthScale);
+    header.Values['middle-density'] := NumberToText(FMiddle);
+    header.Values['noise'] := NoiseToText(FNoise);
+    header.Values['reserve'] := IntToStr(FReserve);
+    header.Values['keep'] := IntToStr(Ord(FKeepBuckets) + 2 * Ord(FKeepDepths) + 4 * Ord(FKeepLayers));
+    writer := TPartialWriter.Create(FPartialFile, FFlameText, header, sizes);
+    if sizes[Ord(psPixels)] > 0 then FImageMaker.WritePixels(writer.Stream);
+    if FDisk <> nil then WriteRows(writer.Stream, FStored, BucketWidth);
+    if FHasWindow then WriteRows(writer.Stream, now_, BucketWidth);
+    if rest then FPartial.CopyTo(writer.Stream, psRest);
+    // it may be the file that is about to be replaced
+    FreeAndNil(FPartial);
+    writer.Finish;
+    if rest then FPartial := TPartialRender.Create(FPartialFile);
+  finally
+    writer.Free;
+    header.Free;
   end;
+  FLastSave := GetTickCount64;
+end;
 
+procedure TBaseRenderer.ResumeFrom(partial: TPartialRender);
+var
+  keep: integer;
+begin
+  // if it is refused, it still belongs to the caller
+  if not NoiseFromText(partial['noise'], FNoise) then raise EPartialRender.Create(TextByKey('partial-other'));
+  FreeAndNil(FPartial);
+  FPartial := partial;
+  FReserve := partial.Int('reserve');
+  keep := partial.Int('keep');
+  FKeepBuckets := keep and 1 <> 0;
+  FKeepDepths := keep and 2 <> 0;
+  FKeepLayers := keep and 4 <> 0;
+  FDepthMiddle := partial.Number('depth-middle');
+  FDepthScale := partial.Number('depth-scale');
+  FMiddle := partial.Number('middle-density');
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -1424,32 +1554,12 @@ begin
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
-procedure TRenderer.ProcessBuffer(density: double);
-begin
-  if assigned(FRenderer) then
-    FRenderer.Free;
-
-  assert(Fmaxmem=0);
-   if FNrThreads <= 1 then
-    FRenderer := TRenderWorkerST.Create
-   else begin
-    FRenderer := TRenderWorkerMT.Create;
-    FRenderer.NumThreads := FNrThreads;
-   end;
-
-  FRenderer.SetCP(FCP);
-  FRenderer.OnProgress := FOnProgress;
-  FRenderer.OnOperation := FOnOperation;
-  FRenderer.CopyBufferCallback := FCopyBuffer;
-  FRenderer.BufferPath := '';
-  FRenderer.ProcessBuffer(density);
-end;
 procedure TRenderer.Render;
 begin
   if assigned(FRenderer) then
     FRenderer.Free;
 
-  assert(Fmaxmem=0);
+    if FNrThreads = 0 then FNrThreads := PreviewThreads;
     if FNrThreads <= 1 then
       FRenderer := TRenderWorkerST.Create
 
@@ -1461,7 +1571,6 @@ begin
   FRenderer.SetCP(FCP);
   FRenderer.OnProgress := FOnProgress;
   FRenderer.OnOperation := FOnOperation;
-  FRenderer.BufferPath := FBufferPath;
   FRenderer.Render;
 end;
 
@@ -1470,11 +1579,6 @@ procedure TRenderer.Stop;
 begin
   if assigned(FRenderer) then
     FRenderer.Stop;
-end;
-
-procedure TRenderer.Hibernate(fileName: string);
-begin
-  FRenderer.Hibernate(fileName);
 end;
 
 function TRenderer.GetTransparentImage: TPngObject;

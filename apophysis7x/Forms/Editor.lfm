@@ -1563,9 +1563,9 @@ object EditForm: TEditForm
               OnClick = bClearClick
             end
             object txtSearchBox: TEdit
-              Left = 45
+              Left = 60
               Top = 5
-              Width = 217
+              Width = 202
               Height = 21
               Anchors = [akLeft, akTop, akRight]
               TabOrder = 0
@@ -1621,50 +1621,31 @@ object EditForm: TEditForm
               OnChange = cbXaosOfChange
               TabOrder = 3
             end
-            object vleChaos: TValueListEditor
+            object gridXaos: TStringGrid
               Left = 0
               Top = 32
               Width = 290
-              Height = 336
-              Align = alCustom
+              Height = 385
               Anchors = [akLeft, akTop, akRight, akBottom]
+              ColCount = 3
+              FixedCols = 0
+              Options = [goFixedVertLine, goFixedHorzLine, goVertLine, goHorzLine, goEditing, goThumbTracking]
+              ParentShowHint = False
               PopupMenu = ChaosPopup
+              RowCount = 2
               ScrollBars = ssVertical
+              ShowHint = True
               TabOrder = 0
-              TitleCaptions.Strings = (
-                'Path'
-                'Weight modifier')
-              OnDblClick = VEVarsDblClick
-              OnDrawCell = VleChaosDrawCell
-              OnExit = vleChaosExit
-              OnKeyPress = vleChaosKeyPress
-              OnMouseDown = VEVarsMouseDown
-              OnMouseMove = VEVarsMouseMove
-              OnMouseUp = VEVarsMouseUp
-              OnValidate = vleChaosValidate
-            end
-            object optFrom: TRadioButton
-              Left = 0
-              Top = 398
-              Width = 291
-              Height = 17
-              Anchors = [akLeft, akRight, akBottom]
-              Caption = 'View links as "from"'
-              TabOrder = 2
-              TabStop = True
-              OnClick = mnuChaosViewFromClick
-            end
-            object optTo: TRadioButton
-              Left = 0
-              Top = 374
-              Width = 291
-              Height = 17
-              Anchors = [akLeft, akRight, akBottom]
-              Caption = 'View links as "to"'
-              Checked = True
-              TabOrder = 1
-              TabStop = True
-              OnClick = mnuChaosViewToClick
+              OnDblClick = gridXaosDblClick
+              OnDrawCell = gridXaosDrawCell
+              OnExit = gridXaosExit
+              OnKeyPress = gridXaosKeyPress
+              OnMouseDown = gridXaosMouseDown
+              OnMouseMove = gridXaosMouseMove
+              OnMouseUp = gridXaosMouseUp
+              OnResize = gridXaosResize
+              OnSelectEditor = gridXaosSelectEditor
+              OnValidateEntry = gridXaosValidateEntry
             end
           end
         end
@@ -1998,28 +1979,15 @@ object EditForm: TEditForm
     end
   end
   object ChaosPopup: TPopupMenu
+    OnPopup = ChaosPopupPopup
     Left = 353
     Top = 241
-    object mnuChaosViewTo: TMenuItem
-      Caption = 'View as "&to"'
-      Checked = True
-      RadioItem = True
-      OnClick = mnuChaosViewToClick
-    end
-    object mnuChaosViewFrom: TMenuItem
-      Caption = 'View as "&from"'
-      RadioItem = True
-      OnClick = mnuChaosViewFromClick
-    end
     object mnuChaosRebuild: TMenuItem
       Caption = 'Rebuild xaos links'
       Checked = True
       Hint = 'Rebuild xaos links when deleting transforms'
       Visible = False
       OnClick = mnuChaosRebuildClick
-    end
-    object N9: TMenuItem
-      Caption = '-'
     end
     object mnuChaosClearAll: TMenuItem
       Caption = '&Clear all'

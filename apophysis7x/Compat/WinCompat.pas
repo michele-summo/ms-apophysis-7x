@@ -51,6 +51,10 @@ procedure EnterCriticalSection(var cs: TRTLCriticalSection);
 procedure LeaveCriticalSection(var cs: TRTLCriticalSection);
 procedure CopyMemory(dst, src: Pointer; n: PtrInt);
 procedure Sleep(ms: Cardinal);
+// Waits for a thread without doing anything else. In the main thread TThread.WaitFor also runs what other
+// threads have queued: a window could start again the very calculation that is waiting.
+// Only for threads that never call Synchronize and have no OnTerminate.
+procedure WaitOnly(thread: TThread);
 procedure OutputDebugString(s: PChar);
 function GetLastError: Integer;
 function ShellExecute(wnd: THandle; op, fileName, params, dir: PChar; show: Integer): PtrInt;
@@ -61,6 +65,16 @@ procedure GetLocaleFormatSettings(lcid: Integer; var fs: TFormatSettings);
 
 implementation
 uses dynlibs, FileUtil, LazFileUtils;
+
+procedure WaitOnly(thread: TThread);
+begin
+  {$ifdef MSWINDOWS}
+  WaitForSingleObject(thread.Handle, INFINITE);
+  {$else}
+  while not thread.Finished do SysUtils.Sleep(1);
+  thread.WaitFor;        // it has ended: only its resources are released
+  {$endif}
+end;
 
 {$ifdef MSWINDOWS}
 type

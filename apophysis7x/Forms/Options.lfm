@@ -122,9 +122,9 @@ object OptionsForm: TOptionsForm
       Caption = 'File name:'
     end
     object txtSoundFile: TEdit
-      Left = 80
+      Left = 114
       Top = 27
-      Width = 177
+      Width = 143
       Height = 21
       HelpContext = 1000
       ParentShowHint = False
@@ -249,6 +249,28 @@ object OptionsForm: TOptionsForm
         Caption = 'Show extended render statistics'
         TabOrder = 7
       end
+      object pnlPreviewThreads: TLabel
+        Left = 8
+        Top = 120
+        Width = 105
+        Height = 21
+        Cursor = crArrow
+        Caption = 'Preview threads'
+        ParentShowHint = False
+        ShowHint = True
+        AutoSize = False
+        Layout = tlCenter
+      end
+      object cbPreviewThreads: TComboBox
+        Left = 112
+        Top = 120
+        Width = 113
+        Height = 21
+        Style = csDropDownList
+        ParentShowHint = False
+        ShowHint = True
+        TabOrder = 10
+      end
       object pnlMultithreading: TLabel
         Left = 8
         Top = 92
@@ -267,22 +289,7 @@ object OptionsForm: TOptionsForm
         Width = 113
         Height = 21
         Style = csDropDownList
-        ItemIndex = 0
         TabOrder = 9
-        Text = 'Off'
-        Items.Strings = (
-          'Off'
-          '2'
-          '3'
-          '4'
-          '5'
-          '6'
-          '7'
-          '8'
-          '9'
-          '10'
-          '11'
-          '12')
       end
       object pnlPNGTransparency: TLabel
         Left = 8
@@ -298,15 +305,15 @@ object OptionsForm: TOptionsForm
       end
       object grpGuidelines: TGroupBox
         Left = 8
-        Top = 124
+        Top = 146
         Width = 217
-        Height = 141
+        Height = 124
         Anchors = [akLeft, akTop, akBottom]
         Caption = 'Guidelines'
         TabOrder = 14
         object cbGL: TCheckBox
           Left = 8
-          Top = 8
+          Top = 2
           Width = 193
           Height = 17
           Caption = 'Enable'
@@ -315,9 +322,9 @@ object OptionsForm: TOptionsForm
         end
         object pnlCenterLine: TPanel
           Left = 112
-          Top = 33
+          Top = 22
           Width = 97
-          Height = 21
+          Height = 19
           Cursor = crHandPoint
           BevelOuter = bvNone
           Color = clBlack
@@ -334,9 +341,9 @@ object OptionsForm: TOptionsForm
         end
         object pnlThirdsLine: TPanel
           Left = 112
-          Top = 57
+          Top = 43
           Width = 97
-          Height = 21
+          Height = 19
           Cursor = crHandPoint
           BevelOuter = bvNone
           Color = clBlack
@@ -353,9 +360,9 @@ object OptionsForm: TOptionsForm
         end
         object pnlGRLine: TPanel
           Left = 112
-          Top = 81
+          Top = 64
           Width = 97
-          Height = 21
+          Height = 19
           Cursor = crHandPoint
           BevelOuter = bvNone
           Color = clBlack
@@ -372,9 +379,9 @@ object OptionsForm: TOptionsForm
         end
         object pnlCenter: TLabel
           Left = 8
-          Top = 33
+          Top = 22
           Width = 105
-          Height = 21
+          Height = 19
           Cursor = crArrow
           Caption = 'Center'
           ParentShowHint = False
@@ -384,9 +391,9 @@ object OptionsForm: TOptionsForm
         end
         object pnlThirds: TLabel
           Left = 8
-          Top = 57
+          Top = 43
           Width = 105
-          Height = 21
+          Height = 19
           Cursor = crArrow
           Caption = 'Thirds'
           ParentShowHint = False
@@ -396,9 +403,9 @@ object OptionsForm: TOptionsForm
         end
         object pnlGoldenRatio: TLabel
           Left = 8
-          Top = 81
+          Top = 64
           Width = 105
-          Height = 21
+          Height = 19
           Cursor = crArrow
           Caption = 'Golden ratio'
           ParentShowHint = False

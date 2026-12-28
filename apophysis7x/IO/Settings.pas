@@ -745,18 +745,12 @@ begin
         MainPreviewScale := 1.2;
       end;
 
-      if Registry.ValueExists('NrTreads') then begin
-        NrTreads := Registry.ReadInteger('NrTreads');
-        if NrTreads <= 0 then NrTreads := 1;
-      end else begin
-        NrTreads := 1;
-      end;
-      if Registry.ValueExists('UseNrThreads') then begin
-        UseNrThreads := Registry.ReadInteger('UseNrThreads');
-        if UseNrThreads <= 0 then UseNrThreads := 1;
-      end else begin
-        UseNrThreads := 1;
-      end;
+      // the versions before 1.8 wrote 1 there without being asked: only a choice is kept
+      NrTreads := 0;
+      if Registry.ValueExists('RenderThreads') then NrTreads := Max(0, Registry.ReadInteger('RenderThreads'))
+      else if Registry.ValueExists('NrTreads') and (Registry.ReadInteger('NrTreads') > 1) then NrTreads := Registry.ReadInteger('NrTreads');
+      NrPreviewThreads := 0;
+      if Registry.ValueExists('PreviewThreads') then NrPreviewThreads := Max(0, Registry.ReadInteger('PreviewThreads'));
 
       if Registry.ValueExists('InternalBitsPerSample') then begin
         InternalBitsPerSample := Registry.ReadInteger('InternalBitsPerSample');
@@ -880,8 +874,8 @@ begin
       ShowTransparency := False;
       MainPreviewScale := 1.2;
       ExtendMainPreview := true;
-      NrTreads := 1;
-      UseNrThreads := 1;
+      NrTreads := 0;
+      NrPreviewThreads := 0;
       InternalBitsPerSample := 0;
       AutoOpenLog := false;
       ClassicListMode := true;
@@ -1377,8 +1371,8 @@ begin
       Registry.WriteBool('ShowRenderStats', ShowRenderStats);
       Registry.WriteBool('LowerRenderPriority', LowerRenderPriority);
 
-      Registry.WriteInteger('NrTreads', NrTreads);
-      Registry.WriteInteger('UseNrThreads', UseNrThreads);
+      Registry.WriteInteger('RenderThreads', NrTreads);
+      Registry.WriteInteger('PreviewThreads', NrPreviewThreads);
       Registry.WriteInteger('InternalBitsPerSample', InternalBitsPerSample);
     end;
     Registry.CloseKey;

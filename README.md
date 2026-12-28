@@ -5,7 +5,7 @@ If you are interested in Fractals, please visit https://www.michelesummo.it
 
 Fork of: https://github.com/xyrus02/apophysis-7x and https://github.com/xyrus02/apophysis-plugins
 
-Version 1.7. Adds pre-linked transforms, xaos between groups, more plugins, noise reduction, color reactions, WebP images, a new look that follows the scale of the screen, seven languages, a command line and builds for Windows and Linux.
+Version 1.8. Adds pre-linked transforms, xaos between groups, more plugins, noise reduction, color reactions, WebP images, a new look that follows the scale of the screen, seven languages, a command line and builds for Windows and Linux.
 
 ## Command line
 
@@ -103,7 +103,7 @@ the gradient reactions 8 more for each group.
 
 ## Xaos between groups
 
-In the *Xaos* tab of the editor, *Between groups* sets how often a transform of one group is followed by one of another. It multiplies the xaos
+The *Xaos* tab of the editor has two columns, from each transform to the selected one and from the selected one to each. *Between groups* sets how often a transform of one group is followed by one of another. It multiplies the xaos
 between the single transforms. The flame saves only what is not 1, as `group_chaos="A-B:0/B-A:2.5"` (from A to B never, from B to A two and a half
 times as often); other programs ignore it.
 
@@ -149,9 +149,37 @@ cloud, with points at every distance in the same place, and in flat flames, the 
     ApophysisMS flame.flame -o image.png -w 1920 -q 200 --noise adaptive --noise-points 30 --noise-space 3d
 
 In the render window, *Settings and preview...* calculates a small picture with the quality of the final one, so the grain is
-the same, and shows it next to the original while the parameters change. With *Post-process after completion*, the same
-window works on the finished picture, without calculating the points again. If detail is missing, a higher quality is still
+the same, and shows it next to the original while the parameters change. With *Post-process after completion*, all these
+options are also beside the finished picture, together with gamma, brightness and the others: they can be changed as many times as needed,
+compared with the original and saved, without calculating the points again. If detail is missing, a higher quality is still
 the only way to get it.
+
+## Large and long renders
+
+**Memory.** The counters take 32 bytes for each point of the picture multiplied by the square of the oversample, and the noise reduction and the
+reactions need more. Before it starts, Apophysis looks at how much memory is free (on Linux also at the limits of services and
+containers). If it is not enough, the picture is calculated in horizontal parts, one at a time. All the points are calculated again
+for each part, so with 5 parts it takes about 5 times as long, but the result is the same and the program is not stopped by the system.
+The render window says it before the start. *Memory limit*, or `--memory` with a number of MB, lets it use less than what is free.
+
+With *Post-process after completion* all the counters are needed at the end: those that do not fit in the memory go to a temporary file in
+`~/.cache/apophysis-ms` (in the temporary folder on Windows). 1 GB of the disk is always left free; without room for the file the picture is made
+anyway, but it cannot be post-processed.
+
+**Completing a render later.** *Finish later*, in the render window, stops the render and saves what was calculated in a file `.aporender`
+beside the image; *Resume a render...* goes on from there, even after a restart or on another computer. The file has the flame and all the settings,
+and is as large as the counters. It is removed when the image is written. From the command line:
+
+    ApophysisMS flame.flame -o image.png -q 5000 --partial image.aporender --save-every 30
+    ApophysisMS --resume image.aporender
+
+With `--partial`, Ctrl+C and the requests to end of the system (SIGTERM) save it too. `--stop-after N` stops after N minutes, and the
+program ends with code 3. On a server, this renders two hours every night until the image is ready:
+
+    ApophysisMS --resume image.aporender --stop-after 120 --threads 3
+
+**Threads.** The options have one number for the final render and one for the previews; at the start both are *All*, one thread for each processor.
+In the command line it is `--threads`.
 
 ## Plugins
 
@@ -177,8 +205,14 @@ The Delphi project has been removed, and with it the scripts, which needed the c
 The threads that calculate never touch windows or bitmaps, which belong to the main thread: they write the pixels in their own memory
 (`Rendering/ImageMaker.pas`) and the main thread makes the bitmap from them. A render is paused and stopped with flags that its threads
 read between a batch of points and the next, never by suspending a thread from outside.
+Who waits for the calculating threads uses `WaitOnly` (`Compat/WinCompat.pas`): in the main thread `TThread.WaitFor` also runs what is queued for the windows,
+which could start the same preview again while it is being calculated.
+
+Every render follows the same path (`TBaseRenderer.Render`): one or more slices, each a window on the rows of the whole grid of counters.
+`Rendering/RenderStore.pas` has the counters on the disk, which are memory-mapped rows that look like ordinary arrays, and the format of the half-done renders.
 
 ## Tests
 
 `linux/test.sh` runs the unit tests, `linux/test-cli.sh` tests the command line, and `plugin_build/tests/plugcheck.c`
-compares the results of two builds of the plugins on Windows (or Wine).
+compares the results of two builds of the plugins on Windows (or Wine). `linux/test.sh Memoria Rendering` runs only those groups, and
+`APO_ONLY=HalfDoneInTheRenderWindow linux/test.sh Rendering` a single test.

@@ -139,7 +139,7 @@ begin
   Renderer := TRenderThread.Create; // Hmm... Why do we use RenderThread here, anyway? :-\
   Renderer.TargetHandle := Handle;
   Renderer.OnProgress := OnProgress;
-  Renderer.NrThreads := NrTreads;
+  Renderer.NrThreads := PreviewThreads;
   if TraceLevel > 0 then Renderer.Output := TraceForm.FullscreenTrace.Lines;
   Renderer.SetCP(cp);
 

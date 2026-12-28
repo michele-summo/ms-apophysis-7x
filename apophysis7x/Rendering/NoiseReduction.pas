@@ -154,7 +154,7 @@ procedure ReducePixels(pixels: TNoisePixels; const depths: TDepthGuide; width, h
 implementation
 
 uses
-  Types, Classes, SysUtils, Math, FastMath;
+  Types, Classes, SysUtils, Math, FastMath, WinCompat;
 
 const
   STEPS = 4;    // kernels for each bucket of radius
@@ -872,7 +872,7 @@ begin
   problem := '';
   for i := 0 to High(threads) do threads[i].Start;
   for i := 0 to High(threads) do begin
-    threads[i].WaitFor;
+    WaitOnly(threads[i]);
     if (threads[i].FatalException is Exception) and (problem = '') then
       problem := Exception(threads[i].FatalException).Message;
     threads[i].Free;
