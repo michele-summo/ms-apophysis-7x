@@ -1431,8 +1431,8 @@ begin
         RenderCp.center[0] := gCenterX ;
         RenderCp.center[1] := -gCenterY ;
         RenderCp.background[0] := EditorBkgColor and $ff;
-        RenderCp.background[1] := (EditorBkgColor and $ff00) shl 8;
-        RenderCp.background[2] := (EditorBkgColor and $ff0000) shl 16;
+        RenderCp.background[1] := (EditorBkgColor and $ff00) shr 8;
+        RenderCp.background[2] := (EditorBkgColor and $ff0000) shr 16;
         Render.SetCP(RenderCp);
         Render.Render;
 

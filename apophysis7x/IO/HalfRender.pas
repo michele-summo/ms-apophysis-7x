@@ -25,7 +25,7 @@ function HalfNameFor(const imageName: string): string;
 implementation
 
 uses
-  Math, Global, ImageFormats, Main;
+  Math, Global, ImageFormats, Main, ToneTuning;
 
 function HalfNameFor(const imageName: string): string;
 begin
@@ -48,6 +48,8 @@ begin
 end;
 
 function FlameOfHalf(partial: TPartialRender; out half: THalfRender): TControlPoint;
+var
+  tones: TTones;
 begin
   half.ImageName := partial['image'];
   half.Width := partial.Int('width');
@@ -70,6 +72,8 @@ begin
     Result.spatial_oversample := half.Oversample;
     Result.spatial_filter_radius := half.Filter;
     Result.Transparency := half.Transparent;
+    // chosen when the points were ready: a complete file has them
+    if tones.FromText(partial['tones']) then tones.Give(Result);
   except
     Result.Free;
     raise;

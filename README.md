@@ -5,7 +5,7 @@ If you are interested in Fractals, please visit https://www.michelesummo.it
 
 Fork of: https://github.com/xyrus02/apophysis-7x and https://github.com/xyrus02/apophysis-plugins
 
-Version 1.8. Adds pre-linked transforms, xaos between groups, more plugins, noise reduction, color reactions, WebP images, a new look that follows the scale of the screen, seven languages, a command line and builds for Windows and Linux.
+Version 2.0. Adds pre-linked transforms, xaos between groups, more plugins, noise reduction with automatic settings, compressed RAW renders, filters between fractal and background, color reactions, WebP images, a new look that follows the scale of the screen, seven languages, a command line and builds for Windows and Linux.
 
 ## Command line
 
@@ -31,6 +31,9 @@ image. The size of a flame can be changed in *Adjust > Image size*, and that of 
 | WebP | the percentage is chosen, or without loss | yes |
 | JPEG | the percentage is chosen | no |
 | BMP | none | in a second file |
+
+*Transparent background*, in the render window, or `--transparent`, leaves the background out: without it the image has the colour of the
+background that the flame has.
 
 From the command line, the extension of the output chooses the format; `--image-quality N` (1-100) is for JPEG and WebP, `--lossless`
 for WebP. The program writes WebP with [libwebp](https://developers.google.com/speed/webp): on Linux that of the system (package
@@ -61,6 +64,27 @@ command line is always in English.
 The texts are in `apophysis7x/Languages/<code>.txt`, one `key=text` for each line, and the English ones in
 `apophysis7x/Core/Translation.pas`. After a change run `linux/languages.sh`, which makes `Resources/languages.res` again. What is
 missing from a language appears in English. The `.xml` files of Apophysis 7X still work, in a folder `Languages` beside the program.
+
+## Fractal and background
+
+*View > Fractal and background...*, or *Background...* in the retouch, makes the two act on each other. Everything is off until it is asked for, and
+nothing happens if the picture is transparent: there would be no background. *Automatic* chooses all the values from the light and the colours
+of the picture: light on dark backgrounds, a shadow on bright ones. Then each of them can be changed.
+
+| `--backdrop` | Range (default) | What it does |
+|---|---|---|
+| `light` | 0-200 % (0) | the fractal lights up the background around it, with its colours |
+| `light-size` | 1-200 (25) | how far the light arrives |
+| `shadow` | 0-100 % (0) | the fractal casts a shadow on the background |
+| `shadow-size`, `shadow-distance` | 1-200 (10), 0-100 (8) | how soft it is, and how far the background is |
+| `shadow-angle` | 0-359 (45) | direction: 0 right, 90 down, 180 left, 270 up |
+| `reflection` | 0-100 % (0) | the thinnest parts of the fractal take the colour of the background, with the same light |
+| `blend`, `blend-strength` | (`normal`), 0-100 % (100) | how the colours are put together: `normal`, `add`, `screen`, `multiply`, `overlay`, `difference` |
+
+The lengths are in thousandths of the picture, so a preview looks like the final render. The flame saves them, as `backdrop="light=60/light-size=30"`.
+
+    ApophysisMS flame.flame -o image.png --backdrop auto
+    ApophysisMS flame.flame -o image.png --backdrop light=80/light-size=40/blend=screen/blend-strength=50
 
 ## Color reactions
 
@@ -129,6 +153,7 @@ Each algorithm has its own parameters, kept when another one is chosen; *Default
 | `--noise-points` | adaptive | 2-200 (16) | points gathered in each disc: more of them, smoother picture |
 | `--noise-spread` | adaptive | 1-20 pixels (8) | widest disc: lower it if thin lines fade |
 | `--noise-minimum` | adaptive | 0-30 tenths of a pixel (0) | narrowest disc: it softens the dense parts too |
+| `--noise-uniform` | adaptive | 0-100 (60) | evenness of the background: where the points are very few, wider discs instead of blotches; 0 is as in version 1.8 |
 | `--noise-strength` | nlm, bilateral | 1-100 (50; 25 in `adaptive+nlm`) | how different the pixels averaged together can be |
 | `--noise-radius` | nlm, bilateral, median | 1-12 (8), 1-20 (8), 1-5 (2) pixels | how far they are searched |
 | `--noise-patch` | nlm | 1-3 pixels (1) | area compared: 1 for grain, 3 for regular textures |
@@ -147,6 +172,19 @@ those at another distance from the camera count less, so what is in front does n
 cloud, with points at every distance in the same place, and in flat flames, the result is close to that in 2D.
 
     ApophysisMS flame.flame -o image.png -w 1920 -q 200 --noise adaptive --noise-points 30 --noise-space 3d
+
+**Automatic choice.** *Automatic*, in the noise window and in the retouch, tries the algorithms and their parameters on the flame and takes the best ones:
+it calculates some more points in a few areas, and looks at which settings foresee them best. It usually takes less than half a minute, and can be stopped.
+The values that it finds can then be changed; a picture that has almost no noise is left as it is. *Remove the noise from* says where: the whole picture, the parts with few points, the
+dense ones, or an area drawn with the mouse on the picture; outside the area nothing changes. From the command line:
+
+    ApophysisMS flame.flame -o image.png --noise auto --noise-where sparse
+    ApophysisMS flame.flame -o image.png --noise adaptive --noise-where 0,0,50,100    # left, top, right, bottom, in percent
+
+**Everything automatic.** The retouch has *Automatic tones*, which chooses brightness, gamma, contrast and vibrancy, and *All automatic*, which goes on with the noise.
+The render window can do it alone at the end of each render (*Automatic*, under *At the end*): noise, or tones and noise. The flame is not changed.
+From the command line it is `--tones auto`, or `--tones 4,4,1,1` to give them. The program writes the options that it has
+chosen, to use them again. The filter radius is always up to the user.
 
 In the render window, *Settings and preview...* calculates a small picture with the quality of the final one, so the grain is
 the same, and shows it next to the original while the parameters change. With *Post-process after completion*, all these
@@ -167,8 +205,8 @@ With *Post-process after completion* all the counters are needed at the end: tho
 anyway, but it cannot be post-processed.
 
 **Completing a render later.** *Finish later*, in the render window, stops the render and saves what was calculated in a file `.aporender`
-beside the image; *Resume a render...* goes on from there, even after a restart or on another computer. The file has the flame and all the settings,
-and is as large as the counters. It is removed when the image is written. From the command line:
+beside the image; *Open a RAW...* goes on from there, even after a restart or on another computer. The file has the flame and all the settings;
+it is compressed without any loss. It is removed when the image is written. From the command line:
 
     ApophysisMS flame.flame -o image.png -q 5000 --partial image.aporender --save-every 30
     ApophysisMS --resume image.aporender
@@ -177,6 +215,16 @@ With `--partial`, Ctrl+C and the requests to end of the system (SIGTERM) save it
 program ends with code 3. On a server, this renders two hours every night until the image is ready:
 
     ApophysisMS --resume image.aporender --stop-after 120 --threads 3
+
+**RAW.** *Save the RAW*, in the render window, or `--raw`, saves the counters of a render, with the flame and all the settings, in a file `.aporender`, compressed
+without any loss. *Open a RAW...* opens it in the retouch: tones, background and noise can be changed and saved without rendering again.
+A render that was stopped gives a RAW too: when it is opened, it can be completed, or retouched as it is. From the command line:
+
+    ApophysisMS flame.flame -o image.png -q 1000 --raw image.aporender
+    ApophysisMS --develop image.aporender -o other.webp --noise auto --tones auto --transparent
+
+**During the render** what is done at the end can still be changed: noise reduction, automatic settings, transparent background, RAW, retouch and shutdown.
+What would change the points, such as size and quality, cannot.
 
 **Threads.** The options have one number for the final render and one for the previews; at the start both are *All*, one thread for each processor.
 In the command line it is `--threads`.
@@ -215,4 +263,5 @@ Every render follows the same path (`TBaseRenderer.Render`): one or more slices,
 
 `linux/test.sh` runs the unit tests, `linux/test-cli.sh` tests the command line, and `plugin_build/tests/plugcheck.c`
 compares the results of two builds of the plugins on Windows (or Wine). `linux/test.sh Memoria Rendering` runs only those groups, and
-`APO_ONLY=HalfDoneInTheRenderWindow linux/test.sh Rendering` a single test.
+`APO_ONLY=HalfDoneInTheRenderWindow linux/test.sh Rendering` a single test. Among the groups, `Raw` is about the files of the counters, `Automatico` and
+`Scelte` about the automatic settings (`Scelte` compares them with the best ones found by hand), `Sfondo` about the filters between fractal and background.

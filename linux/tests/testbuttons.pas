@@ -5,7 +5,7 @@ unit testbuttons;
 interface
 uses {$ifdef MSWINDOWS}Windows,{$else}qt5,{$endif} Classes, SysUtils, Math, TypInfo, Forms, FormLayout, Controls, StdCtrls, ComCtrls, ExtCtrls, Buttons, Menus, Graphics, Dialogs, Clipbrd, CheckLst, Grids, LCLType,
   crc, fpcunit, testregistry, WinCompat, ControlPoint, GroupXaos, Global, ScanBuf, testgui, Main, Editor, Adjust, Mutate, Options, FormRender, FormExport, formPostProcess, Curves, Browser, Save, SavePreset, Template,
-  NumberBox, NoiseForm, NoiseReduction, ReactionForm, ColorReactions, LoadTracker, Fullscreen, Tracer, About, ImageColoring;
+  NumberBox, BackdropForm, NoiseForm, NoiseReduction, ReactionForm, ColorReactions, LoadTracker, Fullscreen, Tracer, About, ImageColoring;
 type
   TTestCommands = class(TTestCase)
   private
@@ -241,7 +241,7 @@ begin UseAll(AdjustForm); Write(FLog.Text); AssertEquals('errori', 0, Pos('ERROR
 procedure TTestCommands.OtherWindows;
 begin
   UseAll(MutateForm); UseAll(CurvesForm); UseAll(OptionsForm); UseAll(RenderForm); UseAll(ExportDialog); UseAll(frmPostProcess); UseAll(GradientBrowser); UseAll(SaveForm); UseAll(SavePresetForm);
-  UseAll(TemplateForm); UseAll(LoadForm); UseAll(FullscreenForm); UseAll(TraceForm); UseAll(AboutForm); Write(FLog.Text); AssertEquals('errori', 0, Pos('ERRORE', FLog.Text));
+  UseAll(TemplateForm); UseAll(LoadForm); UseAll(FullscreenForm); UseAll(TraceForm); UseAll(AboutForm); BackdropWindow.UseFlame(MainCp); UseAll(BackdropWindow); Write(FLog.Text); AssertEquals('errori', 0, Pos('ERRORE', FLog.Text));
 end;
 
 // senza nessuna azione collegata non può funzionare
@@ -341,7 +341,7 @@ begin
       b.Text := 'boh'; key := #13; TOpenBox(b).KeyPress(key); AssertEquals('non valido', IntToStr(v), b.Text);
       b.Text := IntToStr(TTrackBar(b.Tag).Min + 3); AssertEquals(TTrackBar(b.Tag).Min + 3, TTrackBar(b.Tag).Position);
     end;
-    AssertEquals('caselle', 8, k); AssertEquals(-97, w.Noise.Balance); AssertEquals(3, w.Noise.Spots); AssertEquals(4, w.Noise.SpotSize); AssertEquals('oltre i cursori', 5, beyond);
+    AssertEquals('caselle', 9, k); AssertEquals(-97, w.Noise.Balance); AssertEquals(3, w.Noise.Spots); AssertEquals(4, w.Noise.SpotSize); AssertEquals('oltre i cursori', 5, beyond);
     // un disco più largo del margine: i punti si ricalcolano e il valore resta
     for i := 0 to w.ComponentCount - 1 do if (w.Components[i] is TNumberBox) and (TNumberBox(w.Components[i]).Tag = PtrInt(w.Sliders[npSpread])) then TNumberBox(w.Components[i]).Text := '45';
     k := 0; Pump(800); while (k < 100) and ((w.Ready = nil) or (w.Ready.Noise.Params[npSpread] <> 45)) do begin Pump(200); Inc(k); end; AssertEquals(45, w.Noise.Params[npSpread]); AssertTrue('ricalcolata', w.Ready <> nil); AssertEquals(45, w.Ready.Noise.Params[npSpread]); w.tbSpeckles.Position := 9; AssertEquals('gli altri restano', 45, w.Noise.Params[npSpread]);

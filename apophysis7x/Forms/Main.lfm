@@ -3068,6 +3068,11 @@ object MainForm: TMainForm
         ShortCut = 120
         OnClick = mnuReactionsClick
       end
+      object mnuBackdrop: TMenuItem
+        Caption = 'Fractal and background...'
+        ImageIndex = 53
+        OnClick = mnuBackdropClick
+      end
       object N5: TMenuItem
         Caption = '-'
       end

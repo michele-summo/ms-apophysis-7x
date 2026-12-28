@@ -21,7 +21,7 @@ uses
   varElliptic, varWaves2, varAuger, varPreSpherical, varPreSinusoidal, varPreDisc, varPreBwraps,
   varPreCrop, varPreFalloff2, varPostBwraps, varPostCurl, varPostCurl3D, varPostCrop, varPostFalloff2,
   varGenericPlugin, Main, Tracer, About, Adjust, Browser, Editor,
-  FormExport, formPostProcess, NoiseForm, ReactionForm, FormRender, Fullscreen, ImageColoring, LoadTracker, Mutate,
+  FormExport, formPostProcess, NoiseForm, ReactionForm, BackdropForm, FormRender, Fullscreen, ImageColoring, LoadTracker, Mutate,
   Options, Save, SavePreset, SplashForm, Template, Curves;
 
 begin
@@ -64,6 +64,7 @@ begin
   Application.CreateForm(TSavePresetForm, SavePresetForm);
   Application.CreateForm(TTemplateForm, TemplateForm);
   Application.CreateForm(TCurvesForm, CurvesForm);
+  Application.CreateForm(TBackdropWindow, BackdropWindow);
 
 
   Application.Run;

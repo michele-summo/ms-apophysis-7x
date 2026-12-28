@@ -16,7 +16,7 @@ implementation
 
 uses
   LCLIntf, LCLType, WinCompat, Classes, SysUtils, Math, Forms, Registry, Global, XFormMan, ControlPoint, RenderingCommon, RenderStore, HalfRender,
-  RenderingInterface, RenderingImplementation, NoiseReduction, ColorReactions, varGenericPlugin, SplashForm, Main, ImageFormats{$ifndef MSWINDOWS}, BaseUnix{$endif};
+  RenderingInterface, RenderingImplementation, NoiseReduction, NoiseTuning, BackdropFilter, ToneTuning, AutoFinish, ColorReactions, varGenericPlugin, SplashForm, Main, ImageFormats{$ifndef MSWINDOWS}, BaseUnix{$endif};
 
 type
   TConsoleError = class(Exception);
@@ -25,7 +25,8 @@ type
 
   TConsoleJob = class
   private
-    FInput, FOutput, FName, FPartial, FResume: string;
+    FInput, FOutput, FName, FPartial, FResume, FRaw: string;
+    FDevelop: boolean;           // FResume is only developed, with the points it has
     FMemory: integer;
     FSaveEvery, FStopAfter: double;      // minutes
     FStart: QWord;
@@ -34,10 +35,21 @@ type
     FDensity, FFilter: double;
     FAll, FTransparent, FLossless, FQuiet, FInfo, FVariations, FPlugins, FHelp, FVersion: boolean;
     FNoise: TNoiseSettings;
+    FNoiseGiven: boolean;
+    // the parameters depend on the method, which can come after them
+    FNoiseValues: array[TNoiseParam] of string;
+    FNoiseOption: string;
+    FToleranceGiven, FNoiseMethodGiven, FNoiseAuto, FWhereGiven, FTonesAuto, FTonesGiven: boolean;
+    FTones: TTones;
+    FBackdrop: TBackdrop;
+    FBackdropGiven, FBackdropAuto: boolean;
+    FAuto: TAutoFinish;
+    FNoiseWhere: TTuneWhere;
     FReactions: TReactions;
     FReactionsGiven: boolean;    // instead of those of the flame
     FSettings: TRegistry;
     FLastStep: integer;
+    procedure GiveBackdrop(cp: TControlPoint);
     procedure ReadOptions;
     procedure CheckOutput;
     procedure OpenSettings;
@@ -46,6 +58,8 @@ type
     procedure RenderFlame(const xml, fileName: string);
     procedure RenderPicture(cp: TControlPoint; partial: TPartialRender; fileName: string);
     procedure ResumeRender;
+    procedure ReadNoise;
+    procedure ShowChoice(Sender: TObject);
     procedure ProcessFile;
     procedure ListVariations(first: integer);
     procedure ShowHelp;
@@ -144,10 +158,8 @@ end;
 procedure TConsoleJob.ReadOptions;
 var
   i, p: integer;
-  key, value, noiseOption: string;
-  inlineValue, toleranceGiven: boolean;
-  // the parameters depend on the method, which can come after them
-  noiseGiven: array[TNoiseParam] of string;
+  key, value: string;
+  inlineValue: boolean;
   param: TNoiseParam;
 
   function NoiseParameter: boolean;
@@ -179,9 +191,9 @@ var
 begin
   FIndex := 0;
   FNoise := DefaultNoise;
-  noiseOption := '';
-  toleranceGiven := false;
-  for param := Low(TNoiseParam) to High(TNoiseParam) do noiseGiven[param] := '';
+  FNoiseOption := '';
+  FToleranceGiven := false;
+  for param := Low(TNoiseParam) to High(TNoiseParam) do FNoiseValues[param] := '';
   i := 1;
   while i <= ParamCount do begin
     key := ParamStr(i);
@@ -206,24 +218,48 @@ begin
     end
     else if key = '--noise' then begin
       value := Next;
-      if not NoiseMethodFromName(value, FNoise.Method) then raise TUsageError.Create('unknown noise reduction: ' + value);
+      FNoiseMethodGiven := true;
+      FNoiseAuto := SameText(value, 'auto');
+      if FNoiseAuto then FNoise.Method := nmNone
+      else if not NoiseMethodFromName(value, FNoise.Method) then raise TUsageError.Create('unknown noise reduction: ' + value);
     end
-    else if NoiseParameter then begin noiseGiven[param] := Next; noiseOption := key; end
+    else if key = '--tones' then begin
+      value := Next;
+      FTonesAuto := SameText(value, 'auto');
+      FTonesGiven := true;
+      if not FTonesAuto and (not FTones.FromText(StringReplace(value, ',', ' ', [rfReplaceAll])) or not (FTones.Gamma > 0) or not (FTones.Contrast > 0)) then
+        raise TUsageError.Create('--tones must be auto or BRIGHTNESS,GAMMA,CONTRAST,VIBRANCY: ' + value);
+    end
+    else if key = '--noise-where' then begin
+      value := Next;
+      FWhereGiven := true;
+      if FNoise.Zone.FromText(value) then FNoiseWhere := twZone
+      else if not TuneWhereFromName(value, FNoiseWhere) or (FNoiseWhere = twZone) then
+        raise TUsageError.Create('--noise-where must be whole, sparse, dense or LEFT,TOP,RIGHT,BOTTOM, percentages from 0 to 100: ' + value);
+    end
+    else if NoiseParameter then begin FNoiseValues[param] := Next; FNoiseOption := key; end
     else if key = '--noise-space' then begin
       value := Next;
       if not NoiseSpaceFromName(value, FNoise.Space) then raise TUsageError.Create('--noise-space must be 2d or 3d: ' + value);
-      noiseOption := key;
+      FNoiseOption := key;
     end
     else if key = '--noise-tolerance' then begin
       FNoise.Tolerance := ToInt(key, Next, 1, MAX_TOLERANCE);
-      noiseOption := key;
-      toleranceGiven := true;
+      FNoiseOption := key;
+      FToleranceGiven := true;
     end
-    else if key = '--noise-detail' then begin FNoise.Detail := ToInt(key, Next, 0, 100); noiseOption := key; end
-    else if key = '--noise-balance' then begin FNoise.Balance := ToInt(key, Next, -MAX_BALANCE, MAX_BALANCE); noiseOption := key; end
+    else if key = '--noise-detail' then begin FNoise.Detail := ToInt(key, Next, 0, 100); FNoiseOption := key; end
+    else if key = '--noise-balance' then begin FNoise.Balance := ToInt(key, Next, -MAX_BALANCE, MAX_BALANCE); FNoiseOption := key; end
     else if key = '--spots' then FNoise.Spots := ToInt(key, Next, 0, 100)
     else if key = '--spot-size' then FNoise.SpotSize := ToInt(key, Next, 1, MAX_SPOT_SIZE)
     else if key = '--speckles' then FNoise.Speckles := ToInt(key, Next, 0, 100)
+    else if key = '--backdrop' then begin
+      value := Next;
+      FBackdropGiven := true;
+      FBackdropAuto := SameText(value, 'auto');
+      FBackdrop := DefaultBackdrop;
+      if not FBackdropAuto and not SameText(value, 'none') and not FBackdrop.FromText(value) then raise TUsageError.Create('invalid backdrop: ' + value);
+    end
     else if key = '--reactions' then begin
       value := Next;
       FReactions := DefaultReactions;
@@ -235,7 +271,12 @@ begin
     else if (key = '-j') or (key = '--threads') then FThreads := ToInt(key, Next, 1, 256)
     else if key = '--memory' then FMemory := ToInt(key, Next, 1, 1 shl 30)
     else if key = '--partial' then FPartial := Next
-    else if key = '--resume' then FResume := Next
+    else if key = '--raw' then FRaw := Next
+    else if (key = '--resume') or (key = '--develop') then begin
+      if FResume <> '' then raise TUsageError.Create('only one of --resume and --develop can be given, once');
+      FDevelop := key = '--develop';
+      FResume := Next;
+    end
     else if key = '--save-every' then begin
       FSaveEvery := ToFloat(key, Next);
       if FSaveEvery <= 0 then raise TUsageError.Create('--save-every must be greater than 0');
@@ -262,11 +303,20 @@ begin
   end;
 
   if FHelp or FVersion or FVariations or FPlugins then exit;
+  if FDevelop then begin
+    if (FInput <> '') or FInfo or FAll or (FIndex > 0) or (FName <> '') or (FWidth > 0) or (FHeight > 0) or (FDensity > 0) or (FOversample > 0)
+      or (FFilter > 0) or FReactionsGiven or (FPartial <> '') or (FSaveEvery > 0) or (FStopAfter > 0) or (FRaw <> '') then
+      raise TUsageError.Create('with --develop nothing is calculated: only -o, -t, -j, --memory, --tones, the noise reduction, --image-quality, ' +
+        '--lossless and --quiet can be given');
+    if FOutput <> '' then CheckOutput;
+    ReadNoise;
+    exit;
+  end;
   if FResume <> '' then begin
     // the picture is what it was: only how it is calculated can change
     if (FInput <> '') or FInfo or FAll or (FIndex > 0) or (FName <> '') or (FWidth > 0) or (FHeight > 0) or (FDensity > 0) or (FOversample > 0)
-      or (FFilter > 0) or FReactionsGiven or FTransparent or FNoise.Active or (noiseOption <> '') then
-      raise TUsageError.Create('with --resume the flame and its settings are those of the file: only -o, -j, --memory, --partial, ' +
+      or (FFilter > 0) or FReactionsGiven or FTransparent or FNoise.Active or FNoiseAuto or FWhereGiven or FTonesGiven or (FNoiseOption <> '') then
+      raise TUsageError.Create('with --resume the flame and its settings are those of the file: only -o, -j, --memory, --partial, --raw, ' +
         '--save-every, --stop-after, --image-quality, --lossless and --quiet can be given');
     if FPartial = '' then FPartial := FResume;
     if FOutput <> '' then CheckOutput;
@@ -282,16 +332,40 @@ begin
   else if FAll then raise TUsageError.Create('--partial cannot be used with --all');
   if FAll and ((FIndex > 0) or (FName <> '')) then
     raise TUsageError.Create('--all cannot be used with --index or --name');
-  if (noiseOption <> '') and (FNoise.Method = nmNone) then raise TUsageError.Create(noiseOption + ' needs --noise');
+  ReadNoise;
+  CheckOutput;
+end;
+
+procedure TConsoleJob.ReadNoise;
+var
+  param: TNoiseParam;
+  key: string;
+begin
+  FNoiseGiven := FNoise.Active or FNoiseMethodGiven;
+  if FNoiseAuto and (FNoiseOption <> '') then raise TUsageError.Create('--noise auto chooses the values by itself: ' + FNoiseOption + ' cannot be given');
+  if FWhereGiven and not FNoiseAuto and (FNoiseWhere in [twSparse, twDense]) then
+    raise TUsageError.Create('--noise-where ' + TuneWhereNames[FNoiseWhere] + ' needs --noise auto: with the other methods there is --noise-balance');
+  if FWhereGiven and not FNoiseAuto and not FNoise.Active then raise TUsageError.Create('--noise-where needs --noise');
+  if (FNoiseOption <> '') and (FNoise.Method = nmNone) then raise TUsageError.Create(FNoiseOption + ' needs --noise');
   for param := Low(TNoiseParam) to High(TNoiseParam) do begin
-    if noiseGiven[param] = '' then continue;
+    if FNoiseValues[param] = '' then continue;
     key := '--noise-' + NoiseParamNames[param];
     if not FNoise.Has(param) then
       raise TUsageError.Create(key + ' is not a parameter of ' + NoiseMethodNames[FNoise.Method]);
-    FNoise.Params[param] := ToInt(key, noiseGiven[param], NoiseRanges[FNoise.Method, param].Low, NoiseMost[param]);
+    FNoise.Params[param] := ToInt(key, FNoiseValues[param], NoiseRanges[FNoise.Method, param].Low, NoiseMost[param]);
   end;
-  if toleranceGiven and (FNoise.Space = nsFlat) then raise TUsageError.Create('--noise-tolerance needs --noise-space 3d');
-  CheckOutput;
+  if FToleranceGiven and (FNoise.Space = nsFlat) then raise TUsageError.Create('--noise-tolerance needs --noise-space 3d');
+end;
+
+// all the points were there, and the picture is not made yet
+procedure TConsoleJob.ShowChoice(Sender: TObject);
+begin
+  with Sender as TAutoFinish do begin
+    if Problem <> '' then Complain('The noise reduction cannot be chosen: ' + Problem);
+    if FQuiet then exit;
+    if ToneText <> '' then Say('Chosen: --tones ' + StringReplace(ToneText, ' ', ',', [rfReplaceAll]));
+    if NoiseText <> '' then Say('Chosen: ' + NoiseText);
+  end;
 end;
 
 procedure TConsoleJob.ShowHelp;
@@ -330,6 +404,13 @@ begin
   Say('      --stop-after N     saves it and stops after N minutes');
   Say('      --resume FILE      completes that render, in more than one time if needed. It takes the place of FILE.flame,');
   Say('                         and -o can be left out; the files of the render window are good too');
+  Say('      --raw FILE         writes there all the points too, compressed without losses. With --all: FILE-001...');
+  Say('      --develop FILE     makes the image from that file, or from a half-done render as it is, without calculating');
+  Say('                         any more points: -t and the noise reduction can be different. The file is kept');
+  Say('');
+  Say('Tones (by default those of the flame):');
+  Say('      --tones auto       brightness, gamma, contrast and vibrancy are chosen for this flame, when the points are ready');
+  Say('      --tones B,G,C,V    brightness, gamma, contrast and vibrancy: 4,4,1,1 (a fifth number is the gamma threshold)');
   Say('');
   Say('Noise reduction (nothing by default):');
   Say('      --noise METHOD     adaptive      spreads the points where they are few: the best start');
@@ -348,9 +429,13 @@ begin
         end;
     Say(Format('    %-14s%s', [NoiseMethodNames[m], line]));
   end;
+  Say('      --noise auto       the method and its values are chosen by trial for this flame, when the points are ready');
+  Say('      --noise-where W    where the noise has to go away: whole, sparse or dense parts (with --noise auto), or a zone,');
+  Say('                         LEFT,TOP,RIGHT,BOTTOM in percentages of the picture: 0,50,50,100 is the lower left quarter');
   Say('      --noise-points N   points gathered in each disc: more of them, smoother picture');
   Say('      --noise-spread N   widest disc, in pixels');
   Say('      --noise-minimum N  narrowest disc, in tenths of a pixel: it softens the dense parts too');
+  Say('      --noise-uniform N  how much wider the discs are where the points are few: more of it, more even background');
   Say('      --noise-strength N how different the pixels averaged together can be');
   Say('      --noise-radius N   how far the pixels are searched, in pixels');
   Say('      --noise-patch N    pixels compared on each side: 1 for grain, 3 for regular textures');
@@ -366,6 +451,13 @@ begin
   Say('      --speckles N       0 to 100, removal of isolated points (default: 0)');
   Say('      --spots N          0 to 100, removal of the small spots of another colour (default: 0)');
   Say(Format('      --spot-size N      the widest one that is removed, 1 to %d pixels (default: %d)', [MAX_SPOT_SIZE, DEFAULT_SPOT_SIZE]));
+  Say('');
+  Say('Fractal and background, only if the picture is not transparent (by default what is saved in the flame):');
+  Say('      --backdrop LIST    light=80/light-size=25/shadow=40/shadow-size=10/shadow-distance=8/shadow-angle=45/');
+  Say('                         reflection=30/blend=screen/blend-strength=60: what is not written is off, or usual;');
+  Say('                         auto: chosen for the flame, none: nothing');
+  Say('                         blend: normal, add, screen, multiply, overlay, difference; the lengths are in');
+  Say('                         thousandths of the picture');
   Say('');
   Say('Colour reactions between the groups of transforms (by default those saved in the flame):');
   Say('      --reactions LIST   the groups from the lowest, each with what it does where it overlaps those below:');
@@ -569,6 +661,20 @@ begin
   end;
 end;
 
+procedure TConsoleJob.GiveBackdrop(cp: TControlPoint);
+begin
+  if not FBackdropGiven then exit;
+  if FBackdropAuto and ChooseBackdrop(cp, FBackdrop) and not FQuiet then begin
+    if FBackdrop.Active then Say('Chosen: --backdrop ' + FBackdrop.AsText) else Say('Chosen: --backdrop none');
+  end;
+  cp.backdrop := FBackdrop;
+end;
+
+function SameFile(const a, b: string): boolean;
+begin
+  Result := (a <> '') and (b <> '') and (ExpandFileName(a) = ExpandFileName(b));
+end;
+
 procedure TConsoleJob.ResumeRender;
 var
   partial: TPartialRender;
@@ -586,7 +692,12 @@ begin
     cp := FlameOfHalf(partial, half);
     if FOutput = '' then FOutput := half.ImageName;
     if FormatOfFile(FOutput) = ifUnknown then CheckOutput;
-    if half.Transparent and not FormatHasAlpha(FormatOfFile(FOutput)) then
+    if FDevelop then begin
+      if not partial.Even then
+        raise TConsoleError.Create('some parts of this render were not calculated yet: complete it with --resume');
+      cp.Transparency := (FTransparent or half.Transparent) and FormatHasAlpha(FormatOfFile(FOutput));
+    end
+    else if half.Transparent and not FormatHasAlpha(FormatOfFile(FOutput)) then
       raise TConsoleError.Create('the picture is transparent: it needs a .png or .webp image');
     if not FQuiet then Say(Format('%s: %d%% done', [FResume, Round(100 * partial.Number('done'))]));
   except
@@ -608,8 +719,13 @@ var
   start: TDateTime;
   slices: integer;
   memory: int64;
+  rawName: string;
+  whole: boolean;
 begin
   renderer := nil;
+  whole := false;
+  rawName := FRaw;
+  if FAll then rawName := ChangeFileExt(FRaw, '') + Copy(ChangeFileExt(fileName, ''), Length(ChangeFileExt(FOutput, '')) + 1, 99) + ExtractFileExt(FRaw);
   try
     if FThreads = 0 then FThreads := ProcessorCount;
     // with only one thread there is nothing to share
@@ -622,10 +738,40 @@ begin
     FRenderer := renderer;
     renderer.MaxMem := FMemory;
     renderer.Noise := FNoise;
+    if FNoiseAuto then begin
+      renderer.ReserveMargin := MAX_NOISE_MARGIN;
+      renderer.KeepDepths := true;
+    end;
+    if FRaw <> '' then begin
+      renderer.RawFile := rawName;
+      renderer.SaveRaw := true;
+      // for the noise settings that will be chosen later
+      renderer.ReserveMargin := MAX_NOISE_MARGIN;
+      renderer.KeepDepths := true;
+    end;
+    if FTonesGiven and not FTonesAuto then FTones.Give(cp);
+    GiveBackdrop(cp);
     renderer.SetCP(cp);
     if partial <> nil then begin
+      whole := partial.Whole;
+      if not FDevelop and not whole and TuneWhereFromName(partial['noise-auto'], FNoiseWhere) then begin
+        FNoiseAuto := true;
+        NoiseFromText(partial['noise'], FNoise);
+      end;
+      if not FDevelop and not whole and (partial.Int('tones-auto') = 1) then FTonesAuto := true;
       renderer.ResumeFrom(partial);
       partial := nil;
+      renderer.AsItIs := FDevelop;
+      if FDevelop and FNoiseGiven then renderer.Noise := FNoise;
+    end;
+    if FNoiseAuto or FTonesAuto then begin
+      FAuto := TAutoFinish.Create;
+      if FNoiseAuto then FAuto.Mode := amNoise;
+      FAuto.Tones := FTonesAuto;
+      FAuto.Where := FNoiseWhere;
+      FAuto.Threads := FThreads;
+      FAuto.OnChosen := ShowChoice;
+      renderer.OnAllPoints := FAuto.Go;
     end;
 
     if (ExtractFilePath(fileName) <> '') and not DirectoryExists(ExtractFilePath(fileName)) then
@@ -649,11 +795,16 @@ begin
     start := Now;
     FStart := GetTickCount64;
     renderer.OnProgress := ShowProgress;
+    if (FPartial <> '') or (FRaw <> '') then begin
+      renderer.FlameText := MainForm.RetrieveXML(cp);
+      DescribeHalf(cp, fileName, false, renderer.Extra);
+      // whoever completes it has to choose
+      if FNoiseAuto then renderer.Extra.Values['noise-auto'] := TuneWhereNames[FNoiseWhere];
+      if FTonesAuto then renderer.Extra.Values['tones-auto'] := '1';
+    end;
     if FPartial <> '' then begin
       renderer.PartialFile := FPartial;
       renderer.SaveEvery := Ceil(FSaveEvery * 60);
-      renderer.FlameText := MainForm.RetrieveXML(cp);
-      DescribeHalf(cp, fileName, false, renderer.Extra);
       CatchEnd(renderer);
     end;
     try
@@ -673,13 +824,19 @@ begin
     if not FileExists(fileName) then raise TConsoleError.Create('cannot write ' + fileName);
     if not FQuiet then
       Say(Format('%s written in %.1f s', [fileName, (Now - start) * 86400]));
-    // it is of no use any more
-    if FPartial <> '' then SysUtils.DeleteFile(FPartial);
-    if (FResume <> '') and (FResume <> FPartial) then SysUtils.DeleteFile(FResume);
+    if FRaw <> '' then begin
+      if not renderer.RawSaved then raise TConsoleError.Create('the image is ready, but the RAW could not be written: ' + rawName);
+      if not FQuiet then Say(rawName + ' written');
+    end;
+    // It is of no use any more. A RAW is never removed: it is not something that was left half done
+    if FDevelop or whole then exit;
+    if (FPartial <> '') and not SameFile(FPartial, rawName) then SysUtils.DeleteFile(FPartial);
+    if (FResume <> '') and (FResume <> FPartial) and not SameFile(FResume, rawName) then SysUtils.DeleteFile(FResume);
   finally
     partial.Free;
     renderer.Free;
     FRenderer := nil;
+    FreeAndNil(FAuto);
   end;
 end;
 

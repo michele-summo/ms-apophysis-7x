@@ -49,6 +49,13 @@ type
     pnlBackground: TLabel;
     btnSave: TButton;
     btnApply: TButton;
+    btnTones: TButton;
+    btnAll: TButton;
+    btnBackdrop: TButton;
+    procedure btnBackdropClick(Sender: TObject);
+    procedure BackdropChanged(Sender: TObject);
+    procedure btnTonesClick(Sender: TObject);
+    procedure btnAllClick(Sender: TObject);
     procedure FormCreate(Sender: TObject);
     procedure btnSaveClick(Sender: TObject);
     procedure btnApplyClick(Sender: TObject);
@@ -102,7 +109,7 @@ var
 implementation
 
 uses
-  Registry, Global, Main;
+  Registry, Global, Main, ToneTuning, BackdropForm;
 
 {$R *.lfm}
 
@@ -152,6 +159,11 @@ begin
     Registry.Free;
   end;
 
+  // that window is about this picture
+  if TMethod(BackdropWindow.OnChange).Data = pointer(self) then begin
+    BackdropWindow.OnChange := nil;
+    BackdropWindow.Close;
+  end;
   FView.LeaveRenderer;
   FreeAndNil(FRenderer);
   FCP.Free;
@@ -278,6 +290,45 @@ begin
   end;
 
   UpdateFlame;
+end;
+
+///////////////////////////////////////////////////////////////////////////////
+procedure TfrmPostProcess.btnTonesClick(Sender: TObject);
+var
+  tones: TTones;
+begin
+  if FRenderer = nil then exit;
+  FView.StopChoice;
+  if not ChooseTones(FRenderer, tones) then exit;
+  tones.Give(FCP);
+  txtGamma.Text := FloatToStr(FCP.gamma);
+  txtBrightness.Text := FloatToStr(FCP.brightness);
+  txtContrast.Text := FloatToStr(FCP.contrast);
+  txtVibrancy.Text := FloatToStr(FCP.vibrancy);
+  UpdateFlame;
+end;
+
+procedure TfrmPostProcess.btnBackdropClick(Sender: TObject);
+begin
+  if (FCP = nil) or (FRenderer = nil) then exit;
+  BackdropWindow.OnChange := BackdropChanged;
+  BackdropWindow.UseFlame(FCP);
+  BackdropWindow.Show;
+end;
+
+procedure TfrmPostProcess.BackdropChanged(Sender: TObject);
+begin
+  if (FCP = nil) or (FRenderer = nil) or FCP.backdrop.Same(BackdropWindow.Settings) then exit;
+  FCP.backdrop := BackdropWindow.Settings;
+  UpdateFlame;
+end;
+
+// the noise that is seen depends on the tones: they come first
+procedure TfrmPostProcess.btnAllClick(Sender: TObject);
+begin
+  if FRenderer = nil then exit;
+  btnTonesClick(Sender);
+  FView.Choose;
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -488,6 +539,12 @@ begin
 	pnlContrast.Hint := TextByKey('common-dragpanelhint');
 	self.Caption := TextByKey('postprocess-title');
 	btnSave.Caption := TextByKey('postprocess-save');
+  btnTones.Caption := TextByKey('postprocess-tones');
+  btnTones.Hint := TextByKey('postprocess-tones-tip');
+  btnAll.Caption := TextByKey('postprocess-all');
+  btnBackdrop.Caption := TextByKey('postprocess-backdrop');
+  btnBackdrop.Hint := TextByKey('postprocess-backdrop-tip');
+  btnAll.Hint := TextByKey('postprocess-all-tip');
   FView := TNoiseWindow.Create(self);
   FView.PutIn(self);
 end;

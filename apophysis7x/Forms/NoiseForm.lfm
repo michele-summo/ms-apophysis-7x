@@ -332,23 +332,78 @@ object NoiseWindow: TNoiseWindow
       TabOrder = 13
     end
   end
-  object Scroll: TScrollBox
+  object pnlPicture: TPanel
     Left = 0
     Top = 0
     Width = 652
     Height = 682
     Align = alClient
-    Color = 3025447
-    ParentColor = False
+    BevelOuter = bvNone
     TabOrder = 1
-    object View: TPaintBox
+    object pnlWhere: TPanel
       Left = 0
       Top = 0
-      Width = 640
-      Height = 480
-      OnMouseDown = ViewMouseDown
-      OnMouseMove = ViewMouseMove
-      OnPaint = ViewPaint
+      Width = 652
+      Height = 36
+      Align = alTop
+      BevelOuter = bvNone
+      ShowHint = True
+      TabOrder = 0
+      object lblWhere: TLabel
+        Left = 8
+        Top = 10
+        Width = 120
+        Height = 15
+        Caption = 'Remove the noise from:'
+      end
+      object cbWhere: TComboBox
+        Left = 140
+        Top = 5
+        Width = 190
+        Height = 25
+        Style = csDropDownList
+        TabOrder = 0
+        OnChange = WhereChange
+      end
+      object btnAuto: TButton
+        Left = 338
+        Top = 4
+        Width = 104
+        Height = 27
+        Caption = 'Automatic'
+        Enabled = False
+        TabOrder = 1
+        OnClick = btnAutoClick
+      end
+      object lblAuto: TLabel
+        Left = 450
+        Top = 10
+        Width = 196
+        Height = 15
+        Anchors = [akTop, akLeft, akRight]
+        AutoSize = False
+        ShowAccelChar = False
+      end
+    end
+    object Scroll: TScrollBox
+      Left = 0
+      Top = 36
+      Width = 652
+      Height = 646
+      Align = alClient
+      Color = 3025447
+      ParentColor = False
+      TabOrder = 1
+      object View: TPaintBox
+        Left = 0
+        Top = 0
+        Width = 640
+        Height = 480
+        OnMouseDown = ViewMouseDown
+        OnMouseMove = ViewMouseMove
+        OnMouseUp = ViewMouseUp
+        OnPaint = ViewPaint
+      end
     end
   end
   object Timer: TTimer

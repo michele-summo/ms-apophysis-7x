@@ -3,7 +3,7 @@
 unit testmemory;
 {$mode delphi}{$H+}
 interface
-uses fpcunit, testregistry;
+uses fpcunit, testregistry, ScanBuf, ControlPoint, RenderingInterface;
 type
   TTestMemory = class(TTestCase)
   protected
@@ -16,6 +16,7 @@ type
     procedure HalfDoneAndResumed;
     procedure HalfDoneWithEverything;
     procedure HalfDoneInSlices;
+    procedure StoppedTwiceInTheSameSlice;
     procedure ResumedWithLessMemory;
     procedure HalfDoneOnTheDisk;
     procedure SavedNowAndThen;
@@ -25,8 +26,17 @@ type
     procedure ThreadsOfTheOptions;
     procedure NothingElseRunsWhileRendering;
   end;
+function PartialName: string;
+function Flame(density: Double; const more: string = ''; const xmore: string = ''): TControlPoint;
+function Diff(a, b: TScanBuffer): Double;
+function Light(a: TScanBuffer; first, last: Integer): Double;
+function NewRenderer(cp: TControlPoint; threads: Integer = 2; memory: Integer = 0): TBaseRenderer;
+function Picture(r: TBaseRenderer): TScanBuffer;
+procedure CheckLike(const what: string; cp: TControlPoint; r: TBaseRenderer);
+// lascia a metà, in PartialName
+procedure StopAndSaveAt(cp: TControlPoint; at: Double; memory, slice: Integer);
 implementation
-uses SysUtils, StrUtils, Classes, Math, Graphics, ScanBuf, ControlPoint, Global, RenderingInterface, RenderingImplementation, RenderThread,
+uses SysUtils, StrUtils, Classes, Math, Graphics, Global, RenderingImplementation, RenderThread,
   RenderStore, NoiseReduction, testengine;
 type
   // ferma il rendering quando arriva a un certo punto
@@ -168,6 +178,13 @@ begin
   finally s.Free; if Result <> nil then Result.OnProgress := nil; end;
 end;
 
+procedure StopAndSaveAt(cp: TControlPoint; at: Double; memory, slice: Integer);
+var r: TBaseRenderer; s: TStopper;
+begin
+  r := NewRenderer(cp, 1, memory); s := TStopper.Create;
+  try s.Renderer := r; s.At := at; s.Slice := slice; r.OnProgress := s.Progress; r.Render; TAssert.AssertTrue('a metà', r.Hibernated); finally r.Free; s.Free; end;
+end;
+
 procedure TTestMemory.HalfDoneAndResumed;
 var cp: TControlPoint; r: TBaseRenderer; t: Integer;
 begin
@@ -199,6 +216,18 @@ begin
   try
     // nella prima fetta, e poi nelle altre
     for t := 0 to 1 do begin r := StopAndGo(cp, DefaultNoise, [0.3, 0.5], 1, 2, 2, t); try AssertTrue(Format('%d parti', [r.NrSlices]), r.NrSlices > 2); CheckLike('a fette e ripreso', cp, r); finally r.Free; end; end;
+  finally cp.Free; end;
+end;
+
+// le fette già pronte non devono andare perse se ci si ferma prima di finirne un'altra
+procedure TTestMemory.StoppedTwiceInTheSameSlice;
+var cp: TControlPoint; r: TBaseRenderer; k: Integer;
+begin
+  cp := Flame(60);
+  try
+    StopAndSaveAt(cp, 0.3, 2, 1);
+    for k := 1 to 2 do begin r := NewRenderer(cp, k, 2); r.ResumeFrom(TPartialRender.Create(PartialName)); r.StopAndSave; r.Render; AssertTrue(r.Hibernated); r.Free; end;
+    r := NewRenderer(cp, 2, 2); r.ResumeFrom(TPartialRender.Create(PartialName)); try r.Render; AssertFalse(r.Failed); CheckLike('due volte', cp, r); finally r.Free; end;
   finally cp.Free; end;
 end;
 

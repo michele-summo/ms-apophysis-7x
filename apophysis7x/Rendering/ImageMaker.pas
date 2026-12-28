@@ -26,7 +26,7 @@ unit ImageMaker;
 interface
 
 uses
-  LCLIntf, LCLType, WinCompat, Graphics, ControlPoint, RenderingCommon, PngImage, Bezier, ScanBuf, Classes, SyncObjs, NoiseReduction, ColorReactions;
+  LCLIntf, LCLType, WinCompat, Graphics, ControlPoint, RenderingCommon, PngImage, Bezier, ScanBuf, Classes, SyncObjs, NoiseReduction, ColorReactions, CounterPacker, BackdropFilter;
 
 type TPalette = record
     logpal : TLogPalette;
@@ -60,6 +60,10 @@ type
     FNoise: TNoiseSettings;
     FDepths: TDepthGuide;
     FThreads: integer;
+    FOnlyPixels: boolean;
+    FKept: TNoisePixels;
+    FK1, FK2: double;             // of the logarithmic scale
+    FPlain: boolean;              // Finish has still to be done
     FReduced: boolean;            // the counters come from the noise reduction: they are not integers
     FBuckets: TBucketArray;
     FLayers: TReactionLayers;     // the same points, for each group; empty if they do not react
@@ -76,8 +80,9 @@ type
   public
     procedure CreateFilter;                    // Init does it too
     function PixelSize: int64;                 // 0: nothing yet
-    procedure WritePixels(target: TStream);
-    procedure ReadPixels(source: TStream);     // after Init
+    // rows of the picture that is ready, or of the one that is being made
+    procedure ShowPixels;
+    procedure PixelRows(ready: boolean; out colors, alpha: TByteRows);
     constructor Create;
     destructor Destroy; override;
 
@@ -92,6 +97,18 @@ type
     function GetFilterSize: Integer;
 
     procedure CreateImage(YOffset: integer = 0);
+    // only the pixels before the gamma, without those around the picture: red, green, blue and opacity
+    function FilteredPixels: TNoisePixels;
+    // the opacity that a counter has, and the other way round
+    procedure PrepareLight;               // needed by the next ones, if no picture was made
+    function OpacityOf(count: double): double;
+    function CountOf(opacity: double): double;
+    // what is seen of an opacity, 0 to 1
+    function Shown(opacity: double): double;
+    function FilterAt(row, column: integer): double;
+    // when all the picture is there: the filters between the fractal and the background, if there is one
+    procedure Finish;
+    function LookAtBackdrop(const settings: TBackdrop): TBackdropLook;
     procedure SaveImage(FileName: String);
 
     procedure GetBucketStats(var Stats: TBucketStats);
@@ -311,6 +328,62 @@ begin
   rgb.blue := rgb.blue + c;
 end;
 
+procedure TImageMaker.PrepareLight;
+var
+  density: double;
+begin
+  density := fcp.actual_density * Sqr(Power(2, fcp.zoom));
+  if density = 0 then density := 0.001;
+  FK1 := (fcp.Contrast * BRIGHT_ADJUST * fcp.brightness * 268 * PREFILTER_WHITE) / 256.0;
+  FK2 := (FOversample * FOversample) * (fcp.ppux * fcp.ppuy) / (fcp.Contrast * fcp.Width * fcp.Height * fcp.White_level * density);
+end;
+
+function TImageMaker.FilteredPixels: TNoisePixels;
+begin
+  FOnlyPixels := true;
+  FWidth := fcp.Width;
+  FHeight := fcp.Height;
+  try
+    CreateImage;
+    Result := FKept;
+  finally
+    FOnlyPixels := false;
+    FKept := nil;
+  end;
+end;
+
+// these are known after CreateImage or FilteredPixels
+function TImageMaker.OpacityOf(count: double): double;
+begin
+  Result := FK1 * log10(1 + fcp.White_level * count * FK2) / PREFILTER_WHITE;
+end;
+
+function TImageMaker.CountOf(opacity: double): double;
+begin
+  if opacity <= 0 then exit(0);
+  Result := (Power(10, Min(opacity * PREFILTER_WHITE / FK1, 30)) - 1) / (fcp.White_level * FK2);
+end;
+
+function TImageMaker.Shown(opacity: double): double;
+var
+  gamma, frac: double;
+begin
+  if opacity <= 0 then exit(0);
+  gamma := 1;
+  if fcp.gamma > 0 then gamma := 1 / fcp.gamma;
+  if opacity > fcp.gamma_threshold then Result := Power(opacity, gamma)
+  else begin
+    frac := opacity / fcp.gamma_threshold;
+    Result := (1 - frac) * opacity * Power(fcp.gamma_threshold, gamma - 1) + frac * Power(opacity, gamma);
+  end;
+  Result := Min(Result, 1);
+end;
+
+function TImageMaker.FilterAt(row, column: integer): double;
+begin
+  Result := FFilter[row, column];
+end;
+
 ///////////////////////////////////////////////////////////////////////////////
 procedure TImageMaker.CreateImage(YOffset: integer);
 var
@@ -520,9 +593,8 @@ var
         end;
       end;
     end;
-    if FNoise.Balanced then begin
-      distances.Density := OfPixels(FDepths.Density);
-    end;
+    if FNoise.Balanced then distances.Density := OfPixels(FDepths.Density);
+    if FNoise.Local then distances.Zone := OfPixels(FDepths.Zone);
     for y := 0 to High(pixels) do
       for x := 0 to High(pixels[0]) do begin
         Accumulate(FMargin + (x - border) * FOversample, FMargin + (y - border) * FOversample);
@@ -574,12 +646,13 @@ begin
   gutter_width := FBucketwidth - FOversample * fcp.Width;
 //  gutter_width := 2 * ((25 - Foversample) div 2);
   border := FNoise.PixelBorder;
+  if FOnlyPixels then border := Max(border, 1);
   if (border = 0) and (FFilterSize <= gutter_width div 2) then // filter too big when 'post-processing' ?
     GetBucket := FGetBucket
   else
     GetBucket := SafeGetBucket;
 
-  if FPixels = nil then begin
+  if (FPixels = nil) and not FOnlyPixels then begin
     // the others are shown; a picture made of slices comes here once for each, and keeps the previous ones
     NewPixels;
     FPixels.CopyFrom(FShown);
@@ -591,6 +664,9 @@ begin
   k1 := (fcp.Contrast * BRIGHT_ADJUST * fcp.brightness * 268 * PREFILTER_WHITE) / 256.0;
   area := 1.0 * FWidth * FHeight / (fcp.ppux * fcp.ppuy);
   k2 := (FOversample * FOversample) / (fcp.Contrast * area * fcp.White_level * sample_density);
+
+  FK1 := k1;
+  FK2 := k2;
 
   lsa0 := k1 * k2 / ln(10);   // limit of the formula below when the counter goes to zero
   csa[0][0] := 0; csa[1][0] := 0; csa[2][0] := 0; csa[3][0] := 0;
@@ -616,6 +692,11 @@ begin
   end;
   try
   if border > 0 then DevelopPixels;
+  if FOnlyPixels then begin
+    SetLength(FKept, fcp.Height);
+    for i := 0 to fcp.Height - 1 do FKept[i] := Copy(pixels[i + border], border, fcp.Width);
+    exit;
+  end;
 
   //bucketpos := 0;
   by := FMargin;
@@ -717,6 +798,7 @@ zero_alpha:
           // no intensity so simply set the BG;
           //MS XXX
           Row[j] := bgtot;
+          AlphaRow[j] := 0;
           if fcp.invert_luminance then
             InvertLuminance(Row[j]);
           continue;
@@ -769,20 +851,39 @@ zero_alpha:
     reactor.Free;
   end;
 
-  FLock.Enter;
-  try
-    FShown.Free;
-    FShownAlpha.Free;
-    FShown := FPixels;
-    FShownAlpha := FAlphaPixels;
-    FPixels := nil;
-    FAlphaPixels := nil;
-    FOld := true;
-  finally
-    FLock.Leave;
-  end;
-
+  ShowPixels;
+  FPlain := true;
   if assigned(FOnProgress) then FOnProgress(1);
+end;
+
+function BackOf(cp: TControlPoint): TBackdropColor;
+var
+  c: TRGB;
+begin
+  c.red := cp.background[0];
+  c.green := cp.background[1];
+  c.blue := cp.background[2];
+  if cp.invert_luminance then InvertLuminance(c);
+  Result[0] := c.red;
+  Result[1] := c.green;
+  Result[2] := c.blue;
+end;
+
+procedure TImageMaker.Finish;
+begin
+  if not FPlain or (FShown = nil) then exit;
+  FPlain := false;
+  if fcp.Transparency or not fcp.backdrop.Active then exit;
+  NewPixels;
+  FPixels.CopyFrom(FShown);
+  FAlphaPixels.CopyFrom(FShownAlpha);
+  ApplyBackdrop(FPixels, FAlphaPixels, BackOf(fcp), fcp.backdrop, FThreads);
+  ShowPixels;
+end;
+
+function TImageMaker.LookAtBackdrop(const settings: TBackdrop): TBackdropLook;
+begin
+  Result := BackdropFilter.LookAtBackdrop(FShown, FShownAlpha, BackOf(fcp), settings);
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -797,25 +898,41 @@ begin
   if FShown = nil then Result := 0 else Result := int64(FShown.Height) * FShown.Width * 4;
 end;
 
-procedure TImageMaker.WritePixels(target: TStream);
-var
-  y: integer;
+// what was being made is now the picture
+procedure TImageMaker.ShowPixels;
 begin
-  for y := 0 to FShown.Height - 1 do begin
-    target.WriteBuffer(FShown.Row[y]^, FShown.Width * 3);
-    target.WriteBuffer(FShownAlpha.Row[y]^, FShown.Width);
+  FLock.Enter;
+  try
+    FShown.Free;
+    FShownAlpha.Free;
+    FShown := FPixels;
+    FShownAlpha := FAlphaPixels;
+    FPixels := nil;
+    FAlphaPixels := nil;
+    FOld := true;
+  finally
+    FLock.Leave;
   end;
 end;
 
-procedure TImageMaker.ReadPixels(source: TStream);
+procedure TImageMaker.PixelRows(ready: boolean; out colors, alpha: TByteRows);
 var
   y: integer;
 begin
-  if FPixels = nil then NewPixels;
-  for y := 0 to FHeight - 1 do begin
-    source.ReadBuffer(FPixels.Row[y]^, FWidth * 3);
-    source.ReadBuffer(FAlphaPixels.Row[y]^, FWidth);
-  end;
+  if not ready and (FPixels = nil) then NewPixels;
+  colors := nil;
+  alpha := nil;
+  SetLength(colors, FHeight);
+  SetLength(alpha, FHeight);
+  for y := 0 to FHeight - 1 do
+    if ready then begin
+      colors[y] := PByte(FShown.Row[y]);
+      alpha[y] := PByte(FShownAlpha.Row[y]);
+    end
+    else begin
+      colors[y] := PByte(FPixels.Row[y]);
+      alpha[y] := PByte(FAlphaPixels.Row[y]);
+    end;
 end;
 
 function TImageMaker.AlphaLine(y: integer): pointer;

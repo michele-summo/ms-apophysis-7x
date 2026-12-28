@@ -18,6 +18,7 @@ type
     procedure DetailBringsTheOriginalBack;
     procedure SpecklesRemoveOnlyIsolatedPoints;
     procedure AdaptiveKeepsPointsAndDenseParts;
+    procedure UniformWhereThePointsAreFew;
     procedure SettingsCanChangeAfterTheRender;
     procedure RenderIsCloserToTheReference;
     procedure SlicesHaveNoSeams;
@@ -79,7 +80,7 @@ begin
     n := Settings(m, 100); if not n.Has(p) then Continue; n.Params[p] := 999999; n.Speckles := 9; n.Limit;
     AssertEquals(NoiseMethodNames[m], NoiseMost[p], n.Params[p]); n.Fit(MAX_NOISE_MARGIN); AssertTrue(n.Margin(1) <= MAX_NOISE_MARGIN); n.Params[p] := NoiseRanges[m, p].High; n.Spots := 9; AssertTrue('valori dei cursori', n.Margin(1) <= MAX_NOISE_MARGIN);
   end;
-  n := Settings(nmAdaptive, 50); AssertEquals(16 * 3, n.Margin(3)); AssertFalse(n.OnPixels);
+  n := Settings(nmAdaptive, 50); AssertTrue(n.Params[npUniform] > 0); AssertTrue('dischi piu'' larghi', n.Margin(3) > 16 * 3); n.Params[npUniform] := 0; AssertEquals(16 * 3, n.Margin(3)); AssertFalse(n.OnPixels);
   n.Speckles := 10; AssertEquals(18 * 3, n.Margin(3)); AssertTrue(n.OnPixels);
   n.Values[nmAdaptive, npSpread] := 99; n.Tolerance := -4; n.Limit; AssertEquals(50, n.Params[npSpread]); AssertEquals(1, n.Tolerance);
 end;
@@ -155,13 +156,31 @@ begin
     q[y][x].Green := 3 * q[y][x].Count; o[y][x] := q[y][x];
     if x < 50 then before := before + q[y][x].Count;
   end;
-  n := Settings(nmAdaptive, 50); ReduceBuckets(q, NoDepths, 80, 80, n, 1, 3);
+  n := Settings(nmAdaptive, 50); n.Params[npUniform] := 0; ReduceBuckets(q, NoDepths, 80, 80, n, 1, 3);
   for y := 0 to 79 do for x := 0 to 79 do begin
     if x < 50 then after := after + q[y][x].Count;
     if x >= 60 then AssertEquals('dove i punti sono molti non cambia nulla', o[y][x].Count, q[y][x].Count, 1e-9);
     AssertEquals('il colore segue i punti', 3 * q[y][x].Count, q[y][x].Green, 1e-6);
   end;
   AssertEquals('i punti sono solo spostati', before, after, before * 1e-6);
+end;
+
+// sfondo con pochi punti sparsi: con l'uniformita' le macchie spariscono, i punti restano gli stessi e la parte densa non cambia
+procedure TTestNoise.UniformWhereThePointsAreFew;
+var o, q: TBucketArray; n: TNoiseSettings; x, y, u, os: Integer; s, k, points, before: Double; dev: array[0..2] of Double;
+begin
+  for os := 1 to 2 do begin
+    RandSeed := 5; o := nil; SetLength(o, 260, 260);
+    for y := 0 to 259 do for x := 0 to 259 do if x >= 200 then o[y][x].Count := 400 + Random(40) else if Random < 0.04 then o[y][x].Count := 1;
+    before := 0; for y := 0 to 259 do for x := 0 to 259 do before := before + o[y][x].Count;
+    for u := 0 to 2 do begin
+      n := Settings(nmAdaptive, 0); n.Params[npUniform] := 50 * u; SetLength(q, 0); SetLength(q, 260); for y := 0 to 259 do q[y] := Copy(o[y]); ReduceBuckets(q, NoDepths, 260, 260, n, os, 2);
+      s := 0; k := 0; for y := 100 to 159 do for x := 60 to 139 do begin s := s + q[y][x].Count; k := k + Sqr(q[y][x].Count); end; s := s / 4800; dev[u] := Sqrt(Max(0, k / 4800 - s * s)) / s;
+      AssertEquals('i punti medi', 0.04, s, 0.008); points := 0; for y := 0 to 259 do for x := 0 to 259 do points := points + q[y][x].Count; AssertTrue('nessun punto nuovo', points <= before * 1.000001);
+      for y := 80 to 180 do for x := 245 to 259 do AssertEquals('parte densa', o[y][x].Count, q[y][x].Count, 1.5);
+    end;
+    AssertTrue(Format('%d: %.3f %.3f %.3f', [os, dev[0], dev[1], dev[2]]), (dev[1] < dev[0] * 0.8) and (dev[2] < dev[1]) and (dev[2] < dev[0] * 0.5));
+  end;
 end;
 
 function Flame: TControlPoint;
@@ -284,7 +303,7 @@ begin
   for m := nmAdaptive to nmMedian do for p := npPoints to npThreshold do begin
     n := Settings(m, 30); if not n.Has(p) then Continue;
     changed := False;
-    if p in [npPoints, npSpread, npMinimum] then begin
+    if p in [npPoints, npSpread, npMinimum, npUniform] then begin
       Scatter(o, z, 0, 0); ReduceBuckets(o, NoDepths, 80, 60, n, 1, 2); n.Params[p] := IfThen(p = npSpread, 1, NoiseRanges[m, p].High);
       Scatter(q, z, 0, 0); ReduceBuckets(q, NoDepths, 80, 60, n, 1, 2);
       for y := 0 to 59 do for x := 0 to 79 do changed := changed or (Abs(q[y][x].Count - o[y][x].Count) > 0.01);

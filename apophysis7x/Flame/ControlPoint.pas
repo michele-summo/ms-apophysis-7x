@@ -30,7 +30,7 @@ interface
 
 uses
   Classes, LCLIntf, LCLType, WinCompat, cmap, XForm, XFormMan, Binary,
-  SysUtils, math, Bezier, FastRandom, ColorReactions, GroupXaos;
+  SysUtils, math, Bezier, FastRandom, BackdropFilter, ColorReactions, GroupXaos;
 
 const
   SUB_BATCH_SIZE = 10000;
@@ -101,6 +101,7 @@ type
     Transparency: boolean;
     groupXaos: TGroupXaos;    // how often the transforms of a group follow those of another
     reactions: TReactions;    // colours where the groups of transforms overlap
+    backdrop: TBackdrop;      // what the fractal and the background do to each other
 
     cameraPitch, cameraYaw, cameraPersp, cameraDOF: double;
     cameraZpos: double;
@@ -333,6 +334,7 @@ begin
   invalidXform := TXForm.Create;
   soloXform := -1;
   reactions := DefaultReactions;
+  backdrop := DefaultBackdrop;
   groupXaos := DefaultGroupXaos;
 
   pulse[0][0] := 0;
@@ -1203,6 +1205,9 @@ begin
     end else if AnsiCompareText(CurrentToken, 'reactions') = 0 then begin
       Inc(ParsePos);
       reactions.FromText(ParseValues[ParsePos]);
+    end else if AnsiCompareText(CurrentToken, 'backdrop') = 0 then begin
+      Inc(ParsePos);
+      backdrop.FromText(ParseValues[ParsePos]);
     end else if AnsiCompareText(CurrentToken, 'group_chaos') = 0 then begin
       Inc(ParsePos);
       groupXaos.FromText(ParseValues[ParsePos]);
@@ -1629,6 +1634,7 @@ begin
   Result := TControlPoint.Create;
   Result.time := Tm;
   Result.reactions := cp1.reactions;
+  Result.backdrop := cp1.backdrop;
   Result.groupXaos := cp1.groupXaos;
 
   if cp1.cmap_inter = 0 then
@@ -1872,6 +1878,7 @@ begin
   sl.add(format('finalxformenabled %d', [ifthen(finalxformenabled, 1, 0)]));
   sl.add(format('soloxform %d', [soloXform]));
   if reactions.AsText <> '' then sl.add('reactions ' + reactions.AsText);
+  if backdrop.Active then sl.add('backdrop ' + backdrop.AsText);
   if groupXaos.AsText <> '' then sl.add('group_chaos ' + groupXaos.AsText);
 
   (*str := '';
@@ -2170,8 +2177,14 @@ begin
   Result.url := url;
   Result.Transparency := Transparency;
   Result.reactions := reactions;
+  Result.backdrop := backdrop;
   Result.groupXaos := groupXaos;
   Result.gamma_threshold := gamma_threshold;
+  // the text above has two decimals
+  Result.Fbrightness := Fbrightness;
+  Result.gamma := gamma;
+  Result.contrast := contrast;
+  Result.vibrancy := vibrancy;
   Result.estimator := estimator;
   Result.estimator_min := estimator_min;
   Result.estimator_curve := estimator_curve;
@@ -2224,6 +2237,7 @@ begin
   nick := cp1.nick;
   url := cp1.url;
   gamma_threshold := cp1.gamma_threshold;
+  backdrop := cp1.backdrop;
   estimator := cp1.estimator;
   estimator_min := cp1.estimator_min;
   estimator_curve := cp1.estimator_curve;
@@ -2282,6 +2296,7 @@ begin
   FinalXformEnabled := false;
   soloxform := -1;
   reactions := DefaultReactions;
+  backdrop := DefaultBackdrop;
   groupXaos := DefaultGroupXaos;
 
   for i := 0 to 3 do

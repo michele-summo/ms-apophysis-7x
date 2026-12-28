@@ -69,6 +69,8 @@ type
     GroupBox6: TGroupBox;
     chkPostProcess: TCheckBox;
     chkShutdown: TCheckBox;
+    chkRaw: TCheckBox;
+    cbAuto: TComboBox;
     Label6: TLabel;
     Label7: TLabel;
     btnGoTo: TSpeedButton;
@@ -82,6 +84,7 @@ type
     pnlFormat: TLabel;
     cbFormat: TComboBox;
     chkLossless: TCheckBox;
+    chkTransparent: TCheckBox;
     lblCompression: TLabel;
     barCompression: TScrollBar;
     btnSaveLog: TButton;
@@ -95,6 +98,10 @@ type
     btnNoise: TButton;
     procedure FormatChange(Sender: TObject);
     procedure CompressionChange(Sender: TObject);
+    procedure chkTransparentClick(Sender: TObject);
+    procedure chkPostProcessClick(Sender: TObject);
+    procedure chkRawClick(Sender: TObject);
+    procedure cbAutoChange(Sender: TObject);
     procedure btnNoiseClick(Sender: TObject);
     procedure btnSaveLogClick(Sender: TObject);
     procedure cbMaxMemoryChange(Sender: TObject);
@@ -127,23 +134,27 @@ type
     ApproxSamples: int64;
 
     procedure DoPostProcess;
-    procedure ShowNoise;
     procedure PrepareNoise;
     procedure PrepareHalf;
     procedure ShowHalfButton;
     procedure Foresee;
+    function SlicesFor(retouch: boolean; out memory: int64): integer;
+    procedure ShowWhatCanChange;
+    procedure KeepCompression;
+    procedure TooLate;
+
+    function MayReplace(const fileName: string): boolean;
 
     procedure HandleThreadCompletion(var Message: TMessage);
       message WM_THREAD_COMPLETE;
     procedure HandleThreadTermination(var Message: TMessage);
       message WM_THREAD_TERMINATE;
     procedure ListPresets;
-    function WindowsExit(RebootParam: Longword = EWX_POWEROFF or EWX_FORCE): Boolean;
     procedure Save(const str:string);
     function IsLimitingMemory():boolean;
 
   private
-    LoadingFormat: boolean;
+    LoadingFormat, SettingBox: boolean;
     procedure ShowFormat;
     procedure ShowFileSize;
 
@@ -161,24 +172,34 @@ type
     FSlices: integer;            // in how many parts it will be calculated
     FHalf: TPartialRender;       // the render to resume
     FHalfName: string;
+    FRetouchOnly: boolean;       // a RAW is opened: its picture is not saved again
+    FAsItIs: boolean;
     bRenderAll: boolean;
 
+    procedure SetQuietly(box: TCheckBox; value: boolean);
     procedure ResumeHalf(const fileName: string);
     procedure OnProgress(prog: double);
+    procedure ShowNoise;
     function UsableNow: int64;
     procedure ShowMemoryStatus;
     procedure ResetControls;
     function ScrollingPart: TWinControl; override;
   end;
 
+type
+  THalfChoice = (hcComplete, hcRetouch, hcNothing);
+
 var
   RenderForm: TRenderForm;
+  // what to do with a RAW that is not complete; the tests have their own
+  AskHalf: function(done: integer): THalfChoice;
+  PowerOff: function: boolean;
   Ratio: double;
 
 implementation
 
 uses
-  Main, Global, SavePreset, formPostProcess, PngImage, ImageMaker,Tracer, Icons, ImageFormats, RenderingImplementation, HalfRender;
+  Main, Global, SavePreset, formPostProcess, PngImage, ImageMaker,Tracer, Icons, ImageFormats, RenderingImplementation, HalfRender, AutoFinish;
 
 {$R *.lfm}
 
@@ -209,7 +230,11 @@ begin
   cmbPreset.enabled := true;
   btnSaveLog.Enabled := false;
   chkSave.enabled := true;
+  ShowFormat;
   chkPostProcess.enabled := true;
+  chkRaw.Enabled := true;
+  cbAuto.Enabled := true;
+  cbFormat.Enabled := true;
   chkShutdown.enabled := true;
   btnSavePreset.enabled := true;
   btnDeletePreset.enabled := true;
@@ -262,14 +287,13 @@ begin
 end;
 
 // what the renderer would do with these settings
-procedure TRenderForm.Foresee;
+function TRenderForm.SlicesFor(retouch: boolean; out memory: int64): integer;
 var
   r: TBaseRenderer;
   sample: TControlPoint;
-  memory: int64;
 begin
-  FSlices := 1;
-  ApproxMemory := 0;
+  Result := 1;
+  memory := 0;
   if (cp = nil) or (ImageWidth < 1) or (ImageHeight < 1) or (Oversample < 1) or not (Filter_Radius > 0) then exit;
   sample := cp.Clone;
   r := TRenderWorkerST.Create;
@@ -278,19 +302,26 @@ begin
     sample.spatial_oversample := Oversample;
     sample.spatial_filter_radius := Filter_Radius;
     r.Noise := renderNoise;
-    if chkPostProcess.Checked then begin
+    if retouch then begin
       r.ReserveMargin := MAX_NOISE_MARGIN;
-      r.KeepBuckets := true;
+      r.KeepBuckets := chkPostProcess.Checked;
       r.KeepDepths := true;
     end;
     if IsLimitingMemory then r.MaxMem := StrToIntDef(cbMaxMemory.Text, 0);
     r.SetCP(sample);
-    r.Foresee(FSlices, memory);
-    ApproxMemory := memory div 1048576;
+    r.Foresee(Result, memory);
   finally
     r.Free;
     sample.Free;
   end;
+end;
+
+procedure TRenderForm.Foresee;
+var
+  memory: int64;
+begin
+  FSlices := SlicesFor(chkPostProcess.Checked or chkRaw.Checked or (cbAuto.ItemIndex > 0), memory);
+  ApproxMemory := memory div 1048576;
 end;
 
 // the free memory, or the limit if it is lower
@@ -332,6 +363,20 @@ begin
   Renderer.SaveImage(FileName);
 end;
 
+function KBytesOf(const fileName: string): integer;
+var
+  f: TFileStream;
+begin
+  Result := 0;
+  if not FileExists(fileName) then exit;
+  f := TFileStream.Create(fileName, fmOpenRead or fmShareDenyNone);
+  try
+    Result := Max(1, f.Size div 1024);
+  finally
+    f.Free;
+  end;
+end;
+
 // how much the compression has saved, compared to three bytes for each pixel
 procedure TRenderForm.ShowFileSize;
 var
@@ -360,6 +405,12 @@ begin
   cbFormat.ItemIndex := cbFormat.Items.IndexOfObject(TObject(PtrInt(Ord(f))));
   chkLossless.Visible := f = ifWebP;
   chkLossless.Checked := WebPLossless;
+  // the other formats always have the background of the flame
+  chkTransparent.Enabled := FormatHasAlpha(f) and ((Renderer = nil) or Renderer.CanChange);
+  // a render that is resumed has its own
+  if FHalf <> nil then chkTransparent.Checked := FHalf.Int('transparent') <> 0
+  else if FHalfName <> '' then chkTransparent.Checked := cp.Transparency
+  else chkTransparent.Checked := FormatHasAlpha(f) and (PNGTransparency <> 0);
   if f = ifWebP then quality := WebPQuality else quality := JPEGQuality;
   barCompression.Visible := FormatHasQuality(f) and not ((f = ifWebP) and WebPLossless);
   barCompression.Position := 100 - quality;
@@ -372,11 +423,129 @@ begin
 end;
 
 procedure TRenderForm.FormatChange(Sender: TObject);
+var
+  format_: integer;
+  name: string;
 begin
   if LoadingFormat or (cbFormat.ItemIndex < 0) then exit;
-  renderFileFormat := PtrInt(cbFormat.Items.Objects[cbFormat.ItemIndex]);
-  txtFilename.Text := ChangeFileExt(txtFilename.Text, FormatExt(renderFileFormat));
+  format_ := PtrInt(cbFormat.Items.Objects[cbFormat.ItemIndex]);
+  name := ChangeFileExt(txtFilename.Text, FormatExt(format_));
+  if Assigned(Renderer) and (name <> txtFilename.Text) then
+    // what is asked before the start
+    if not Renderer.CanChange or ((format_ = Ord(ifWebP)) and (not WebPAvailable or (Max(cp.Width, cp.Height) > WEBP_MAX_SIDE)))
+      or not MayReplace(name) then begin
+      ShowFormat;
+      exit;
+    end;
+  renderFileFormat := format_;
+  txtFilename.Text := name;
   ShowFormat;
+  if Assigned(Renderer) then begin
+    cp.Transparency := chkTransparent.Checked;
+    Renderer.ChangeTransparency(cp.Transparency);
+    Renderer.ChangeExtra('image', ExpandFileName(name));
+    KeepCompression;
+  end;
+end;
+
+function TRenderForm.MayReplace(const fileName: string): boolean;
+begin
+  Result := not FileExists(fileName) or (Application.MessageBox(PChar(Format(TextByKey('render-status-fileexists-message1'), [fileName]) + #13#10 +
+    TextByKey('render-status-fileexists-message2')), 'Apophysis', 52) <> ID_NO);
+end;
+
+procedure TRenderForm.SetQuietly(box: TCheckBox; value: boolean);
+begin
+  SettingBox := true;
+  box.Checked := value;
+  SettingBox := false;
+end;
+
+procedure TRenderForm.TooLate;
+begin
+  Output.Lines.Add(TimeToStr(Now) + ' : ' + TextByKey('render-late'));
+  ShowWhatCanChange;
+end;
+
+// While it calculates, what is done at the end can still be decided
+procedure TRenderForm.ShowWhatCanChange;
+var
+  can: boolean;
+begin
+  can := Assigned(Renderer) and Renderer.CanChange and not FRetouchOnly;
+  if chkRaw.Enabled = can then exit;
+  chkPostProcess.Enabled := can;
+  chkRaw.Enabled := can;
+  cbAuto.Enabled := can;
+  btnNoise.Enabled := can;
+  cbFormat.Enabled := can;
+  chkTransparent.Enabled := can and FormatHasAlpha(FormatOfFile(txtFilename.Text));
+end;
+
+procedure TRenderForm.chkPostProcessClick(Sender: TObject);
+begin
+  if SettingBox then exit;
+  if Assigned(Renderer) and chkPostProcess.Checked and not Renderer.KeepForRetouch then begin
+    SetQuietly(chkPostProcess, false);
+    TooLate;
+  end;
+  if Assigned(Renderer) then Renderer.ChangeExtra('retouch', IntToStr(Ord(chkPostProcess.Checked)));
+  ShowMemoryStatus;
+end;
+
+procedure TRenderForm.chkRawClick(Sender: TObject);
+begin
+  if SettingBox then exit;
+  if Assigned(Renderer) then begin
+    if chkRaw.Checked and (Renderer.RawFile <> FHalfName) and not MayReplace(Renderer.RawFile) then begin
+      SetQuietly(chkRaw, false);
+      exit;
+    end;
+    if Assigned(Renderer) and not Renderer.ChangeSaveRaw(chkRaw.Checked) then begin
+      SetQuietly(chkRaw, not chkRaw.Checked);
+      TooLate;
+      exit;
+    end;
+  end;
+  SaveRawRenders := chkRaw.Checked;
+  ShowMemoryStatus;
+end;
+
+procedure TRenderForm.cbAutoChange(Sender: TObject);
+begin
+  if Assigned(Renderer) and not Renderer.ChangeAuto(TAutoMode(Max(0, cbAuto.ItemIndex))) then begin
+    cbAuto.ItemIndex := Ord(Renderer.Auto.Mode);
+    TooLate;
+    exit;
+  end;
+  AutoMode := Max(0, cbAuto.ItemIndex);
+  if Assigned(Renderer) then Renderer.ChangeExtra('auto', AutoModeNames[TAutoMode(AutoMode)]);
+  ShowMemoryStatus;
+end;
+
+procedure TRenderForm.chkTransparentClick(Sender: TObject);
+begin
+  if LoadingFormat then exit;
+  if Assigned(Renderer) then begin
+    if not Renderer.ChangeTransparency(chkTransparent.Checked) then begin
+      LoadingFormat := true;
+      chkTransparent.Checked := not chkTransparent.Checked;
+      LoadingFormat := false;
+      TooLate;
+      exit;
+    end;
+    cp.Transparency := chkTransparent.Checked;
+  end;
+  PNGTransparency := Ord(chkTransparent.Checked);
+end;
+
+// for who opens the file of the render that is running
+procedure TRenderForm.KeepCompression;
+begin
+  if not Assigned(Renderer) then exit;
+  Renderer.ChangeExtra('jpeg-quality', IntToStr(JPEGQuality));
+  Renderer.ChangeExtra('webp-quality', IntToStr(WebPQuality));
+  Renderer.ChangeExtra('webp-lossless', IntToStr(Ord(WebPLossless)));
 end;
 
 procedure TRenderForm.CompressionChange(Sender: TObject);
@@ -385,6 +554,7 @@ begin
   WebPLossless := chkLossless.Checked;
   if FormatOfFile(txtFilename.Text) = ifWebP then WebPQuality := 100 - barCompression.Position
   else if FormatOfFile(txtFilename.Text) = ifJPEG then JPEGQuality := 100 - barCompression.Position;
+  KeepCompression;
   ShowFormat;
 end;
 
@@ -404,7 +574,7 @@ begin
 
   EndTime := Now;
 
-  repeat
+  if not FRetouchOnly then repeat
     tryAgain := false;
     try
       Save(FileName);
@@ -419,7 +589,7 @@ begin
     end;
   until tryAgain = false;
 
-  if PlaySoundOnRenderComplete then
+  if PlaySoundOnRenderComplete and not FRetouchOnly then
     if RenderCompleteSoundFile <> '' then
       sndPlaySound(PChar(RenderCompleteSoundFile), SND_FILENAME or SND_NOSTOP or SND_ASYNC)
     else
@@ -435,20 +605,32 @@ begin
 
   SetTaskbarProgressState(tbpsNone);
 
-  if (FHalfName <> '') and FileExists(FileName) then SysUtils.DeleteFile(FHalfName);     // it is complete
+  if Renderer.RawSaved then begin
+    if Renderer.AllPoints then Output.Lines.Add('  ' + Format(TextByKey('render-raw-saved'), [Renderer.RawFile, KBytesOf(Renderer.RawFile)]))
+    else Output.Lines.Add('  ' + Format(TextByKey('render-raw-savedpart'), [Renderer.RawFile, KBytesOf(Renderer.RawFile)]));
+  end
+  else if chkRaw.Checked and not FRetouchOnly then Output.Lines.Add('  ' + TextByKey('render-raw-notsaved'));
+  // it is complete: the file is of no use any more, unless it is the RAW that was wanted
+  if (FHalfName <> '') and not FRetouchOnly and Renderer.AllPoints and FileExists(FileName) and not (Renderer.RawSaved and (FHalfName = Renderer.RawFile)) then
+    SysUtils.DeleteFile(FHalfName);
   FHalfName := '';
 
-  if chkPostProcess.checked and Renderer.CanUpdate then
-    DoPostProcess;
+  Renderer.GetTones(cp);       // for the retouch, that begins from there
+  if chkPostProcess.checked or FRetouchOnly then begin
+    if Renderer.CanUpdate then DoPostProcess
+    else Output.Lines.Add('  ' + TextByKey('common-trace-noretouch'));
+  end;
 
   Renderer.Free;
   Renderer := nil;
   if not bRenderAll then ResetControls;
+  if FRetouchOnly then FRetouchOnly := false
+  else
 
   btnSaveLog.Enabled := true;
 
   if chkShutdown.Checked and not bRenderAll then
-    WindowsExit;
+    PowerOff;
 end;
 
 procedure TRenderForm.HandleThreadTermination(var Message: TMessage);
@@ -472,6 +654,7 @@ begin
     Output.Lines.Add(TimeToStr(Now) + ' : ' + TextByKey('render-status-renderterminated'));
   end;
   FHalfName := '';
+  FRetouchOnly := false;
   Output.Lines.Add('');
   SetTaskbarProgressState(tbpsNone);
   sndPlaySound(pchar(SND_ALIAS_SYSTEMEXCLAMATION), SND_ALIAS_ID or SND_NOSTOP or SND_ASYNC);
@@ -488,6 +671,7 @@ var
   Elapsed, Remaining, dt: TDateTime;
 begin
   if not assigned(Renderer) then exit;
+  ShowWhatCanChange;
   Elapsed := Now - StartTime;
   dt := Elapsed - oldElapsed;
   if (prog = 1.0) then begin
@@ -533,6 +717,8 @@ begin
 end;
 
 procedure TRenderForm.FormCreate(Sender: TObject);
+var
+  auto: TAutoMode;
 begin
   SetIcon(btnBrowse, 'open');
   SetIcon(btnGoTo, 'folder-go');
@@ -570,7 +756,14 @@ begin
 	chkShutdown.Caption := TextByKey('render-completion-shutdown');
 	chkSaveIncompleteRenders.Caption := TextByKey('render-completion-saveincomplete');
   cbMaxMemory.Items[0] := TextByKey('render-resourceusage-nolimit') ;
-  Groupbox1.Caption := TextByKey('render-tab-output-title');
+  Groupbox1.Caption := TextByKey('render-output-title');
+  chkTransparent.Caption := TextByKey('render-output-transparent');
+  chkRaw.Caption := TextByKey('render-raw-save');
+  chkRaw.Hint := TextByKey('render-raw-save-tip');
+  for auto := Low(TAutoMode) to High(TAutoMode) do cbAuto.Items.Add(TextByKey('auto-mode-' + AutoModeNames[auto]));
+  cbAuto.ItemIndex := 0;
+  cbAuto.Hint := TextByKey('auto-mode-tip');
+  chkTransparent.Hint := TextByKey('render-output-transparent-tip');
 
   pnlFormat.Caption := TextByKey('render-format-title');
   chkLossless.Caption := TextByKey('render-format-lossless');
@@ -656,9 +849,11 @@ begin
     Application.MessageBox(PChar(TextByKey('render-status-nofilename')), 'Apophysis', 48);
     Exit;
   end;
-  if FileExists(t) then
-    if Application.MessageBox(PChar(Format(TextByKey('render-status-fileexists-message1'), [t]) + #13#10 + TextByKey('render-status-fileexists-message2')),
-      'Apophysis', 52) = ID_NO then exit;
+  if not FRetouchOnly then
+    if FileExists(t) then begin
+      if not MayReplace(t) then exit;
+    end
+    else if chkRaw.Checked and (HalfNameFor(t) <> FHalfName) and not MayReplace(HalfNameFor(t)) then exit;
   if (FormatOfFile(t) = ifWebP) and not WebPAvailable then
   begin
     Application.MessageBox(PChar(Format(TextByKey('render-format-nolibrary'), [WebPLibraryName])), 'Apophysis', 16);
@@ -713,8 +908,12 @@ begin
   //cbBitsPerSample.Enabled := false;
   cmbPreset.enabled := false;
   chkSave.enabled := false;
+  // these can be changed until the picture is made, and the shutdown until the end: see ShowWhatCanChange
+  chkTransparent.Enabled := false;
   chkPostProcess.enabled := false;
-  chkShutdown.enabled := false;
+  chkRaw.Enabled := false;
+  cbAuto.Enabled := false;
+  cbFormat.Enabled := false;
   btnSavePreset.enabled := false;
   btnDeletePreset.enabled := false;
   btnRender.Enabled := false;
@@ -935,6 +1134,7 @@ begin
      end;
     end;
   end;
+  if Assigned(Renderer) then ShowWhatCanChange;
   // enable screensaver
   SystemParametersInfo(SPI_SETSCREENSAVEACTIVE, 1, nil, 0);
 end;
@@ -983,6 +1183,10 @@ begin
   ShowMemoryStatus;
   Ratio := ImageWidth / ImageHeight;
   chkSaveIncompleteRenders.Checked := SaveIncompleteRenders;
+  if not Assigned(Renderer) then begin
+    SetQuietly(chkRaw, SaveRawRenders);
+    cbAuto.ItemIndex := AutoMode;
+  end;
 end;
 
 procedure TRenderForm.txtWidthChange(Sender: TObject);
@@ -1328,12 +1532,15 @@ begin
 end;
 
 procedure TRenderForm.PrepareNoise;
+var
+  memory: int64;
 begin
   Renderer.Noise := renderNoise;
-  if chkPostProcess.Checked then begin
-    // the settings can be changed there
+  // The noise settings can be changed after it, and also while it calculates: if there is room, for that too
+  if not FRetouchOnly then Renderer.Auto.Mode := TAutoMode(Max(0, cbAuto.ItemIndex));
+  if chkPostProcess.Checked or chkRaw.Checked or Renderer.Auto.Used or (SlicesFor(true, memory) = 1) then begin
     Renderer.ReserveMargin := MAX_NOISE_MARGIN;
-    Renderer.KeepBuckets := true;
+    Renderer.KeepBuckets := chkPostProcess.Checked;
     Renderer.KeepDepths := true;
   end;
 end;
@@ -1344,8 +1551,13 @@ begin
   Renderer.PartialFile := HalfNameFor(FileName);
   Renderer.FlameText := MainForm.RetrieveXML(cp);
   DescribeHalf(cp, FileName, chkPostProcess.Checked, Renderer.Extra);
+  Renderer.Extra.Values['auto'] := AutoModeNames[TAutoMode(Max(0, cbAuto.ItemIndex))];
+  Renderer.RawFile := HalfNameFor(FileName);
+  Renderer.SaveRaw := chkRaw.Checked and not FRetouchOnly;
   if FHalf = nil then exit;
   Renderer.PartialFile := FHalfName;
+  Renderer.AsItIs := FAsItIs;
+  if FRetouchOnly then Renderer.KeepBuckets := true;
   Output.Lines.Add('  ' + Format(TextByKey('render-half-resumed'), [FHalfName, Round(100 * FHalf.Number('done'))]));
   Renderer.Partial := FHalf;
   FHalf := nil;
@@ -1383,13 +1595,17 @@ var
   flame: TControlPoint;
   noise: TNoiseSettings;
   place: string;
+  choice: THalfChoice;
+  kept: array[0..2] of integer;
 begin
   if Assigned(Renderer) then exit;
+  kept[0] := JPEGQuality;
+  kept[1] := WebPQuality;
+  kept[2] := Ord(WebPLossless);
   partial := nil;
   try
     partial := TPartialRender.Create(fileName);
     flame := FlameOfHalf(partial, half);
-    if NoiseFromText(partial['noise'], noise) then renderNoise := noise;
   except
     on E: Exception do begin
       partial.Free;
@@ -1397,6 +1613,23 @@ begin
       exit;
     end;
   end;
+  // a complete one has nothing to calculate; the other can be finished, or used as it is
+  choice := hcRetouch;
+  if not partial.Whole then begin
+    choice := hcComplete;
+    if partial.Even then choice := AskHalf(Round(100 * partial.Number('done')));
+  end;
+  if choice = hcNothing then begin
+    flame.Free;
+    partial.Free;
+    JPEGQuality := kept[0];
+    WebPQuality := kept[1];
+    WebPLossless := kept[2] <> 0;
+    exit;
+  end;
+  FRetouchOnly := choice = hcRetouch;
+  FAsItIs := FRetouchOnly;
+  if not FRetouchOnly and NoiseFromText(partial['noise'], noise) then renderNoise := noise;
   cp.Free;
   cp := flame;
   zoom := cp.zoom;
@@ -1409,7 +1642,11 @@ begin
   txtDensity.Text := FloatToStr(half.Density);
   txtFilterRadius.Text := FloatToStr(half.Filter);
   txtOversample.Text := IntToStr(half.Oversample);
-  chkPostProcess.Checked := half.Retouch;
+  if not FRetouchOnly then begin
+    SetQuietly(chkPostProcess, half.Retouch);
+    if partial['auto'] <> '' then cbAuto.ItemIndex := Ord(AutoModeFromName(partial['auto']))
+    else if partial['noise-auto'] <> '' then cbAuto.ItemIndex := 1 + Ord(partial.Int('tones-auto') = 1);     // of the command line
+  end;
   ShowNoise;
   ImageWidth := half.Width;
   ImageHeight := half.Height;
@@ -1420,16 +1657,20 @@ begin
   place := half.ImageName;
   if not DirectoryExists(ExtractFileDir(place)) then
     place := ExtractFilePath(ExpandFileName(fileName)) + ExtractFileName(StringReplace(place, '\', '/', [rfReplaceAll]));
-  txtFilename.Text := place;
-  Self.FileName := place;
   FHalf := partial;
   FHalfName := fileName;
+  txtFilename.Text := place;
+  Self.FileName := place;
+  ShowFormat;
   bRenderAll := false;
   btnRenderClick(btnRender);
   if not Assigned(Renderer) then begin     // something was refused, or the user changed idea
     FreeAndNil(FHalf);
     FHalfName := '';
+    FRetouchOnly := false;
+    ShowFormat;
   end;
+  FAsItIs := false;
 end;
 
 procedure TRenderForm.ShowNoise;
@@ -1439,16 +1680,30 @@ end;
 
 procedure TRenderForm.btnNoiseClick(Sender: TObject);
 var
+  noise: TNoiseSettings;
   sample: TControlPoint;
 begin
-  if (cp = nil) or Assigned(Renderer) then exit;
+  if cp = nil then exit;
   sample := cp.Clone;
   try
     sample.AdjustScale(ImageWidth, ImageHeight);
     sample.sample_density := Sample_Density;
     sample.spatial_oversample := Oversample;
     sample.spatial_filter_radius := Filter_Radius;
-    if EditNoise(renderNoise, sample) then begin
+    if Assigned(Renderer) then begin
+      // the size and the quality are decided; the noise is reduced at the end
+      noise := renderNoise;
+      if not EditNoise(noise, sample, true) then exit;
+      if not Assigned(Renderer) then exit;       // it ended in the meantime
+      if not Renderer.ChangeNoise(noise) then begin
+        if Renderer.CanChange then Output.Lines.Add(TimeToStr(Now) + ' : ' + TextByKey('common-trace-notenoughmemory')) else TooLate;
+        exit;
+      end;
+      renderNoise := noise;
+      ShowNoise;
+      Output.Lines.Add('  ' + TextByKey('noise-title') + ': ' + NoiseSummary(noise));
+    end
+    else if EditNoise(renderNoise, sample) then begin
       txtDensity.Text := FloatToStr(sample.sample_density);
       txtFilterRadius.Text := FloatToStr(sample.spatial_filter_radius);
       txtOversample.Text := IntToStr(sample.spatial_oversample);
@@ -1469,7 +1724,7 @@ begin
   frmPostProcess.Show;
 end;
 
-function TRenderForm.WindowsExit(RebootParam: Longword): Boolean;
+function TurnOff: boolean;
 begin
   {$ifdef MSWINDOWS}
   Result := SysUtils.ExecuteProcess(SysUtils.GetEnvironmentVariable('SystemRoot') + '\System32\shutdown.exe', ['/s', '/t', '0']) = 0;
@@ -1510,6 +1765,21 @@ begin
     sl.Destroy;
   end;
 end;
+
+function AskTheUser(done: integer): THalfChoice;
+begin
+  case QuestionDlg('Apophysis', Format(TextByKey('render-raw-ask'), [done]), mtConfirmation,
+    [mrYes, TextByKey('render-raw-complete'), mrNo, TextByKey('render-raw-asitis'), mrCancel, TextByKey('common-cancel')], 0) of
+    mrYes: Result := hcComplete;
+    mrNo: Result := hcRetouch;
+  else
+    Result := hcNothing;
+  end;
+end;
+
+initialization
+  AskHalf := AskTheUser;
+  PowerOff := TurnOff;
 
 end.
 

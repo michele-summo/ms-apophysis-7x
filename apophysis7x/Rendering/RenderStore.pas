@@ -10,22 +10,12 @@ unit RenderStore;
 interface
 
 uses
-  Classes, SysUtils, RenderingCommon, ColorReactions, NoiseReduction;
+  Classes, SysUtils, RenderingCommon, ColorReactions, NoiseReduction, CounterPacker;
 
 type
   EPartialRender = class(Exception);
 
-  TRowPlanes = record
-    Buckets: TBucketArray;
-    Depths: TDepthArray;
-    Layers: TReactionLayers;
-    function Count: integer;
-    function ItemSize(plane: integer): integer;
-    function RowSize(width: integer): int64;          // of all the planes
-    function Row(plane, y: integer): pointer;
-    function Text: string;                            // which planes there are
-    function Part(first, rows: integer): TRowPlanes;  // the same rows, not a copy
-  end;
+  TRowPlanes = CounterPacker.TRowPlanes;
 
   // Part of a temporary file seen as memory: the system keeps in the real memory only what it can
   TDiskMemory = class
@@ -43,14 +33,32 @@ type
     class function RowSpace(count, itemSize: integer): int64;
   end;
 
-  // file of a render left half done: header, then the sections one after the other
+  // File of a render, whole or left half done: header, sections, and where the blocks of each section are.
+  // The blocks are packed without losses (see CounterPacker). Those of version 1.8 were not, and are still read.
   TPartialSection = (psPixels, psStore, psWindow, psRest);
+
+  TPartialBlock = packed record
+    Start: int64;
+    Size: longint;
+    Check: longword;
+  end;
+  TPartialBlocks = record
+    Rows: integer;                 // in each block
+    Items: array of TPartialBlock;
+  end;
+
+  TPartialWriter = class;
 
   TPartialRender = class
   private
+    FName: string;
     FStream: TFileStream;
-    FStart, FSize: array[TPartialSection] of int64;
+    FPacked: boolean;
+    FStart, FSize: array[TPartialSection] of int64;       // the size is that before the compression
+    FBlocks: array[TPartialSection] of TPartialBlocks;
     function GetText(const name: string): string;
+    procedure Damaged;
+    function ReadBlock(section: TPartialSection; i: integer): TBytes;
   public
     Header: TStringList;           // name=value
     Flame: string;
@@ -58,13 +66,16 @@ type
     destructor Destroy; override;
     function Has(section: TPartialSection): boolean;
     procedure Forget(section: TPartialSection);
-    procedure UseWindowAsRest;     // the whole picture, now calculated in slices
+    procedure UseAsRest(section: TPartialSection; batches: int64);   // the whole picture, now calculated in slices
+    function Whole: boolean;       // nothing is left to calculate
+    function Even: boolean;        // every part of the picture has the same quality
     function Int(const name: string): int64;
     function Number(const name: string): double;
     // rows of a section that has "total" of them
-    procedure ReadRows(section: TPartialSection; const planes: TRowPlanes; first, total, width: integer);
-    procedure CopyTo(target: TStream; section: TPartialSection);
-    function Open(section: TPartialSection): TStream;     // at its beginning
+    procedure ReadRows(section: TPartialSection; const planes: TRowPlanes; first, total, width: integer; threads: integer = 1);
+    procedure ReadPixels(const colors, alpha: TByteRows; width: integer);
+    // "like" says which planes there are
+    procedure CopyTo(target: TPartialWriter; section: TPartialSection; const like: TRowPlanes; total, width: integer);
     property Text[const name: string]: string read GetText; default;
   end;
 
@@ -74,9 +85,13 @@ type
     FName: string;
     FHeader: TStringList;
     FDone: boolean;
+    FStream: TFileStream;
+    FBlocks: array[TPartialSection] of TPartialBlocks;
+    procedure AddBlock(section: TPartialSection; const data: TBytes);
   public
-    Stream: TFileStream;
     constructor Create(const fileName, flame: string; header: TStringList; const sizes: array of int64);
+    procedure WriteRows(section: TPartialSection; const planes: TRowPlanes; width, threads: integer);
+    procedure WritePixels(const colors, alpha: TByteRows; width: integer);
     procedure Finish;
     destructor Destroy; override;
   end;
@@ -85,11 +100,11 @@ const
   PARTIAL_EXT = '.aporender';
 
 function NewPlanes(const like: TRowPlanes; rows, width: integer; disk: TDiskMemory): TRowPlanes;
-procedure WriteRows(target: TStream; const planes: TRowPlanes; width: integer);
 procedure CopyRows(const source, target: TRowPlanes; first, width: integer);    // to the rows from "first"
 // memory that a program can use without the help of the swap, bytes
 function UsableMemory: int64;
 function NumberToText(value: double): string;
+function TextCheck(const s: string): string;
 function NoiseToText(const noise: TNoiseSettings): string;
 function NoiseFromText(const text: string; out noise: TNoiseSettings): boolean;
 
@@ -101,68 +116,11 @@ uses
 
 const
   MAGIC = 'APOPHYSIS-HALF-1';
+  MAGIC_PACKED = 'APOPHYSIS-RAW--2';
+  BLOCK = 1 shl 19;                  // counters in each block
   ENDING = 'COMPLETE';
   LEAVE_FREE = int64(1) shl 30;      // of the disk
   HEADER_ROOM = 32;                  // before each row, for the header of the array; it keeps the rows aligned
-
-{ TRowPlanes }
-
-function TRowPlanes.Count: integer;
-begin
-  Result := 1 + Ord(Depths <> nil) + Length(Layers.Buckets) + Length(Layers.Index);
-end;
-
-function TRowPlanes.ItemSize(plane: integer): integer;
-begin
-  if plane = 0 then exit(SizeOf(TBucket));
-  dec(plane);
-  if Depths <> nil then begin
-    if plane = 0 then exit(SizeOf(single));
-    dec(plane);
-  end;
-  if plane < Length(Layers.Buckets) then Result := SizeOf(TBucket) else Result := SizeOf(double);
-end;
-
-function TRowPlanes.RowSize(width: integer): int64;
-var
-  i: integer;
-begin
-  Result := 0;
-  for i := 0 to Count - 1 do inc(Result, int64(width) * ItemSize(i));
-end;
-
-function TRowPlanes.Row(plane, y: integer): pointer;
-begin
-  if plane = 0 then exit(@Buckets[y][0]);
-  dec(plane);
-  if Depths <> nil then begin
-    if plane = 0 then exit(@Depths[y][0]);
-    dec(plane);
-  end;
-  if plane < Length(Layers.Buckets) then Result := @Layers.Buckets[plane][y][0]
-  else Result := @Layers.Index[plane - Length(Layers.Buckets)][y][0];
-end;
-
-function TRowPlanes.Text: string;
-var
-  i: integer;
-begin
-  Result := '';
-  for i := 0 to Count - 1 do Result := Result + IntToStr(ItemSize(i)) + ',';
-end;
-
-function TRowPlanes.Part(first, rows: integer): TRowPlanes;
-var
-  i: integer;
-begin
-  Result.Buckets := Copy(Buckets, first, rows);
-  Result.Depths := Copy(Depths, first, rows);
-  Result.Layers := Layers;
-  Result.Layers.Buckets := Copy(Layers.Buckets);
-  for i := 0 to High(Layers.Buckets) do Result.Layers.Buckets[i] := Copy(Layers.Buckets[i], first, rows);
-  Result.Layers.Index := Copy(Layers.Index);
-  for i := 0 to High(Layers.Index) do Result.Layers.Index[i] := Copy(Layers.Index[i], first, rows);
-end;
 
 function NewPlanes(const like: TRowPlanes; rows, width: integer; disk: TDiskMemory): TRowPlanes;
 var
@@ -184,14 +142,6 @@ begin
     for i := 0 to High(Result.Layers.Buckets) do PPointer(@Result.Layers.Buckets[i][y])^ := disk.NewRow(width, SizeOf(TBucket));
     for i := 0 to High(Result.Layers.Index) do PPointer(@Result.Layers.Index[i][y])^ := disk.NewRow(width, SizeOf(double));
   end;
-end;
-
-procedure WriteRows(target: TStream; const planes: TRowPlanes; width: integer);
-var
-  plane, y: integer;
-begin
-  for plane := 0 to planes.Count - 1 do
-    for y := 0 to High(planes.Buckets) do target.WriteBuffer(planes.Row(plane, y)^, width * planes.ItemSize(plane));
 end;
 
 procedure CopyRows(const source, target: TRowPlanes; first, width: integer);
@@ -328,29 +278,74 @@ begin
   Result := FloatToStrF(value, ffGeneral, 17, 0, Invariant);
 end;
 
-function CheckOf(const s: string): string;
+function TextCheck(const s: string): string;
 begin
   Result := IntToHex(crc32(0, PByte(PChar(s)), Length(s)), 8);
+end;
+
+type
+  // some blocks at the same time, one for each thread
+  TBlockThread = class(TThread)
+  private
+    FPlanes: TRowPlanes;
+    FFirst, FRows, FWidth: integer;
+    FData: TBytes;
+    FWrites: boolean;
+    FProblem: string;
+  protected
+    procedure Execute; override;
+  public
+    constructor Create(const planes: TRowPlanes; first, rows, width: integer; const data: TBytes; writes: boolean);
+  end;
+
+constructor TBlockThread.Create(const planes: TRowPlanes; first, rows, width: integer; const data: TBytes; writes: boolean);
+begin
+  FPlanes := planes;
+  FFirst := first;
+  FRows := rows;
+  FWidth := width;
+  FData := data;
+  FWrites := writes;
+  inherited Create(false);
+end;
+
+procedure TBlockThread.Execute;
+begin
+  try
+    if FWrites then FData := PackRows(FPlanes, FFirst, FRows, FWidth)
+    else UnpackRows(FData, FPlanes, FFirst, FRows, FWidth);
+  except
+    on E: Exception do FProblem := E.ClassName + ': ' + E.Message;
+  end;
+end;
+
+procedure TPartialRender.Damaged;
+begin
+  raise EPartialRender.Create(Format(TextByKey('partial-damaged'), [FName]));
 end;
 
 constructor TPartialRender.Create(const fileName: string);
 var
   s: string;
-  n: longint;
+  n, count, rows: longint;
   i: TPartialSection;
-  at: int64;
+  at, index: int64;
+  check: longword;
+  data: TBytes;
 begin
   inherited Create;
+  FName := fileName;
   Header := TStringList.Create;
   FStream := TFileStream.Create(fileName, fmOpenRead or fmShareDenyWrite);
   SetLength(s, Length(MAGIC));
   if FStream.Read(s[1], Length(s)) <> Length(s) then s := '';
-  if s <> MAGIC then raise EPartialRender.Create(Format(TextByKey('partial-notone'), [fileName]));
+  FPacked := s = MAGIC_PACKED;
+  if not FPacked and (s <> MAGIC) then raise EPartialRender.Create(Format(TextByKey('partial-notone'), [fileName]));
   n := 0;
-  if (FStream.Read(n, SizeOf(n)) <> SizeOf(n)) or (n < 8) or (n > FStream.Size - FStream.Position) then raise EPartialRender.Create(Format(TextByKey('partial-damaged'), [fileName]));
+  if (FStream.Read(n, SizeOf(n)) <> SizeOf(n)) or (n < 8) or (n > FStream.Size - FStream.Position) then Damaged;
   SetLength(s, n);
   FStream.ReadBuffer(s[1], n);
-  if CheckOf(Copy(s, 9, MaxInt)) <> Copy(s, 1, 8) then raise EPartialRender.Create(Format(TextByKey('partial-damaged'), [fileName]));
+  if TextCheck(Copy(s, 9, MaxInt)) <> Copy(s, 1, 8) then Damaged;
   Delete(s, 1, 8);
   n := Pos(#10#10, s);
   Flame := Copy(s, n + 2, MaxInt);
@@ -359,15 +354,55 @@ begin
   for i := Low(i) to High(i) do begin
     FStart[i] := at;
     FSize[i] := Int('section-' + IntToStr(Ord(i)));
-    if FSize[i] < 0 then raise EPartialRender.Create(Format(TextByKey('partial-damaged'), [fileName]));
+    if FSize[i] < 0 then Damaged;
     inc(at, FSize[i]);
   end;
+  if FPacked then at := FStream.Size - Length(ENDING);
   SetLength(s, Length(ENDING));
   if FStream.Size = at + Length(ENDING) then begin
     FStream.Position := at;
     FStream.ReadBuffer(s[1], Length(s));
   end;
-  if s <> ENDING then raise EPartialRender.Create(Format(TextByKey('partial-damaged'), [fileName]));
+  if s <> ENDING then Damaged;
+  if not FPacked then exit;
+
+  // where the blocks are
+  if at < FStart[psPixels] + 12 then Damaged;
+  FStream.Position := at - 12;
+  FStream.ReadBuffer(index, SizeOf(index));
+  FStream.ReadBuffer(check, SizeOf(check));
+  if (index < FStart[psPixels]) or (index > at - 12) then Damaged;
+  data := nil;
+  SetLength(data, at - 12 - index);
+  if Length(data) < 8 * 4 then Damaged;
+  FStream.Position := index;
+  FStream.ReadBuffer(data[0], Length(data));
+  if crc32(0, @data[0], Length(data)) <> check then Damaged;
+  n := 0;
+  for i := Low(i) to High(i) do begin
+    if n + 8 > Length(data) then Damaged;
+    Move(data[n], rows, 4);
+    Move(data[n + 4], count, 4);
+    inc(n, 8);
+    if (count < 0) or (int64(count) * SizeOf(TPartialBlock) > Length(data) - n) then Damaged;
+    FBlocks[i].Rows := rows;
+    SetLength(FBlocks[i].Items, count);
+    if count > 0 then Move(data[n], FBlocks[i].Items[0], count * SizeOf(TPartialBlock));
+    inc(n, count * SizeOf(TPartialBlock));
+  end;
+end;
+
+function TPartialRender.ReadBlock(section: TPartialSection; i: integer): TBytes;
+begin
+  Result := nil;
+  if i > High(FBlocks[section].Items) then Damaged;
+  with FBlocks[section].Items[i] do begin
+    if (Size < 1) or (Start < 0) or (Start + Size > FStream.Size) then Damaged;
+    SetLength(Result, Size);
+    FStream.Position := Start;
+    FStream.ReadBuffer(Result[0], Size);
+    if crc32(0, @Result[0], Size) <> Check then Damaged;
+  end;
 end;
 
 destructor TPartialRender.Destroy;
@@ -402,39 +437,121 @@ begin
   FSize[section] := 0;
 end;
 
-procedure TPartialRender.UseWindowAsRest;
+procedure TPartialRender.UseAsRest(section: TPartialSection; batches: int64);
 begin
-  FStart[psRest] := FStart[psWindow];
-  FSize[psRest] := FSize[psWindow];
-  FSize[psWindow] := 0;
-  Header.Values['rest-batch'] := Header.Values['batch'];
+  FStart[psRest] := FStart[section];
+  FSize[psRest] := FSize[section];
+  FBlocks[psRest] := FBlocks[section];
+  FSize[section] := 0;
+  Header.Values['rest-batch'] := IntToStr(batches);
+  Header.Values['slice'] := '0';
 end;
 
-function TPartialRender.Open(section: TPartialSection): TStream;
+function TPartialRender.Whole: boolean;
 begin
-  FStream.Position := FStart[section];
-  Result := FStream;
+  Result := Number('done') >= 1;
 end;
 
-procedure TPartialRender.ReadRows(section: TPartialSection; const planes: TRowPlanes; first, total, width: integer);
+function TPartialRender.Even: boolean;
+begin
+  Result := Whole or ((Int('slices') = 1) and Has(psWindow) and (Int('batch') > 0));
+end;
+
+procedure TPartialRender.ReadRows(section: TPartialSection; const planes: TRowPlanes; first, total, width: integer; threads: integer);
 var
-  plane, y, size: integer;
+  plane, y, size, i, k, n, own, top, bottom: integer;
   at: int64;
+  work: array of TBlockThread;
+  problem: string;
 begin
   if FSize[section] <> planes.RowSize(width) * total then raise EPartialRender.Create(TextByKey('partial-other'));
-  at := FStart[section];
-  for plane := 0 to planes.Count - 1 do begin
-    size := width * planes.ItemSize(plane);
-    FStream.Position := at + int64(first) * size;
-    for y := 0 to High(planes.Buckets) do FStream.ReadBuffer(planes.Row(plane, y)^, size);
-    inc(at, int64(total) * size);
+  if not FPacked then begin
+    at := FStart[section];
+    for plane := 0 to planes.Count - 1 do begin
+      size := width * planes.ItemSize(plane);
+      FStream.Position := at + int64(first) * size;
+      for y := 0 to High(planes.Buckets) do FStream.ReadBuffer(planes.Row(plane, y)^, size);
+      inc(at, int64(total) * size);
+    end;
+    exit;
+  end;
+
+  size := FBlocks[section].Rows;
+  if (size < 1) or (Length(FBlocks[section].Items) <> (total + size - 1) div size) then Damaged;
+  i := first div size;
+  problem := '';
+  while (problem = '') and (i * size < first + Length(planes.Buckets)) do begin
+    n := Min(Max(1, threads), (first + Length(planes.Buckets) - 1) div size - i + 1);
+    work := nil;
+    SetLength(work, n);
+    try
+      for k := 0 to n - 1 do begin
+        own := Min(size, total - (i + k) * size);
+        top := (i + k) * size - first;
+        if (top >= 0) and (top + own <= Length(planes.Buckets)) then
+          work[k] := TBlockThread.Create(planes, top, own, width, ReadBlock(section, i + k), false)
+        else
+          work[k] := TBlockThread.Create(planes.Empty(own, width), 0, own, width, ReadBlock(section, i + k), false);
+      end;
+    finally
+      for k := 0 to n - 1 do
+        if work[k] <> nil then begin
+          WaitOnly(work[k]);
+          if problem = '' then problem := work[k].FProblem;
+          top := (i + k) * size - first;
+          bottom := top + work[k].FRows;
+          if (problem = '') and ((top < 0) or (bottom > Length(planes.Buckets))) then
+            // only a part of the block is wanted
+            for plane := 0 to planes.Count - 1 do
+              for y := Max(0, top) to Min(bottom, Length(planes.Buckets)) - 1 do
+                Move(work[k].FPlanes.Row(plane, y - top)^, planes.Row(plane, y)^, width * planes.ItemSize(plane));
+          FreeAndNil(work[k]);
+        end;
+    end;
+    inc(i, n);
+  end;
+  if problem <> '' then Damaged;
+end;
+
+procedure TPartialRender.ReadPixels(const colors, alpha: TByteRows; width: integer);
+var
+  y, rows, i: integer;
+begin
+  if FSize[psPixels] <> int64(Length(colors)) * width * 4 then raise EPartialRender.Create(TextByKey('partial-other'));
+  if not FPacked then begin
+    FStream.Position := FStart[psPixels];
+    for y := 0 to High(colors) do begin
+      FStream.ReadBuffer(colors[y]^, width * 3);
+      FStream.ReadBuffer(alpha[y]^, width);
+    end;
+    exit;
+  end;
+  rows := FBlocks[psPixels].Rows;
+  if rows < 1 then Damaged;
+  for i := 0 to (Length(colors) - 1) div rows do begin
+    UnpackPixels(ReadBlock(psPixels, 2 * i), Copy(colors, i * rows, rows), width, 3);
+    UnpackPixels(ReadBlock(psPixels, 2 * i + 1), Copy(alpha, i * rows, rows), width, 1);
   end;
 end;
 
-procedure TPartialRender.CopyTo(target: TStream; section: TPartialSection);
+procedure TPartialRender.CopyTo(target: TPartialWriter; section: TPartialSection; const like: TRowPlanes; total, width: integer);
+var
+  i, rows: integer;
+  part: TRowPlanes;
 begin
-  // TStream.CopyFrom takes 0 as "all of it"
-  if FSize[section] > 0 then target.CopyFrom(Open(section), FSize[section]);
+  if FSize[section] = 0 then exit;
+  if FPacked then begin
+    target.FBlocks[section].Rows := FBlocks[section].Rows;
+    for i := 0 to High(FBlocks[section].Items) do target.AddBlock(section, ReadBlock(section, i));
+    exit;
+  end;
+  rows := 1 + BLOCK div width;
+  target.FBlocks[section].Rows := rows;
+  for i := 0 to (total - 1) div rows do begin
+    part := like.Empty(Min(rows, total - i * rows), width);
+    ReadRows(section, part, i * rows, total, width);
+    target.AddBlock(section, PackRows(part, 0, Length(part.Buckets), width));
+  end;
 end;
 
 { TPartialWriter }
@@ -453,30 +570,113 @@ begin
   need := LEAVE_FREE div 16;
   for i := 0 to High(sizes) do begin
     FHeader.Values['section-' + IntToStr(i)] := IntToStr(sizes[i]);
-    inc(need, sizes[i]);
+    inc(need, sizes[i] div 4);            // packed they are much less, but how much is not known
   end;
   room := RoomIn(ExtractFilePath(ExpandFileName(fileName)));
   if (room >= 0) and (room < need) then
     raise EInOutError.Create(Format(TextByKey('common-trace-nodisk'), [need div 1048576, ExtractFilePath(ExpandFileName(fileName))]));
   FHeader.LineBreak := #10;
   s := FHeader.Text + #10 + flame;
-  s := CheckOf(s) + s;
-  Stream := TFileStream.Create(FName + '.new', fmCreate);
-  Stream.WriteBuffer(MAGIC[1], Length(MAGIC));
+  s := TextCheck(s) + s;
+  FStream := TFileStream.Create(FName + '.new', fmCreate);
+  FStream.WriteBuffer(MAGIC_PACKED[1], Length(MAGIC_PACKED));
   n := Length(s);
-  Stream.WriteBuffer(n, SizeOf(n));
-  Stream.WriteBuffer(s[1], n);
+  FStream.WriteBuffer(n, SizeOf(n));
+  FStream.WriteBuffer(s[1], n);
 end;
 
-procedure TPartialWriter.Finish;
+procedure TPartialWriter.AddBlock(section: TPartialSection; const data: TBytes);
+var
+  b: TPartialBlock;
 begin
-  Stream.WriteBuffer(ENDING[1], Length(ENDING));
+  b.Start := FStream.Position;
+  b.Size := Length(data);
+  b.Check := crc32(0, @data[0], Length(data));
+  FStream.WriteBuffer(data[0], Length(data));
+  with FBlocks[section] do begin
+    SetLength(Items, Length(Items) + 1);
+    Items[High(Items)] := b;
+  end;
+end;
+
+procedure TPartialWriter.WriteRows(section: TPartialSection; const planes: TRowPlanes; width, threads: integer);
+var
+  rows, i, k, n, count: integer;
+  work: array of TBlockThread;
+  problem: string;
+begin
+  rows := 1 + BLOCK div width;
+  FBlocks[section].Rows := rows;
+  count := (Length(planes.Buckets) + rows - 1) div rows;
+  i := 0;
+  problem := '';
+  while (i < count) and (problem = '') do begin
+    n := Min(Max(1, threads), count - i);
+    work := nil;
+    SetLength(work, n);
+    for k := 0 to n - 1 do
+      work[k] := TBlockThread.Create(planes, (i + k) * rows, Min(rows, Length(planes.Buckets) - (i + k) * rows), width, nil, true);
+    try
+      for k := 0 to n - 1 do begin
+        WaitOnly(work[k]);
+        if work[k].FProblem <> '' then problem := work[k].FProblem;
+        if problem = '' then AddBlock(section, work[k].FData);
+        work[k].FData := nil;
+      end;
+    finally
+      for k := 0 to n - 1 do begin
+        WaitOnly(work[k]);
+        work[k].Free;
+      end;
+    end;
+    inc(i, n);
+  end;
+  if problem <> '' then raise EPartialRender.Create(problem);
+end;
+
+procedure TPartialWriter.WritePixels(const colors, alpha: TByteRows; width: integer);
+var
+  i, rows: integer;
+begin
+  rows := 1 + BLOCK div width;
+  FBlocks[psPixels].Rows := rows;
+  for i := 0 to (Length(colors) - 1) div rows do begin
+    AddBlock(psPixels, PackPixels(Copy(colors, i * rows, rows), width, 3));
+    AddBlock(psPixels, PackPixels(Copy(alpha, i * rows, rows), width, 1));
+  end;
+end;
+
+
+procedure TPartialWriter.Finish;
+var
+  index: int64;
+  i: TPartialSection;
+  data: TBytes;
+  n, count: integer;
+  check: longword;
+begin
+  index := FStream.Position;
+  n := 0;
+  data := nil;
+  for i := Low(i) to High(i) do begin
+    count := Length(FBlocks[i].Items);
+    SetLength(data, n + 8 + count * SizeOf(TPartialBlock));
+    Move(FBlocks[i].Rows, data[n], 4);
+    Move(count, data[n + 4], 4);
+    if count > 0 then Move(FBlocks[i].Items[0], data[n + 8], count * SizeOf(TPartialBlock));
+    n := Length(data);
+  end;
+  check := crc32(0, @data[0], n);
+  FStream.WriteBuffer(data[0], n);
+  FStream.WriteBuffer(index, SizeOf(index));
+  FStream.WriteBuffer(check, SizeOf(check));
+  FStream.WriteBuffer(ENDING[1], Length(ENDING));
   {$ifdef MSWINDOWS}
-  FlushFileBuffers(Stream.Handle);
+  FlushFileBuffers(FStream.Handle);
   {$else}
-  fpFSync(Stream.Handle);
+  fpFSync(FStream.Handle);
   {$endif}
-  FreeAndNil(Stream);
+  FreeAndNil(FStream);
   {$ifdef MSWINDOWS}
   if SysUtils.FileExists(FName) and not SysUtils.DeleteFile(FName) then RaiseLastOSError;
   {$endif}
@@ -486,8 +686,8 @@ end;
 
 destructor TPartialWriter.Destroy;
 begin
-  if Stream <> nil then begin
-    FreeAndNil(Stream);
+  if FStream <> nil then begin
+    FreeAndNil(FStream);
     if not FDone then SysUtils.DeleteFile(FName + '.new');
   end;
   FHeader.Free;
@@ -586,12 +786,14 @@ begin
   with noise do Result := Format('%d,%d,%d,%d,%d,%d,%d,%d', [Ord(Method), Ord(Space), Detail, Tolerance, Spots, SpotSize, Speckles, Balance]);
   for m := Low(m) to High(m) do
     for p := Low(p) to High(p) do Result := Result + ',' + IntToStr(noise.Values[m, p]);
+  with noise.Zone do Result := Result + Format(',%d,%d,%d,%d', [Left, Top, Right, Bottom]);
 end;
 
 function NoiseFromText(const text: string; out noise: TNoiseSettings): boolean;
 var
   list: TStringList;
-  i: integer;
+  i, count: integer;
+  old: boolean;
   m: TNoiseMethod;
   p: TNoiseParam;
 
@@ -607,7 +809,9 @@ begin
   try
     list.CommaText := text;
     i := 0;
-    Result := list.Count = 8 + (Ord(High(TNoiseMethod)) + 1) * (Ord(High(TNoiseParam)) + 1);
+    count := 8 + (Ord(High(TNoiseMethod)) + 1) * (Ord(High(TNoiseParam)) + 1);
+    old := list.Count = count - Ord(High(TNoiseMethod)) - 1;       // those of 1.8 had neither the uniformity nor the zone
+    Result := old or (list.Count = count + 4);
     if not Result then exit;
     noise.Method := TNoiseMethod(EnsureRange(Next, 0, Ord(High(TNoiseMethod))));
     noise.Space := TNoiseSpace(EnsureRange(Next, 0, Ord(High(TNoiseSpace))));
@@ -618,7 +822,15 @@ begin
     noise.Speckles := Next;
     noise.Balance := Next;
     for m := Low(m) to High(m) do
-      for p := Low(p) to High(p) do noise.Values[m, p] := Next;
+      for p := Low(p) to High(p) do
+        if old and (p = npUniform) then noise.Values[m, p] := 0
+        else noise.Values[m, p] := Next;
+    if i < list.Count then begin
+      noise.Zone.Left := Next;
+      noise.Zone.Top := Next;
+      noise.Zone.Right := Next;
+      noise.Zone.Bottom := Next;
+    end;
     noise.Limit;
   finally
     list.Free;

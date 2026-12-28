@@ -28,7 +28,7 @@ interface
 uses
   NoiseReduction, FastRandom,
   LCLIntf, LCLType, WinCompat, Graphics, Classes, RenderingCommon,
-  ControlPoint, ImageMaker, PngImage, Translation, ColorReactions, RenderStore;
+  ControlPoint, ImageMaker, PngImage, Translation, ColorReactions, RenderStore, BackdropFilter, CounterPacker, SyncObjs;
 
 ///////////////////////////////////////////////////////////////////////////////
 //
@@ -93,6 +93,12 @@ type
 function TimeToString(t: TDateTime): string;
 
 type
+  TBucketArea = record
+    X, Y, Width, Height: integer;
+    Buckets: TBucketArray;
+  end;
+  TBucketAreas = array of TBucketArea;
+
   TBaseRenderer = class
   private
     FOnProgress: TOnProgress;
@@ -132,6 +138,7 @@ type
     FMargin: integer;           // buckets around the picture, for the noise reduction
     FNoise: TNoiseSettings;
     FReserve: integer;
+    FOnAllPoints: TNotifyEvent;
     FKeepBuckets, FKeepDepths, FBucketsReduced: boolean;
 
     sample_density: extended;
@@ -146,7 +153,17 @@ type
     FDisk: TDiskMemory;         // counters of all the slices, if they are needed later
     FStored: TRowPlanes;        // those in it
     FPartial: TPartialRender;   // where the render was left
-    FPartialFile, FFlameText: string;
+    FPartialFile, FFlameText, FRawFile: string;
+    FSaveRaw, FRawSaved: boolean;
+    FAsItIs: boolean;           // no more points
+    FAllPoints: boolean;
+    FFixedMargin: integer;      // that of the file, or -1
+    FNoStore: boolean;          // there was no room
+    // what can be changed while it calculates, until the first pixel is made
+    FChanges: TCriticalSection;
+    FDevelopBegun, FNoiseChanged: boolean;
+    FNewNoise: TNoiseSettings;
+    FNewTransparency: integer;  // -1: as it was
     FExtra: TStringList;
     FSaveEvery: integer;
     FLastSave: QWord;
@@ -193,6 +210,13 @@ type
     procedure StartSlice(i: integer);
     procedure FinishSlice(i: integer);
     procedure DevelopStored;
+    procedure MakeStore;
+    procedure TakeWaiting;
+    procedure TakeChanges;
+    procedure SaveRawFile;
+    procedure WritePartial(const fileName: string; complete: boolean);
+    function GetCanChange: boolean;
+    function GetStopAsked: boolean;
     function Planes: TRowPlanes;
     procedure UsePlanes(const p: TRowPlanes);
     procedure ForgetPlanes;
@@ -223,6 +247,12 @@ type
     procedure ResumeFrom(partial: TPartialRender);
     // The render ends, and what was calculated is written in PartialFile. Any thread can call it.
     procedure StopAndSave;
+    // These can be called by any thread while it calculates; false if it is too late, or if there is no memory for it
+    function ChangeNoise(const settings: TNoiseSettings): boolean;
+    function ChangeTransparency(value: boolean): boolean;
+    function KeepForRetouch: boolean;
+    function ChangeSaveRaw(value: boolean): boolean;
+    procedure ChangeExtra(const name, value: string);     // a line of Extra
     // for who wants to know it before: slices and memory (bytes) of a render with these settings
     procedure Foresee(out slices: integer; out memory: int64);
 
@@ -232,6 +262,7 @@ type
     procedure GetImageAndDelete(target:tBitmap); virtual;
     function  GetTransparentImage: TPngObject;
     procedure UpdateImage(CP: TControlPoint);
+    function LookAtBackdrop(const settings: TBackdrop): TBackdropLook;
     procedure SaveImage(const FileName: String);
 
     procedure Stop; virtual;
@@ -305,6 +336,44 @@ type
     // false if the settings can no longer be changed: slices, without room on the disk for their counters
     property CanUpdate: boolean
         read GetCanUpdate;
+    // For the choice of the noise settings (see NoiseTuning). The buckets are counted in the whole picture, that begins
+    // at FirstBucket; what is outside is empty
+    function CopyArea(x, y, w, h: integer): TRowPlanes;
+    // points that fall there, with their colour
+    procedure AddToAreas(const points: TPointsArray; var work: TPointWork; var chance: TRandomState; const areas: TBucketAreas; lock: TCriticalSection);
+    function FirstBucket: integer;
+    // points that a bucket of middle density has
+    function MiddlePoints: double;
+    function PointsMade: double;
+    // between the last point and the picture: the noise settings can still be chosen here. It is called only if the
+    // counters are all there, in the memory or in a file
+    property StopAsked: boolean
+        read GetStopAsked;
+    procedure Tell(const text: string);      // in the output of the render
+    property OnAllPoints: TNotifyEvent
+        write FOnAllPoints;
+    property Flame: TControlPoint
+        read FCP;
+    property CanChange: boolean         // see ChangeNoise
+        read GetCanChange;
+    // All the counters are written there when they are ready, before the noise reduction. It is the same kind of file
+    property RawFile: string
+        read FRawFile
+       write FRawFile;
+    property SaveRaw: boolean
+        read FSaveRaw
+       write FSaveRaw;
+    property RawSaved: boolean
+        read FRawSaved;
+    // The picture is made with the points of the file that is resumed, even if they are not all of them
+    property AsItIs: boolean
+       write FAsItIs;
+    // the counters are no more as they were: the noise reduction worked on them, and they were not kept
+    property Reduced: boolean
+        read FBucketsReduced;
+    // false if the picture was made with fewer points than were wanted
+    property AllPoints: boolean
+        read FAllPoints;
     property ExportBuffer: boolean
         read FDoExportBuffer
        write FDoExportBuffer;
@@ -372,6 +441,9 @@ uses
   Math, SysUtils, Forms,
   RenderingImplementation,
   Binary, Global;
+
+const
+  NOTHING: single = NO_DEPTH;
 
 ///////////////////////////////////////////////////////////////////////////////
 //
@@ -658,6 +730,9 @@ begin
 
   FImageMaker := TImageMaker.Create;
   FExtra := TStringList.Create;
+  FChanges := TCriticalSection.Create;
+  FFixedMargin := -1;
+  FNewTransparency := -1;
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -679,6 +754,7 @@ begin
     FreeAndNil(FDisk);
     FreeAndNil(FPartial);
     FExtra.Free;
+    FChanges.Free;
 
     if assigned(FCP) then
       FCP.Free;
@@ -852,7 +928,9 @@ begin
   FCP.vibrancy := cp.vibrancy;
   FCP.contrast := cp.contrast;
   FCP.brightness := cp.brightness;
+  FCP.gamma_threshold := cp.gamma_threshold;
   FCP.reactions := cp.reactions;
+  FCP.backdrop := cp.backdrop;
 
   if not CanUpdate then exit;
   FImageMaker.SetCP(FCP);
@@ -860,6 +938,12 @@ begin
 
   if FDisk <> nil then DevelopStored
   else if FNumSlices = 1 then Develop;
+  FImageMaker.Finish;
+end;
+
+function TBaseRenderer.LookAtBackdrop(const settings: TBackdrop): TBackdropLook;
+begin
+  Result := FImageMaker.LookAtBackdrop(settings);
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -979,7 +1063,7 @@ begin
   end;
   Result := buckets * (own + work);
   if FNoise.InDepth then inc(Result, pixels * 48);
-  if FNoise.Balanced then inc(Result, pixels * 12);
+  if FNoise.Local then inc(Result, pixels * 12);
   if FNoise.OnPixels then inc(Result, pixels * 64);
 end;
 
@@ -1035,12 +1119,34 @@ begin
   Result := Min(i * FSliceRows, FFullHeight - FSliceRows);
 end;
 
-function TBaseRenderer.InitBuffers: boolean;     // false: there is not enough memory even for a slice
+// Someone will change the settings later, or wants the counters: those of all the slices are needed then
+procedure TBaseRenderer.MakeStore;
 var
-  ready: boolean;
   p: TRowPlanes;
   space: int64;
   i: integer;
+begin
+  if (FDisk <> nil) or FNoStore or FDevelopBegun then exit;
+  p := Planes;
+  space := 0;
+  for i := 0 to p.Count - 1 do inc(space, FWholeRows * TDiskMemory.RowSpace(BucketWidth, p.ItemSize(i)));
+  try
+    FDisk := TDiskMemory.Create(space);
+    FStored := NewPlanes(p, FWholeRows, BucketWidth, FDisk);
+    TimeTrace(Format(TextByKey('common-trace-ondisk'), [space div 1048576]));
+  except
+    on E: Exception do begin
+      FreeAndNil(FDisk);
+      FNoStore := true;
+      TimeTrace(E.Message);
+      TimeTrace(TextByKey('common-trace-noretouch'));
+    end;
+  end;
+end;
+
+function TBaseRenderer.InitBuffers: boolean;
+var
+  ready: boolean;
 begin
   Result := true;
   CalcBufferSize;
@@ -1075,22 +1181,9 @@ begin
     end;
   until ready;
 
-  if (FNumSlices > 1) and (FKeepBuckets or FKeepDepths or FKeepLayers) then begin
-    // someone will change the settings later: all the counters are needed then
-    p := Planes;
-    space := 0;
-    for i := 0 to p.Count - 1 do inc(space, FWholeRows * TDiskMemory.RowSpace(BucketWidth, p.ItemSize(i)));
-    try
-      FDisk := TDiskMemory.Create(space);
-      FStored := NewPlanes(p, FWholeRows, BucketWidth, FDisk);
-      TimeTrace(Format(TextByKey('common-trace-ondisk'), [space div 1048576]));
-    except
-      on E: Exception do begin
-        FreeAndNil(FDisk);
-        TimeTrace(E.Message);
-        TimeTrace(TextByKey('common-trace-noretouch'));
-      end;
-    end;
+  if FNumSlices > 1 then begin
+    FNoStore := false;
+    if FKeepBuckets or FKeepDepths or FKeepLayers or FSaveRaw or Assigned(FOnAllPoints) then MakeStore;
   end;
 
   // share the buffer with imagemaker
@@ -1100,6 +1193,112 @@ end;
 function TBaseRenderer.GetCanUpdate: boolean;
 begin
   Result := (FNumSlices = 1) or (FDisk <> nil);
+end;
+
+function TBaseRenderer.GetCanChange: boolean;
+begin
+  Result := not FDevelopBegun;
+end;
+
+// from now on the settings are those of the picture
+procedure TBaseRenderer.TakeChanges;
+begin
+  FChanges.Enter;
+  try
+    FDevelopBegun := true;
+    TakeWaiting;
+  finally
+    FChanges.Leave;
+  end;
+end;
+
+// what was chosen up to now; it can still be changed
+procedure TBaseRenderer.TakeWaiting;
+begin
+  FChanges.Enter;
+  try
+    if FNoiseChanged then FNoise := FNewNoise;
+    FNoiseChanged := false;
+    if FNewTransparency >= 0 then FCP.Transparency := FNewTransparency > 0;
+    FNewTransparency := -1;
+  finally
+    FChanges.Leave;
+  end;
+end;
+
+function TBaseRenderer.ChangeNoise(const settings: TNoiseSettings): boolean;
+var
+  need: int64;
+  size: int64;
+begin
+  size := BucketWidth * BucketHeight;
+  need := 0;
+  if settings.OnBuckets then inc(need, size * (16 + SizeOf(TBucket) * Ord(FKeepBuckets)));
+  if settings.OnPixels then inc(need, size div Max(1, Sqr(oversample)) * 64);
+  if settings.InDepth then inc(need, size div Max(1, Sqr(oversample)) * 48);
+  if (need > 0) and (UsableMemory > 0) and (need > UsableMemory) then exit(false);
+  FChanges.Enter;
+  try
+    Result := not FDevelopBegun;
+    if not Result then exit;
+    FNewNoise := settings;
+    FNoiseChanged := true;
+  finally
+    FChanges.Leave;
+  end;
+end;
+
+function TBaseRenderer.GetStopAsked: boolean;
+begin
+  Result := FStop > 0;
+end;
+
+procedure TBaseRenderer.Tell(const text: string);
+begin
+  TimeTrace(text);
+end;
+
+function TBaseRenderer.ChangeTransparency(value: boolean): boolean;
+begin
+  FChanges.Enter;
+  try
+    Result := not FDevelopBegun;
+    if Result then FNewTransparency := Ord(value);
+  finally
+    FChanges.Leave;
+  end;
+end;
+
+function TBaseRenderer.KeepForRetouch: boolean;
+begin
+  FChanges.Enter;
+  try
+    Result := not FDevelopBegun;
+    if Result then FKeepBuckets := true;
+  finally
+    FChanges.Leave;
+  end;
+end;
+
+procedure TBaseRenderer.ChangeExtra(const name, value: string);
+begin
+  FChanges.Enter;
+  try
+    FExtra.Values[name] := value;
+  finally
+    FChanges.Leave;
+  end;
+end;
+
+function TBaseRenderer.ChangeSaveRaw(value: boolean): boolean;
+begin
+  FChanges.Enter;
+  try
+    Result := not FDevelopBegun;
+    if Result then FSaveRaw := value;
+  finally
+    FChanges.Leave;
+  end;
 end;
 
 function TBaseRenderer.Planes: TRowPlanes;
@@ -1128,7 +1327,8 @@ end;
 
 procedure TBaseRenderer.CalcMargin;
 begin
-  FMargin := Max(FNoise.Margin(oversample), FReserve * oversample);
+  if FFixedMargin >= 0 then FMargin := FFixedMargin
+  else FMargin := Max(FNoise.Margin(oversample), FReserve * oversample);
   FBucketsReduced := false;
 end;
 
@@ -1204,25 +1404,113 @@ begin
   end;
 end;
 
+function TBaseRenderer.MiddlePoints: double;
+var
+  points: double;
+begin
+  if FMiddle = 0 then FMiddle := MiddleDensity;
+  points := sample_density;
+  if fcp.actual_density > 0 then points := points * fcp.actual_density / fcp.sample_density;
+  Result := FMiddle * points * SampledSize / (1.0 * Sqr(oversample * oversample) * fcp.Width * FFullHeight);
+end;
+
+function TBaseRenderer.PointsMade: double;
+begin
+  Result := 1.0 * FBatch * SUB_BATCH_SIZE;
+end;
+
+function TBaseRenderer.FirstBucket: integer;
+begin
+  Result := FMargin;
+end;
+
+function TBaseRenderer.CopyArea(x, y, w, h: integer): TRowPlanes;
+var
+  source: TRowPlanes;
+  row, first, count: integer;
+begin
+  if FDisk <> nil then source := FStored else source := Planes;
+  Result.Buckets := nil;
+  Result.Depths := nil;
+  Result.Layers.Clear;
+  SetLength(Result.Buckets, h, w);
+  if source.Depths <> nil then SetLength(Result.Depths, h, w);
+  first := Max(0, x);
+  count := Min(x + w, BucketWidth) - first;
+  for row := 0 to h - 1 do begin
+    if Result.Depths <> nil then FillDWord(Result.Depths[row][0], w, PLongWord(@NOTHING)^);
+    if (count <= 0) or (y + row < 0) or (y + row > High(source.Buckets)) then continue;
+    Move(source.Buckets[y + row][first], Result.Buckets[row][first - x], count * SizeOf(TBucket));
+    if Result.Depths <> nil then Move(source.Depths[y + row][first], Result.Depths[row][first - x], count * SizeOf(single));
+  end;
+end;
+
+procedure TBaseRenderer.AddToAreas(const points: TPointsArray; var work: TPointWork; var chance: TRandomState; const areas: TBucketAreas; lock: TCriticalSection);
+var
+  i, n, a, column, row: integer;
+  px, py: double;
+begin
+  if Length(work.placed) < Length(points) * Length(areas) then SetLength(work.placed, Length(points) * Length(areas));
+  n := 0;
+  for i := 0 to High(points) do
+    with points[i] do begin
+      if FCP.FAngle <> 0 then begin
+        px := x * cosa + y * sina + rcX;
+        py := y * cosa - x * sina + rcY;
+      end else begin
+        px := x - camX0;
+        py := y - camY0;
+      end;
+      if not ((px >= 0) and (px <= camW) and (py >= 0) and (py <= camH)) then continue;
+      if (o < 1) and (chance.Real >= o) then continue;
+      column := Round(bws * px);
+      row := Round(bhs * py);
+      for a := 0 to High(areas) do
+        if (column >= areas[a].X) and (row >= areas[a].Y) and (column < areas[a].X + areas[a].Width) and (row < areas[a].Y + areas[a].Height) then begin
+          work.placed[n].x := column - areas[a].X;
+          work.placed[n].y := row - areas[a].Y;
+          work.placed[n].layer := a;
+          if not (c > 0) then work.placed[n].color := 0
+          else if c >= 1 then work.placed[n].color := 255
+          else work.placed[n].color := Round(c * 255);
+          inc(n);
+        end;
+    end;
+  if n = 0 then exit;
+  lock.Enter;
+  try
+    for i := 0 to n - 1 do
+      with work.placed[i], areas[layer].Buckets[y][x] do begin
+        Red := Red + ColorMap[color].Red;
+        Green := Green + ColorMap[color].Green;
+        Blue := Blue + ColorMap[color].Blue;
+        Count := Count + 1;
+      end;
+  finally
+    lock.Leave;
+  end;
+end;
+
 // Distance and density of each place, if the noise reduction needs them
 procedure TBaseRenderer.PrepareGuide;
 var
   density: TDepthArray;
-  points: double;
 begin
+  FDepthGuide.Zone := nil;
   if FNoise.InDepth and (FDepthGuide.Mean = nil) then begin
     density := FDepthGuide.Density;
     FDepthGuide := BuildDepths(Buckets, Depths, oversample);
     FDepthGuide.Cell := oversample;
     FDepthGuide.Density := density;
   end;
+  if FNoise.Local and FNoise.Zone.Used then begin
+    FDepthGuide.Cell := oversample;
+    FDepthGuide.SetZone(FNoise.Zone, (BucketWidth + oversample - 1) div oversample, (BucketHeight + oversample - 1) div oversample,
+      -(FMargin div oversample), (FFirstRow - FMargin) div oversample, fcp.Width, FFullHeight);
+  end;
   if not FNoise.Balanced or (FDepthGuide.Density <> nil) then exit;
-  if FMiddle = 0 then FMiddle := MiddleDensity;
-  points := sample_density;
-  if fcp.actual_density > 0 then points := points * fcp.actual_density / fcp.sample_density;
   FDepthGuide.Cell := oversample;
-  FDepthGuide.Density := BuildDensity(Buckets, oversample,
-    FMiddle * points * SampledSize / (1.0 * Sqr(oversample * oversample) * fcp.Width * FFullHeight));
+  FDepthGuide.Density := BuildDensity(Buckets, oversample, MiddlePoints);
 end;
 
 procedure TBaseRenderer.Develop(YOffset: integer);
@@ -1235,6 +1523,7 @@ begin
   work := Buckets;
   layers := FLayers;
   if not fcp.HasReactions then layers.Clear;    // kept for later
+  TakeChanges;
   if FNoise.Active then TimeTrace(TextByKey('common-trace-reducingnoise'));
   FNoise.Fit(FMargin div oversample);    // changed after the points were made
   PrepareGuide;
@@ -1282,6 +1571,7 @@ begin
   FMinBatches := Max(1, Round(FNumBatches * FMinDensity / fcp.sample_density));
   FFirstBatch := Min(FFirstBatch, FNumBatches);
   FBatch := FFirstBatch;
+  if FAsItIs then FNumBatches := FFirstBatch;
   FHasWindow := true;
 end;
 
@@ -1298,12 +1588,12 @@ begin
   if FPartial <> nil then begin
     FDepthGuide := NoDepths;
     if FPartial.Has(psWindow) and (FPartial.Int('slice') = i) then begin
-      FPartial.ReadRows(psWindow, Planes, 0, BucketHeight, BucketWidth);
+      FPartial.ReadRows(psWindow, Planes, 0, BucketHeight, BucketWidth, FNumThreads);
       FFirstBatch := FPartial.Int('batch');
       FPartial.Forget(psWindow);
     end
     else if FPartial.Has(psRest) then begin
-      FPartial.ReadRows(psRest, Planes, FFirstRow, FWholeRows, BucketWidth);
+      FPartial.ReadRows(psRest, Planes, FFirstRow, FWholeRows, BucketWidth, FNumThreads);
       FFirstBatch := FPartial.Int('rest-batch');
     end
     else ClearBuckets;
@@ -1315,6 +1605,7 @@ end;
 
 procedure TBaseRenderer.FinishSlice(i: integer);
 begin
+  if FKeepBuckets or FSaveRaw or Assigned(FOnAllPoints) then MakeStore;      // it may have been asked in the meantime
   if FDisk <> nil then begin
     CopyRows(Planes, FStored, FFirstRow, BucketWidth);
     exit;
@@ -1348,6 +1639,7 @@ procedure TBaseRenderer.Render;
 var
   i, first: integer;
   whole: boolean;
+  colors, alpha: TByteRows;
 begin
   if fcp.NumXForms <= 0 then
   begin
@@ -1355,6 +1647,7 @@ begin
   end;
   if FStop < 0 then FStop := 0;          // who asked to stop before the beginning has not to wait for the end
   FHibernated := false;
+  FDevelopBegun := false;
   FFullHeight := fcp.Height;
 
   FImageMaker.SetCP(FCP);
@@ -1373,11 +1666,17 @@ begin
   if FPartial <> nil then begin
     if FPartial['size'] <> SizeText then raise EPartialRender.Create(TextByKey('partial-other'));
     first := EnsureRange(FPartial.Int('slice'), 0, FNumSlices);
-    if (FNumSlices > 1) and (FPartial.Int('slices') = 1) then FPartial.UseWindowAsRest;
-    if FPartial.Has(psPixels) then FImageMaker.ReadPixels(FPartial.Open(psPixels));
+    if (FNumSlices > 1) and (FPartial.Int('slices') = 1) and FPartial.Has(psWindow) then FPartial.UseAsRest(psWindow, FPartial.Int('batch'));
+    if FPartial.Has(psPixels) then begin
+      FImageMaker.PixelRows(false, colors, alpha);
+      FPartial.ReadPixels(colors, alpha, fcp.Width);
+      FImageMaker.ShowPixels;         // they are saved again, if it is stopped before the next slice is ready
+      TakeChanges;         // the slices that are ready have the settings they had
+    end;
     if FPartial.Has(psStore) then begin
+      MakeStore;
       if FDisk = nil then raise EPartialRender.Create(TextByKey('common-trace-noretouch'));
-      FPartial.ReadRows(psStore, FStored, 0, FWholeRows, BucketWidth);
+      FPartial.ReadRows(psStore, FStored, 0, FWholeRows, BucketWidth, FNumThreads);
     end;
   end
   // the slices must agree
@@ -1414,6 +1713,15 @@ begin
     end;
   end;
   FreeAndNil(FPartial);
+  FAllPoints := whole and (FStop = 0) and not (FAsItIs and (FBatch < FWantBatches));
+
+  // the counters are still all there
+  if (FStop <= 0) and Assigned(FOnAllPoints) and ((FNumSlices = 1) or (FDisk <> nil)) then begin
+    TakeWaiting;
+    FOnAllPoints(self);
+    if FSaveOnStop then FStop := 0;        // nothing was left to calculate
+  end;
+  if (FStop <= 0) and FSaveRaw then SaveRawFile;
 
   if FStop <= 0 then begin
     if fcp.sample_density = fcp.actual_density then
@@ -1424,6 +1732,7 @@ begin
     Operation(opSampling);
     if FDisk <> nil then DevelopStored
     else if FNumSlices = 1 then Develop;
+    FImageMaker.Finish;
     if FSaveOnStop then FStop := 0;
   end;
 end;
@@ -1450,7 +1759,34 @@ begin
 end;
 
 procedure TBaseRenderer.SavePartial;
+begin
+  if FPartialFile = '' then raise EPartialRender.Create('no file for the partial render');
+  TimeTrace(Format(TextByKey('common-trace-saving-partial'), [FPartialFile]));
+  WritePartial(FPartialFile, false);
+  FLastSave := GetTickCount64;
+end;
+
+procedure TBaseRenderer.SaveRawFile;
+begin
+  if (FRawFile = '') or not ((FNumSlices = 1) or (FDisk <> nil)) then exit;
+  TakeChanges;      // the file has the settings of the picture
+  TimeTrace(Format(TextByKey('common-trace-saving-raw'), [FRawFile]));
+  try
+    WritePartial(FRawFile, true);
+    FRawSaved := true;
+  except
+    // the picture is worth more
+    on E: Exception do TimeTrace(E.Message);
+  end;
+end;
+
+// "complete": no more points will be calculated. The file can hold fewer than were wanted, if it was interrupted
+procedure TBaseRenderer.WritePartial(const fileName: string; complete: boolean);
 var
+  colors, alpha: TByteRows;
+  window: boolean;
+  settings: TNoiseSettings;
+  slice: integer;
   header: TStringList;
   writer: TPartialWriter;
   sizes: array[0..3] of int64;
@@ -1458,53 +1794,69 @@ var
   rest: boolean;
   done: double;
 begin
-  if FPartialFile = '' then raise EPartialRender.Create('no file for the partial render');
+  slice := FSlice;
+  window := FHasWindow;
+  if complete and (FDisk <> nil) then begin
+    slice := FNumSlices;
+    window := false;
+  end;
   now_ := Planes;
   rest := (FPartial <> nil) and FPartial.Has(psRest);
   FillChar(sizes, SizeOf(sizes), 0);
   if FDisk <> nil then sizes[Ord(psStore)] := FStored.RowSize(BucketWidth) * FWholeRows
   else if FNumSlices > 1 then begin
     // those of the slices that are ready
-    if FSlice > 0 then sizes[Ord(psPixels)] := FImageMaker.PixelSize;
+    if slice > 0 then sizes[Ord(psPixels)] := FImageMaker.PixelSize;
   end;
-  if FHasWindow then sizes[Ord(psWindow)] := now_.RowSize(BucketWidth) * BucketHeight;
+  if window then sizes[Ord(psWindow)] := now_.RowSize(BucketWidth) * BucketHeight;
   if rest then sizes[Ord(psRest)] := now_.RowSize(BucketWidth) * FWholeRows;
-  TimeTrace(Format(TextByKey('common-trace-saving-partial'), [FPartialFile]));
 
   header := TStringList.Create;
   writer := nil;
   try
-    header.Assign(FExtra);
+    FChanges.Enter;
+    try
+      header.Assign(FExtra);
+      settings := FNoise;
+      if FNoiseChanged then settings := FNewNoise;
+      if FNewTransparency >= 0 then header.Values['transparent'] := IntToStr(FNewTransparency)
+      else if header.Values['transparent'] <> '' then header.Values['transparent'] := IntToStr(Ord(FCP.Transparency));
+    finally
+      FChanges.Leave;
+    end;
     header.Values['size'] := SizeText;
     header.Values['slices'] := IntToStr(FNumSlices);
     header.Values['slice-rows'] := IntToStr(FSliceRows);
-    header.Values['slice'] := IntToStr(FSlice);
+    header.Values['slice'] := IntToStr(slice);
     header.Values['batch'] := IntToStr(FBatch);
     if rest then header.Values['rest-batch'] := FPartial['rest-batch'];
-    done := FSlice;
-    if FHasWindow then done := done + FBatch / FWantBatches;
-    if rest then done := done + (FNumSlices - FSlice - Ord(FHasWindow)) * FPartial.Int('rest-batch') / FWantBatches;
+    done := slice;
+    if window then done := done + FBatch / FWantBatches;
+    if rest then done := done + (FNumSlices - slice - Ord(window)) * FPartial.Int('rest-batch') / FWantBatches;
     header.Values['done'] := NumberToText(done / FNumSlices);
     header.Values['depth-middle'] := NumberToText(FDepthMiddle);
     header.Values['depth-scale'] := NumberToText(FDepthScale);
     header.Values['middle-density'] := NumberToText(FMiddle);
-    header.Values['noise'] := NoiseToText(FNoise);
+    header.Values['noise'] := NoiseToText(settings);
     header.Values['reserve'] := IntToStr(FReserve);
+    header.Values['margin'] := IntToStr(FMargin);
     header.Values['keep'] := IntToStr(Ord(FKeepBuckets) + 2 * Ord(FKeepDepths) + 4 * Ord(FKeepLayers));
-    writer := TPartialWriter.Create(FPartialFile, FFlameText, header, sizes);
-    if sizes[Ord(psPixels)] > 0 then FImageMaker.WritePixels(writer.Stream);
-    if FDisk <> nil then WriteRows(writer.Stream, FStored, BucketWidth);
-    if FHasWindow then WriteRows(writer.Stream, now_, BucketWidth);
-    if rest then FPartial.CopyTo(writer.Stream, psRest);
+    writer := TPartialWriter.Create(fileName, FFlameText, header, sizes);
+    if sizes[Ord(psPixels)] > 0 then begin
+      FImageMaker.PixelRows(true, colors, alpha);
+      writer.WritePixels(colors, alpha, fcp.Width);
+    end;
+    if FDisk <> nil then writer.WriteRows(psStore, FStored, BucketWidth, FNumThreads);
+    if window then writer.WriteRows(psWindow, now_, BucketWidth, FNumThreads);
+    if rest then FPartial.CopyTo(writer, psRest, now_, FWholeRows, BucketWidth);
     // it may be the file that is about to be replaced
     FreeAndNil(FPartial);
     writer.Finish;
-    if rest then FPartial := TPartialRender.Create(FPartialFile);
+    if rest then FPartial := TPartialRender.Create(fileName);
   finally
     writer.Free;
     header.Free;
   end;
-  FLastSave := GetTickCount64;
 end;
 
 procedure TBaseRenderer.ResumeFrom(partial: TPartialRender);
@@ -1517,12 +1869,20 @@ begin
   FPartial := partial;
   FReserve := partial.Int('reserve');
   keep := partial.Int('keep');
-  FKeepBuckets := keep and 1 <> 0;
+  FKeepBuckets := FKeepBuckets or (keep and 1 <> 0);
   FKeepDepths := keep and 2 <> 0;
   FKeepLayers := keep and 4 <> 0;
   FDepthMiddle := partial.Number('depth-middle');
   FDepthScale := partial.Number('depth-scale');
   FMiddle := partial.Number('middle-density');
+  // the noise settings can be others then, within it
+  FFixedMargin := StrToIntDef(partial['margin'], Max(FNoise.Margin(FCP.spatial_oversample), FReserve * FCP.spatial_oversample));
+  if not partial.Whole then exit;
+  // everything is there: it is only read, in as many parts as the memory of this computer asks for
+  if partial.Has(psStore) then partial.UseAsRest(psStore, partial.Int('batch'))
+  else if partial.Has(psWindow) then partial.UseAsRest(psWindow, partial.Int('batch'));
+  partial.Header.Values['slices'] := '1';
+  partial.Header.Values['slice-rows'] := IntToStr(MaxInt);
 end;
 
 ///////////////////////////////////////////////////////////////////////////////

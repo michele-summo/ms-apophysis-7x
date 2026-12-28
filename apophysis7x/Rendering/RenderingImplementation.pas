@@ -92,7 +92,7 @@ begin
 
   for i := FFirstBatch to FNumBatches-1 do begin
     if FStop <> 0 then begin
-      fcp.actual_density := fcp.actual_density + fcp.sample_density * i / FNumBatches;
+      fcp.actual_density := fcp.actual_density + fcp.sample_density * i / FWantBatches;
       FNumBatches := i;
       exit;
     end;
@@ -108,7 +108,8 @@ begin
     Inc(FBatch);
   end;
 
-  fcp.actual_density := fcp.actual_density + fcp.sample_density;
+  // less than it, if it was asked to stop at the points of a file
+  fcp.actual_density := fcp.actual_density + fcp.sample_density * FNumBatches / FWantBatches;
 
   if FStop = 0 then Progress(1);
 end;
@@ -175,7 +176,7 @@ begin
   end;
 
   fcp.actual_density := fcp.actual_density +
-                        fcp.sample_density * FDone / FNumBatches; // actual quality of incomplete render
+                        fcp.sample_density * FDone / FWantBatches; // actual quality of incomplete render
   if FStop <> 0 then FNumBatches := FDone;
 
   if FStop = 0 then Progress(1);

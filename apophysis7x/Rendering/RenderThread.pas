@@ -26,7 +26,7 @@ interface
 
 uses
   Classes, SyncObjs, LCLIntf, LCLType, WinCompat, LMessages, Graphics,
-  ControlPoint, RenderingInterface, NoiseReduction,
+  ControlPoint, RenderingInterface, NoiseReduction, AutoFinish,
   Global, RenderingCommon, PngImage, RenderStore,
   RenderingImplementation;
 
@@ -54,12 +54,16 @@ type
     FNoise: TNoiseSettings;
     FReserve: integer;
     FKeepBuckets, FKeepDepths, FKeepLayers: boolean;
+    FAuto: TAutoFinish;
     FOutput: TStrings;
     FExportBuffer: boolean;
     FPartial: TPartialRender;
     FPartialFile, FFlameText: string;
     FExtra: TStringList;
     FSaving: boolean;
+    FRawFile: string;
+    FSaveRaw, FAsItIs, FNoiseChanged, FTaken: boolean;
+    FChanges: SyncObjs.TCriticalSection;
 
     FPaused: boolean;
     FWaiting: boolean;            // the picture is ready, and there may be more to calculate
@@ -80,6 +84,7 @@ type
     FOnFinished: TNotifyEvent;
     FProblem: string;
     FProgTick: QWord;
+    procedure AutoChosen(Sender: TObject);
     procedure ThreadProgress(prog: double);  // called by the renderer, any thread
     procedure MainProgress;                  // runs in the main thread
     procedure MainFinished;
@@ -111,6 +116,22 @@ type
     procedure StopAndSave;       // see TBaseRenderer
     function Hibernated: boolean;
     function CanUpdate: boolean;
+    // see TBaseRenderer
+    function CanChange: boolean;
+    function ChangeNoise(const settings: TNoiseSettings): boolean;
+    function ChangeTransparency(value: boolean): boolean;
+    function KeepForRetouch: boolean;
+    function ChangeSaveRaw(value: boolean): boolean;
+    procedure ChangeExtra(const name, value: string);
+    function RawSaved: boolean;
+    function AllPoints: boolean;
+    property RawFile: string
+        read FRawFile
+       write FRawFile;
+    property SaveRaw: boolean         // before the start; then ChangeSaveRaw
+       write FSaveRaw;
+    property AsItIs: boolean
+       write FAsItIs;
 
 //    procedure GetBucketStats(var Stats: TBucketStats);
     procedure ShowBigStats;
@@ -154,6 +175,11 @@ type
        write FKeepBuckets;
     property KeepDepths: boolean
        write FKeepDepths;
+    // what is chosen at the end; it belongs to the thread, and can be set while it calculates
+    property Auto: TAutoFinish
+        read FAuto;
+    function ChangeAuto(mode: TAutoMode): boolean;
+    function GetTones(cp: TControlPoint): boolean;       // those that were chosen, if they were
     property KeepLayers: boolean
        write FKeepLayers;
     // the render that was left half done: to be set before the start; the thread frees it
@@ -174,7 +200,7 @@ type
 implementation
 
 uses
-  Math, SysUtils,Tracer, ThreadLines, Translation;
+  Math, SysUtils,Tracer, ThreadLines, Translation, ToneTuning;
 { TRenderThread }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -189,8 +215,42 @@ begin
   inherited;
   FOutput.Free;
   FMore.Free;
+  FChanges.Free;
   FExtra.Free;
+  FAuto.Free;
   FPartial.Free;
+end;
+
+// from this thread
+procedure TRenderThread.AutoChosen(Sender: TObject);
+var
+  tones: TTones;
+begin
+  if tones.FromText(FAuto.ToneText) then
+    FRenderer.Tell(Format(TextByKey('auto-tones-chosen'), [tones.Brightness, tones.Gamma, tones.Contrast, tones.Vibrancy]));
+  if FAuto.NoiseText <> '' then FRenderer.Tell(TextByKey('auto-noise-chosen') + ' ' + FAuto.NoiseText);
+  if FAuto.Problem <> '' then FRenderer.Tell(TextByKey('noise-auto-few'));
+end;
+
+function TRenderThread.GetTones(cp: TControlPoint): boolean;
+var
+  tones: TTones;
+begin
+  Result := tones.FromText(FAuto.ToneText);
+  if Result then tones.Give(cp);
+end;
+
+function TRenderThread.ChangeAuto(mode: TAutoMode): boolean;
+begin
+  FChanges.Enter;
+  try
+    Result := (FRenderer = nil) or (mode = amNone) or FRenderer.KeepForRetouch;
+    if not Result then exit;
+    FAuto.Mode := mode;
+    if (FRenderer <> nil) and (mode <> amNone) then FRenderer.OnAllPoints := FAuto.Go;
+  finally
+    FChanges.Leave;
+  end;
 end;
 
 procedure TRenderThread.SetOutput(value: TStrings);
@@ -261,8 +321,11 @@ begin
   FreeOnTerminate := false;
   WaitForMore := false;
 
+  FChanges := SyncObjs.TCriticalSection.Create;
   FMore := TEvent.Create(nil, false, false, '');
   FExtra := TStringList.Create;
+  FAuto := TAutoFinish.Create;
+  FAuto.OnChosen := AutoChosen;
   FNoise := DefaultNoise;
   inherited Create(True);               // Create Suspended;
 end;
@@ -295,10 +358,16 @@ begin
   FRenderer.KeepBuckets := FKeepBuckets;
   FRenderer.KeepDepths := FKeepDepths;
   FRenderer.KeepLayers := FKeepLayers;
+  FRenderer.RawFile := FRawFile;
+  FRenderer.SaveRaw := FSaveRaw;
+  FAuto.Threads := Max(1, NrThreads);
+  if FAuto.Used then FRenderer.OnAllPoints := FAuto.Go;
+  FRenderer.AsItIs := FAsItIs;
   FRenderer.OnProgress := ThreadProgress;
   FRenderer.Output := FOutput;
   if FPartial <> nil then FRenderer.ResumeFrom(FPartial);
   FPartial := nil;
+  if FNoiseChanged then FRenderer.ChangeNoise(FNoise);
   if FSaving then FRenderer.StopAndSave;
   if FPaused then FRenderer.Pause;
 end;
@@ -327,7 +396,12 @@ label RenderMore;
 var
   waits: boolean;     // Resume changes FWaiting
 begin
-  CreateRenderer;
+  FChanges.Enter;
+  try
+    CreateRenderer;
+  finally
+    FChanges.Leave;
+  end;
   if Terminated then begin          // see Terminate
     PostMessage(TargetHandle, WM_THREAD_TERMINATE, 0, ThreadID);
     exit;
@@ -412,7 +486,89 @@ end;
 
 function TRenderThread.CanUpdate: boolean;
 begin
-  Result := assigned(FRenderer) and FRenderer.CanUpdate;
+  Result := assigned(FRenderer) and FRenderer.CanUpdate and not FRenderer.Reduced;
+end;
+
+// The renderer may not be there yet: then its settings are those that it will be given
+function TRenderThread.CanChange: boolean;
+begin
+  FChanges.Enter;
+  try
+    if FRenderer = nil then Result := not Finished and (FProblem = '') and not FTaken else Result := FRenderer.CanChange;
+  finally
+    FChanges.Leave;
+  end;
+end;
+
+function TRenderThread.ChangeNoise(const settings: TNoiseSettings): boolean;
+begin
+  FChanges.Enter;
+  try
+    Result := CanChange;
+    if FRenderer <> nil then Result := FRenderer.ChangeNoise(settings)
+    else if Result then begin
+      FNoise := settings;
+      FNoiseChanged := true;
+    end;
+  finally
+    FChanges.Leave;
+  end;
+end;
+
+function TRenderThread.ChangeTransparency(value: boolean): boolean;
+begin
+  FChanges.Enter;
+  try
+    Result := CanChange;
+    if FRenderer <> nil then Result := FRenderer.ChangeTransparency(value)
+    else if Result then FCP.Transparency := value;
+  finally
+    FChanges.Leave;
+  end;
+end;
+
+function TRenderThread.KeepForRetouch: boolean;
+begin
+  FChanges.Enter;
+  try
+    Result := CanChange;
+    if FRenderer <> nil then Result := FRenderer.KeepForRetouch
+    else if Result then FKeepBuckets := true;
+  finally
+    FChanges.Leave;
+  end;
+end;
+
+function TRenderThread.ChangeSaveRaw(value: boolean): boolean;
+begin
+  FChanges.Enter;
+  try
+    Result := CanChange;
+    if FRenderer <> nil then Result := FRenderer.ChangeSaveRaw(value)
+    else if Result then FSaveRaw := value;
+  finally
+    FChanges.Leave;
+  end;
+end;
+
+procedure TRenderThread.ChangeExtra(const name, value: string);
+begin
+  FChanges.Enter;
+  try
+    if FRenderer <> nil then FRenderer.ChangeExtra(name, value) else FExtra.Values[name] := value;
+  finally
+    FChanges.Leave;
+  end;
+end;
+
+function TRenderThread.RawSaved: boolean;
+begin
+  Result := assigned(FRenderer) and FRenderer.RawSaved;
+end;
+
+function TRenderThread.AllPoints: boolean;
+begin
+  Result := assigned(FRenderer) and FRenderer.AllPoints;
 end;
 
 procedure TRenderThread.StopAndSave;
@@ -446,6 +602,7 @@ function TRenderThread.GetRenderer: TBaseRenderer;
 begin
   Result := FRenderer;
   FRenderer := nil;
+  FTaken := true;
   if Result = nil then exit;
   // these belong to the thread, which the renderer will outlive
   Result.OnProgress := nil;

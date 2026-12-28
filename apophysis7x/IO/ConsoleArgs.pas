@@ -13,13 +13,13 @@ function ConsoleRequested: boolean;
 implementation
 
 const
-  OptionNames: array[0..52] of string = (
+  OptionNames: array[0..59] of string = (
     '-o', '--output', '-w', '--width', '-H', '--height', '-q', '--quality', '-s', '--oversample',
     '-f', '--filter', '-i', '--index', '-n', '--name', '-j', '--threads', '--jpeg-quality', '--image-quality', '--lossless',
     '-a', '--all', '-t', '--transparent', '--quiet', '--info', '--variations', '--plugins',
-    '--noise', '--noise-points', '--noise-spread', '--noise-minimum', '--noise-strength', '--noise-radius',
+    '--noise', '--tones', '--noise-where', '--noise-points', '--noise-spread', '--noise-minimum', '--noise-uniform', '--noise-strength', '--noise-radius',
     '--noise-patch', '--noise-falloff', '--noise-threshold', '--noise-detail', '--noise-balance', '--spots', '--spot-size', '--noise-space', '--noise-tolerance', '--speckles',
-    '--memory', '--partial', '--resume', '--save-every', '--stop-after', '-h', '--help', '--version');
+    '--reactions', '--backdrop', '--memory', '--partial', '--resume', '--save-every', '--raw', '--develop', '--stop-after', '-h', '--help', '--version');
 
 function IsOption(const s: string): boolean;
 var

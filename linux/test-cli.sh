@@ -5,7 +5,7 @@ set -u
 D=$(cd "$(dirname "$0")" && pwd); F=$D/tests/due.flame; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 bad=0; n=0
 ok() { n=$((n+1)); if ! eval "$2"; then bad=$((bad+1)); echo "FALLITO $1"; sed 's/^/    /' "$T/out" | head -5; fi; }
-run() { env -u WAYLAND_DISPLAY HOME="${KEEPHOME:-$T}" timeout 40 "${CMD[@]}" "$@" > "$T/out" 2> "$T/err"; rc=$?; tr -d '\r' < "$T/out" > "$T/o"; mv "$T/o" "$T/out"; cat "$T/err" >> "$T/all"; }
+run() { env -u WAYLAND_DISPLAY HOME="${KEEPHOME:-$T}" timeout 90 "${CMD[@]}" "$@" > "$T/out" 2> "$T/err"; rc=$?; tr -d '\r' < "$T/out" > "$T/o"; mv "$T/o" "$T/out"; cat "$T/err" >> "$T/all"; }
 size() { magick identify -format '%wx%h' "$1" 2>/dev/null; }
 lit() { [ "$(magick "$1" -alpha off -colorspace Gray -format '%[fx:mean>0.002?1:0]' info: 2>/dev/null)" = 1 ]; }
 # grana: differenza media fra pixel vicini, per mille
@@ -14,7 +14,7 @@ grain() { magick "$1" -alpha off -colorspace Gray \( +clone -roll +1+0 \) -compo
 diff_of() { magick "$1" "$2" -alpha off -metric RMSE -compare -format '%[fx:int(1000*%[distortion])]' info: 2>/dev/null || echo 9999; }
 suite() {
   cp "$F" "$T/due.flame"; cd "$T"
-  run --version;                                  ok versione     '[ $rc = 0 ] && grep -q "^Apophysis MS 1\.8" out'
+  run --version;                                  ok versione     '[ $rc = 0 ] && grep -q "^Apophysis MS 2\.0" out'
   run --help;                                     ok aiuto        '[ $rc = 0 ] && grep -q -- --output out'
   run --info due.flame;                           ok info         '[ $rc = 0 ] && [ $(wc -l < out) = 2 ] && grep -q Beta out'
   run --plugins;                                  ok plugin       '[ $rc = 0 ] && [ $(wc -l < out) -ge 1 ]'
@@ -55,9 +55,35 @@ suite() {
   # piu' copie insieme non si disturbano (impostazioni ed elenco dei plugin sono in comune)
   p=(); for i in 1 2 3 4; do env -u WAYLAND_DISPLAY HOME="${KEEPHOME:-$T}" timeout 60 "${CMD[@]}" due.flame -o m$i.png -w 80 -q 2 --quiet >/dev/null 2>&1 & p+=($!); done
   rc=0; for i in "${p[@]}"; do wait $i || rc=1; done; ok insieme '[ $rc = 0 ] && [ -s m1.png ] && [ -s m2.png ] && [ -s m3.png ] && [ -s m4.png ]'
+  # lo sfondo del flame resta, tranne che con -t
+  sed 's/background="[^"]*"/background="0.2 0.4 0.8"/' due.flame > sfondo.flame
+  run sfondo.flame -o sf.png -w 80 -q 2;          ok sfondo       '[ "$(magick sf.png -format "%[pixel:p{0,0}]" info:)" = "srgb(51,102,204)" ]'
   # poca memoria: a fette, con lo stesso risultato
   run due.flame -o i0.png -w 300 -q 40;           ok intero       '[ $rc = 0 ] && ! grep -q parts out'
   run due.flame -o i1.png -w 300 -q 40 --memory 2; ok a-fette     '[ $rc = 0 ] && grep -q "calculated in [0-9]* parts" out && [ $(diff_of i0.png i1.png) -lt 40 ]'
+  # il frattale e lo sfondo
+  run sfondo.flame -o b0.png -w 200 -q 20;         ok sfondo-com-e '[ $rc = 0 ]'
+  run sfondo.flame -o b1.png -w 200 -q 20 --backdrop light=100/light-size=50/blend=screen --raw b.aporender; ok sfondo-luce '[ $rc = 0 ] && [ $(magick b1.png -format "%[fx:int(10000*mean)]" info:) -gt $(magick b0.png -format "%[fx:int(10000*mean)]" info:) ]'
+  run --develop b.aporender -o b2.png;             ok sfondo-nel-raw '[ $rc = 0 ] && [ $(diff_of b1.png b2.png) = 0 ]'
+  run --develop b.aporender -o b3.png --backdrop none; ok sfondo-spento '[ $rc = 0 ] && [ $(diff_of b0.png b3.png) -lt 40 ]'
+  run sfondo.flame -o b4.png -w 200 -q 20 --backdrop auto --memory 1; ok sfondo-auto '[ $rc = 0 ] && grep -q "Chosen: --backdrop " out'
+  run --develop b.aporender -o b5.png -t --backdrop light=100; run --develop b.aporender -o b6.png -t --backdrop none; ok sfondo-trasparente-nulla '[ $rc = 0 ] && [ $(diff_of b5.png b6.png) = 0 ]'
+  run sfondo.flame -o x.png --backdrop light=900;  ok sfondo-errato '[ $rc = 2 ] && [ ! -e x.png ]'
+  run --backdrop shadow=40 sfondo.flame -o x.png -w 60 -q 2; ok sfondo-prima-del-file '[ $rc = 0 ] && lit x.png'; rm -f x.png
+  # scelte automatiche: il rumore, i toni, dove
+  run due.flame -o v0.png -w 200 -q 1;            ok senza-scelta '[ $rc = 0 ] && ! grep -q Chosen out'
+  run due.flame -o v1.png -w 200 -q 1 --noise auto --raw v.aporender; ok rumore-auto '[ $rc = 0 ] && grep -q "Chosen: --noise " out && [ "$(grain v1.png)" -lt "$(grain v0.png)" ]'
+  run --develop v.aporender -o v2.png;            ok rumore-auto-nel-raw '[ $rc = 0 ] && [ $(diff_of v1.png v2.png) = 0 ]'
+  run --develop v.aporender -o v2.png --noise auto --noise-where 0,0,50,100; ok rumore-auto-zona '[ $rc = 0 ] && grep -q "Chosen: --noise" out'
+  opt=$(sed -n 's/^Chosen: //p' out); run --develop v.aporender -o v3.png $opt; ok rumore-scelto-riscritto '[ $rc = 0 ] && [ $(diff_of v2.png v3.png) = 0 ]'
+  run due.flame -o v4.png -w 200 -q 1 --tones auto --noise auto --noise-where sparse --memory 1; ok tutto-auto-a-fette '[ $rc = 0 ] && grep -q -e "--tones " out && grep -q -e "--noise " out && lit v4.png'
+  run due.flame -o v5.png -w 100 -q 5 --tones 9,2,1,0.5; ok toni-dati '[ $rc = 0 ] && lit v5.png'
+  run due.flame -o x.png --tones 1,2;             ok toni-errati '[ $rc = 2 ]'
+  run due.flame -o x.png --noise auto --noise-points 5; ok auto-con-valori '[ $rc = 2 ]'
+  run due.flame -o x.png --noise adaptive --noise-where sparse; ok dove-senza-auto '[ $rc = 2 ]'
+  run due.flame -o x.png --noise adaptive --noise-where 60,0,40,9; ok zona-rovescia '[ $rc = 2 ]'
+  run due.flame -o x.png -w 90 -q 3 --noise adaptive --noise-uniform 100 --noise-where 10,10,60,60; ok uniforme-in-una-zona '[ $rc = 0 ] && lit x.png'; rm -f x.png
+  run due.flame -o v6.png -w 200 -q 500 --noise auto --tones auto --partial v.half --stop-after 0.005; run --resume v.half; ok auto-ripreso '[ $rc = 0 ] && grep -q -e "Chosen: --tones" out && grep -q -e "Chosen: --noise" out'
   # a metà e ripreso, anche più volte, con altri thread e meno memoria
   run due.flame -o h.png -w 300 -q 400 --partial h.half --stop-after 0.01; ok a-meta '[ $rc = 3 ] && [ -s h.half ] && [ ! -e h.png ]'
   run --resume h.half -j 1 --stop-after 0.01;     ok di-nuovo     '[ $rc = 3 ] && [ -s h.half ] && grep -q "% done" out'
@@ -70,10 +96,29 @@ suite() {
       env HOME="$T" timeout 40 "${CMD[@]}" due.flame -o s.png -w 300 -q 4000 --partial s.half > out 2> err & P=$!; sleep 2.5; pkill -$g -P $P; wait $P; rc=$?
       ok "segnale-$g" '[ $rc = 3 ] && [ -s s.half ] && [ ! -e s.png ]'
     done
-    head -c 100000 s.half > t.half; run --resume t.half; ok troncato '[ $rc = 1 ] && grep -q "t.half" err && [ -e t.half ]'
+    head -c $(($(stat -c %s s.half) / 2)) s.half > t.half; run --resume t.half; ok troncato '[ $rc = 1 ] && grep -q "t.half" err && [ -e t.half ]'
     rm -f s.half t.half
     run due.flame -o e.png -w 200 -q 900 --partial e.half --save-every 0.01; ok salva-ogni-tanto '[ $rc = 0 ] && [ -s e.png ] && [ ! -e e.half ]'
   fi
+  # RAW: i contatori compressi, da cui l'immagine si rifa' senza ricalcolare
+  run due.flame -o r1.png -w 300 -q 30 --raw r.aporender; ok raw   '[ $rc = 0 ] && [ -s r1.png ] && [ -s r.aporender ] && [ $(stat -c %s r.aporender) -lt 700000 ] && grep -q "r.aporender written" out'
+  run --develop r.aporender -o r2.png;            ok sviluppato   '[ $rc = 0 ] && [ $(diff_of r1.png r2.png) = 0 ] && [ -s r.aporender ]'
+  run --develop r.aporender -o r2.png -j 1 --memory 3; ok sviluppato-poca-memoria '[ $rc = 0 ] && [ $(diff_of r1.png r2.png) -le 1 ] && grep -q "in [0-9]* parts" out'
+  run --develop r.aporender -o r3.png --noise adaptive+nlm --noise-space 3d --speckles 50; ok sviluppato-rumore '[ $rc = 0 ] && [ "$(grain r3.png)" -lt "$(grain r1.png)" ]'
+  run --develop r.aporender -o r3.webp -t --lossless; ok sviluppato-trasparente '[ $rc = 0 ] && [ "$(magick r3.webp -format "%[fx:mean.a<1]" info:)" = 1 ]'
+  rm -f r1.png; run --develop r.aporender --quiet; ok sviluppato-nome '[ $rc = 0 ] && [ -s r1.png ] && [ ! -s out ]'
+  run --resume r.aporender -o r4.png;             ok raw-completo-ripreso '[ $rc = 0 ] && [ $(diff_of r2.png r4.png) -le 1 ] && [ -s r.aporender ]'
+  run --develop r.aporender -q 5;                 ok sviluppo-altra-qualita '[ $rc = 2 ]'
+  run --develop r.aporender --resume r.aporender; ok sviluppo-e-ripresa '[ $rc = 2 ]'
+  run --develop r.aporender --noise-points 5;     ok sviluppo-senza-metodo '[ $rc = 2 ]'
+  run --develop due.flame -o x.png;               ok sviluppo-altro-file '[ $rc = 1 ] && [ -s due.flame ]'
+  run due.flame -o ra.png -w 300 -q 3000 --partial ra.half --stop-after 0.01; run --develop ra.half -o rb.png; ok parziale-cosi-com-e '[ $rc = 0 ] && lit rb.png && [ -s ra.half ]'
+  run --resume ra.half -o rc.png --raw rc.aporender --stop-after 0.001; ok raw-in-sospeso '[ $rc = 3 ] && [ ! -e rc.aporender ] && [ -s ra.half ]'
+  run due.flame -o rd.png -w 400 -q 400 --memory 3 --partial rd.half --stop-after 0.005; run --develop rd.half -o re.png; ok parziale-a-fette '[ $rc = 1 ] && grep -q "complete it" err && [ -s rd.half ]'
+  run --resume rd.half --raw rd.half;             ok raw-sullo-stesso-file '[ $rc = 0 ] && [ -s rd.half ] && [ -s rd.png ]'
+  run --develop rd.half -o re.png;                ok raw-dalle-fette '[ $rc = 0 ] && [ $(diff_of rd.png re.png) -le 1 ]'
+  run due.flame -a -o rt.png -w 80 -q 3 --raw rt.aporender; ok raw-di-tutti '[ $rc = 0 ] && [ -s rt-001.aporender ] && [ -s rt-002.aporender ]'
+  run due.flame -o x.png -w 60 -q 2 --raw non-esiste/x.aporender; ok raw-senza-cartella '[ $rc = 1 ] && [ -s x.png ]'; rm -f x.png
   run --resume due.flame;                         ok non-a-meta   '[ $rc = 1 ] && [ -s due.flame ]'
   run --resume h.half -w 80;                      ok ripreso-altra-misura '[ $rc = 2 ]'
   run due.flame -o x.png --stop-after 1;          ok ferma-senza-file '[ $rc = 2 ]'

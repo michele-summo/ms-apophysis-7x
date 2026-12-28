@@ -703,6 +703,9 @@ begin
       end;
 
       { FormRender }
+      SaveRawRenders := Registry.ValueExists('SaveRawRenders') and Registry.ReadBool('SaveRawRenders');
+      AutoMode := 0;
+      if Registry.ValueExists('AutoMode') then AutoMode := EnsureRange(Registry.ReadInteger('AutoMode'), 0, 2);
       if Registry.ValueExists('SaveIncompleteRenders') then begin
         SaveIncompleteRenders := Registry.ReadBool('SaveIncompleteRenders');
       end else begin
@@ -719,13 +722,14 @@ begin
         LowerRenderPriority := false;
       end;
 
-      if Registry.ValueExists('PNGTransparency') then begin
-        PNGTransparency := Registry.ReadInteger('PNGTransparency');
+      // until 1.8 it was another value, on by itself: the background chosen by the user was lost without a word
+      if Registry.ValueExists('TransparentBackground') then begin
+        PNGTransparency := Registry.ReadInteger('TransparentBackground');
 
       if PNGTransparency > 1 then PNGTransparency := 1; // tmp
 
       end else begin
-        PNGTransparency := 1
+        PNGTransparency := 0
       end;
       if Registry.ValueExists('ShowTransparency') then begin
         ShowTransparency := Registry.ReadBool('ShowTransparency');
@@ -867,10 +871,12 @@ begin
       flam3Path := ExtractFilePath(Application.ExeName) + 'flam3.exe';
       SheepServer := 'http://v2d5.sheepserver.net/';
       ShowProgress := true;
+      SaveRawRenders := false;
+      AutoMode := 0;
       SaveIncompleteRenders := false;
       LowerRenderPriority := false;
       ShowRenderStats := false;
-      PNGTransparency := 1;
+      PNGTransparency := 0;
       ShowTransparency := False;
       MainPreviewScale := 1.2;
       ExtendMainPreview := true;
@@ -1363,11 +1369,13 @@ begin
       Registry.WriteBool('PreserveQuality', PreserveQuality);
 
       Registry.WriteBool('ShowTransparency', ShowTransparency);
-      Registry.WriteInteger('PNGTransparency', PNGTransparency);
+      Registry.WriteInteger('TransparentBackground', PNGTransparency);
       Registry.WriteBool('ExtendMainPreview', ExtendMainPreview);
       Registry.WriteFloat('MainPreviewScale', MainPreviewScale);
 
       Registry.WriteBool('SaveIncompleteRenders', SaveIncompleteRenders);
+      Registry.WriteBool('SaveRawRenders', SaveRawRenders);
+      Registry.WriteInteger('AutoMode', AutoMode);
       Registry.WriteBool('ShowRenderStats', ShowRenderStats);
       Registry.WriteBool('LowerRenderPriority', LowerRenderPriority);
 

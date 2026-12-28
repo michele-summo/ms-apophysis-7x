@@ -232,6 +232,7 @@ type
     tbReactions: TToolButton;
     mnuCurves: TMenuItem;
     mnuReactions: TMenuItem;
+    mnuBackdrop: TMenuItem;
     N17: TMenuItem;
     procedure mnuManualClick(Sender: TObject);
     procedure mnuReportFlameClick(Sender: TObject);
@@ -271,6 +272,8 @@ type
     procedure mnuVRandomClick(Sender: TObject);
     procedure mnuSaveAsClick(Sender: TObject);
     procedure mnuOpenClick(Sender: TObject);
+    procedure OpenRaw(const fileName: string);
+    procedure OpenGivenRaw(data: PtrInt);
     procedure mnuGradClick(Sender: TObject);
     procedure mnuSmoothGradientClick(Sender: TObject);
     procedure mnuToolbarClick(Sender: TObject);
@@ -347,6 +350,8 @@ type
     procedure tbGuidesClick(Sender: TObject);
     procedure ToolButton19Click(Sender: TObject);
     procedure mnuReactionsClick(Sender: TObject);
+    procedure mnuBackdropClick(Sender: TObject);
+    procedure BackdropChanged(Sender: TObject);
     procedure mnuTraceClick(Sender: TObject);
 
   private
@@ -483,7 +488,7 @@ uses
   Editor, Options, Settings, Template,
   Fullscreen, FormRender, Mutate, Adjust, Browser, Save, About, cmapdata,
   {$ifdef LCLqt5}qt5, qtwidgets,{$endif}
-  FormExport, RndFlame, Tracer, Types, SplashForm, varGenericPlugin, ConsoleArgs, ColorReactions, ReactionForm, Icons, ImageFormats;
+  FormExport, RndFlame, Tracer, Types, SplashForm, varGenericPlugin, ConsoleArgs, ColorReactions, ReactionForm, BackdropForm, Icons, ImageFormats, RenderStore;
 
 {$R *.lfm}
 
@@ -700,6 +705,7 @@ begin
   tbReactions.Hint := TextByKey('main-menu-view-reactions');
   mnuCurves.Caption := TextByKey('main-menu-view-curves');
   mnuReactions.Caption := TextByKey('main-menu-view-reactions');
+  mnuBackdrop.Caption := TextByKey('main-menu-view-backdrop');
 	F1.Caption := TextByKey('main-menu-flame-title');
 	mnuResetLocation.Caption := TextByKey('main-menu-flame-reset');
 	mnuPopResetLocation.Caption := TextByKey('main-menu-flame-reset');
@@ -1570,6 +1576,8 @@ begin
       parameters := parameters + 'invert_luminance="1" ';
     if cp1.reactions.AsText <> '' then
       parameters := parameters + 'reactions="' + cp1.reactions.AsText + '" ';
+    if cp1.backdrop.Active then
+      parameters := parameters + 'backdrop="' + cp1.backdrop.AsText + '" ';
     if cp1.groupXaos.AsText <> '' then
       parameters := parameters + 'group_chaos="' + cp1.groupXaos.AsText + '" ';
 
@@ -1760,6 +1768,8 @@ begin
       parameters := parameters + 'invert_luminance="1" ';
     if cp1.reactions.AsText <> '' then
       parameters := parameters + 'reactions="' + cp1.reactions.AsText + '" ';
+    if cp1.backdrop.Active then
+      parameters := parameters + 'backdrop="' + cp1.backdrop.AsText + '" ';
     if cp1.groupXaos.AsText <> '' then
       parameters := parameters + 'group_chaos="' + cp1.groupXaos.AsText + '" ';
 
@@ -2591,16 +2601,30 @@ begin
   Result := false;
 end;
 
+procedure TMainForm.OpenGivenRaw(data: PtrInt);
+begin
+  OpenRaw(ParamStr(1));
+end;
+
+// the counters of a render: the render window knows what to do with them
+procedure TMainForm.OpenRaw(const fileName: string);
+begin
+  if Assigned(RenderForm.Renderer) then mnuRenderClick(nil)       // it asks if the other one can be stopped
+  else RenderForm.Show;
+  RenderForm.ResumeHalf(fileName);
+end;
+
 procedure TMainForm.mnuOpenClick(Sender: TObject);
 var
   fn:string;
 begin
-  OpenDialog.Filter := TextByKey('common-filter-flamefiles') + '|*.flame;*.xml|' + TextByKey('common-filter-allfiles') + '|*.*';
+  OpenDialog.Filter := TextByKey('common-filter-flamefiles') + '|*.flame;*.xml|' + TextByKey('render-half-filter') + '|*' + PARTIAL_EXT + '|' + TextByKey('common-filter-allfiles') + '|*.*';
   OpenDialog.InitialDir := ParamFolder;
   OpenDialog.FileName := '';
   if OpenSaveFileDialog(MainForm, '.flame', OpenDialog.Filter, OpenDialog.InitialDir, TextByKey('common-browse'), fn, true, false, false, true) then
   //if OpenDialog.Execute then
-  begin
+  if SameText(ExtractFileExt(fn), PARTIAL_EXT) then OpenRaw(fn)
+  else begin
     OpenDialog.FileName := fn;
     MainForm.CurrentFileName := OpenDialog.FileName;
     LastOpenFile := OpenDialog.FileName;
@@ -3076,7 +3100,7 @@ begin
 
   // get filename from command line argument
   SplashWindow.SetInfo(TextByKey('splash-initbatch'), 45);
-  if ParamCount > 0 then
+  if (ParamCount > 0) and not SameText(ExtractFileExt(ParamStr(1)), PARTIAL_EXT) then
     openFile := ParamStr(1)
   else
     openFile := defFlameFile;
@@ -3167,6 +3191,7 @@ begin
   SplashWindow.SetProgress(100);
   SplashWindow.Hide;
   FreeAndNil(SplashWindow);
+  if (ParamCount > 0) and SameText(ExtractFileExt(ParamStr(1)), PARTIAL_EXT) and FileExists(ParamStr(1)) then Application.QueueAsyncCall(OpenGivenRaw, 0);
 end;
 
 function TMainForm.SystemErrorMessage: string;
@@ -3533,6 +3558,7 @@ begin
   if EditForm.visible then EditForm.UpdateDisplay;
   if MutateForm.visible then MutateForm.UpdateDisplay;
   if CurvesForm.Visible then CurvesForm.SetCp(MainCp);
+  if BackdropWindow.Visible then BackdropWindow.UseFlame(MainCp);
   
 end;
 
@@ -4004,6 +4030,7 @@ begin
     RenderForm.SaveDialog.FileName := RenderPath + maincp.name + Ext;
     RenderForm.txtFilename.Text := ChangeFileExt(RenderForm.SaveDialog.Filename, Ext);
 
+    renderNoise.Everywhere;      // the zone was of another flame
     RenderForm.cp.Copy(MainCP);
     RenderForm.cp.cmap := maincp.cmap;
     RenderForm.zoom := maincp.zoom;
@@ -4041,6 +4068,7 @@ begin
     RenderForm.SaveDialog.FileName := RenderForm.Filename;
     RenderForm.txtFilename.Text := ChangeFileExt(RenderForm.SaveDialog.Filename, Ext);
 
+    renderNoise.Everywhere;      // the zone was of another flame
     RenderForm.cp.Copy(MainCP);
     RenderForm.cp.cmap := maincp.cmap;
     RenderForm.zoom := maincp.zoom;
@@ -4570,6 +4598,8 @@ begin
     if v <> '' then Parsecp.invert_luminance := StrToInt(String(v)) <> 0;
     v := Attributes.Value('reactions');
     if v <> '' then Parsecp.reactions.FromText(String(v));
+    v := Attributes.Value('backdrop');
+    if v <> '' then Parsecp.backdrop.FromText(String(v));
     v := Attributes.Value('group_chaos');
     if v <> '' then Parsecp.groupXaos.FromText(String(v));
 
@@ -4658,9 +4688,9 @@ begin
       v := Attributes.Value('background');
       GetTokens(String(v), tokens);
 
-      Parsecp.background[0] := Floor(StrToFloat(Tokens[0]) * 255);
-      Parsecp.background[1] := Floor(StrToFloat(Tokens[1]) * 255);
-      Parsecp.background[2] := Floor(StrToFloat(Tokens[2]) * 255);
+      Parsecp.background[0] := EnsureRange(Round(StrToFloat(Tokens[0]) * 255), 0, 255);
+      Parsecp.background[1] := EnsureRange(Round(StrToFloat(Tokens[1]) * 255), 0, 255);
+      Parsecp.background[2] := EnsureRange(Round(StrToFloat(Tokens[2]) * 255), 0, 255);
     except
       Parsecp.background[0] := 0;
       Parsecp.background[1] := 0;
@@ -5896,6 +5926,23 @@ begin
     EndParsing(ParseCP, sb);
     MainForm.StatusBar.Panels[0].Text := sb;
   end;
+end;
+
+procedure TMainForm.mnuBackdropClick(Sender: TObject);
+begin
+  BackdropWindow.OnChange := BackdropChanged;
+  BackdropWindow.UseFlame(MainCp);
+  BackdropWindow.Show;
+end;
+
+// the window waits a moment after each movement
+procedure TMainForm.BackdropChanged(Sender: TObject);
+begin
+  if MainCp.backdrop.Same(BackdropWindow.Settings) then exit;
+  UpdateUndo;
+  StopThread;
+  MainCp.backdrop := BackdropWindow.Settings;
+  RedrawTimer.Enabled := True;
 end;
 
 procedure TMainForm.mnuReactionsClick(Sender: TObject);

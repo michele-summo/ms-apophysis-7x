@@ -130,6 +130,7 @@ object frmPostProcess: TfrmPostProcess
       TabOrder = 4
     end
     object pnlBackground: TLabel
+      Visible = False
       Left = 8
       Top = 8
       Width = 121
@@ -164,6 +165,42 @@ object frmPostProcess: TfrmPostProcess
         Pen.Width = 0
         OnMouseUp = shBackMouseUp
       end
+    end
+    object btnBackdrop: TButton
+      Left = 6
+      Top = 5
+      Width = 114
+      Height = 25
+      Anchors = [akLeft, akTop]
+      Caption = 'Background...'
+      ParentShowHint = False
+      ShowHint = True
+      TabOrder = 22
+      OnClick = btnBackdropClick
+    end
+    object btnAll: TButton
+      Left = 750
+      Top = 4
+      Width = 128
+      Height = 25
+      Anchors = [akTop, akRight]
+      Caption = 'All automatic'
+      ParentShowHint = False
+      ShowHint = True
+      TabOrder = 20
+      OnClick = btnAllClick
+    end
+    object btnTones: TButton
+      Left = 750
+      Top = 32
+      Width = 128
+      Height = 25
+      Anchors = [akTop, akRight]
+      Caption = 'Automatic tones'
+      ParentShowHint = False
+      ShowHint = True
+      TabOrder = 21
+      OnClick = btnTonesClick
     end
     object btnApply: TButton
       Left = 882
