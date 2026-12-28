@@ -14,7 +14,7 @@ grain() { magick "$1" -alpha off -colorspace Gray \( +clone -roll +1+0 \) -compo
 diff_of() { magick "$1" "$2" -alpha off -metric RMSE -compare -format '%[fx:int(1000*%[distortion])]' info: 2>/dev/null || echo 9999; }
 suite() {
   cp "$F" "$T/due.flame"; cd "$T"
-  run --version;                                  ok versione     '[ $rc = 0 ] && grep -q "^Apophysis MS 2\.0" out'
+  run --version;                                  ok versione     '[ $rc = 0 ] && grep -q "^Apophysis MS 2\.1" out'
   run --help;                                     ok aiuto        '[ $rc = 0 ] && grep -q -- --output out'
   run --info due.flame;                           ok info         '[ $rc = 0 ] && [ $(wc -l < out) = 2 ] && grep -q Beta out'
   run --plugins;                                  ok plugin       '[ $rc = 0 ] && [ $(wc -l < out) -ge 1 ]'

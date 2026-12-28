@@ -122,6 +122,7 @@ type
     function ChangeTransparency(value: boolean): boolean;
     function KeepForRetouch: boolean;
     function ChangeSaveRaw(value: boolean): boolean;
+    function ChangeRawFile(const name: string): boolean;       // also that of a render stopped to be completed later
     procedure ChangeExtra(const name, value: string);
     function RawSaved: boolean;
     function AllPoints: boolean;
@@ -546,6 +547,23 @@ begin
     Result := CanChange;
     if FRenderer <> nil then Result := FRenderer.ChangeSaveRaw(value)
     else if Result then FSaveRaw := value;
+  finally
+    FChanges.Leave;
+  end;
+end;
+
+function TRenderThread.ChangeRawFile(const name: string): boolean;
+begin
+  FChanges.Enter;
+  try
+    Result := CanChange;
+    if not Result then exit;
+    FRawFile := name;
+    FPartialFile := name;
+    if FRenderer <> nil then begin
+      FRenderer.RawFile := name;
+      FRenderer.PartialFile := name;
+    end;
   finally
     FChanges.Leave;
   end;

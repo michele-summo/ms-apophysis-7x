@@ -4012,7 +4012,7 @@ begin
   NewRender := True;
 
   if Assigned(RenderForm.Renderer) then
-    if Application.MessageBox(PChar(TextByKey('render-status-confirmstop')), 'Apophysis', 36) = ID_NO then
+    if Application.MessageBox(PChar(TextByKey('render-status-confirmstop')), 'Apophysis', 36) <> ID_YES then
       NewRender := false;
 
   if NewRender then
@@ -4049,7 +4049,7 @@ begin
   NewRender := True;
 
   if Assigned(RenderForm.Renderer) then
-    if Application.MessageBox(PChar(TextByKey('render-status-confirmstop')), 'Apophysis', 36) = ID_NO then
+    if Application.MessageBox(PChar(TextByKey('render-status-confirmstop')), 'Apophysis', 36) <> ID_YES then
       NewRender := false;
 
   if NewRender then
@@ -4142,7 +4142,7 @@ end;
 procedure TMainForm.FormCloseQuery(Sender: TObject; var CanClose: Boolean);
 begin
   if Assigned(RenderForm.Renderer) then
-    if Application.MessageBox(PChar(TextByKey('render-status-confirmstop')), 'Apophysis', 36) = ID_NO then
+    if Application.MessageBox(PChar(TextByKey('render-status-confirmstop')), 'Apophysis', 36) <> ID_YES then
       CanClose := False;
 
   AboutToExit := CanClose;

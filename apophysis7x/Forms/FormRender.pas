@@ -70,6 +70,8 @@ type
     chkPostProcess: TCheckBox;
     chkShutdown: TCheckBox;
     chkRaw: TCheckBox;
+    txtRaw: TEdit;
+    btnRaw: TSpeedButton;
     cbAuto: TComboBox;
     Label6: TLabel;
     Label7: TLabel;
@@ -101,6 +103,9 @@ type
     procedure chkTransparentClick(Sender: TObject);
     procedure chkPostProcessClick(Sender: TObject);
     procedure chkRawClick(Sender: TObject);
+    procedure txtRawChange(Sender: TObject);
+    procedure txtRawExit(Sender: TObject);
+    procedure btnRawClick(Sender: TObject);
     procedure cbAutoChange(Sender: TObject);
     procedure btnNoiseClick(Sender: TObject);
     procedure btnSaveLogClick(Sender: TObject);
@@ -144,6 +149,10 @@ type
     procedure TooLate;
 
     function MayReplace(const fileName: string): boolean;
+    function FolderExists(const fileName: string): boolean;
+    function TakeImageName(const name: string): boolean;
+    function RawFilter: string;
+    procedure ShowRaw;
 
     procedure HandleThreadCompletion(var Message: TMessage);
       message WM_THREAD_COMPLETE;
@@ -172,12 +181,15 @@ type
     FSlices: integer;            // in how many parts it will be calculated
     FHalf: TPartialRender;       // the render to resume
     FHalfName: string;
+    FRawName: string;            // the RAW chosen by the user; empty: beside the picture
+    FSeries: boolean;            // all the flames of the list, each with its own name
     FRetouchOnly: boolean;       // a RAW is opened: its picture is not saved again
     FAsItIs: boolean;
     bRenderAll: boolean;
 
     procedure SetQuietly(box: TCheckBox; value: boolean);
     procedure ResumeHalf(const fileName: string);
+    function RawName: string;
     procedure OnProgress(prog: double);
     procedure ShowNoise;
     function UsableNow: int64;
@@ -217,6 +229,9 @@ procedure TRenderForm.ResetControls;
 begin
   txtFilename.Enabled := true;
   btnBrowse.Enabled := true;
+  btnRaw.Enabled := true;
+  FSeries := false;
+  ShowRaw;
   cbWidth.Enabled := true;
   cbHeight.Enabled := true;
   txtDensity.Enabled := true;
@@ -423,35 +438,125 @@ begin
 end;
 
 procedure TRenderForm.FormatChange(Sender: TObject);
-var
-  format_: integer;
-  name: string;
 begin
   if LoadingFormat or (cbFormat.ItemIndex < 0) then exit;
-  format_ := PtrInt(cbFormat.Items.Objects[cbFormat.ItemIndex]);
-  name := ChangeFileExt(txtFilename.Text, FormatExt(format_));
-  if Assigned(Renderer) and (name <> txtFilename.Text) then
-    // what is asked before the start
-    if not Renderer.CanChange or ((format_ = Ord(ifWebP)) and (not WebPAvailable or (Max(cp.Width, cp.Height) > WEBP_MAX_SIDE)))
-      or not MayReplace(name) then begin
-      ShowFormat;
+  if not TakeImageName(ChangeFileExt(txtFilename.Text, FormatExt(PtrInt(cbFormat.Items.Objects[cbFormat.ItemIndex])))) then ShowFormat;
+end;
+
+// Another name for the picture, also while it is calculated: then what is asked before the start is asked here
+function TRenderForm.TakeImageName(const name: string): boolean;
+var
+  f: TImageFormat;
+begin
+  Result := false;
+  f := FormatOfFile(name);
+  if Assigned(Renderer) and (name <> txtFilename.Text) then begin
+    if not Renderer.CanChange then begin
+      TooLate;
       exit;
     end;
-  renderFileFormat := format_;
+    if not FolderExists(name) or ((f = ifWebP) and (not WebPAvailable or (Max(cp.Width, cp.Height) > WEBP_MAX_SIDE))) or not MayReplace(name) then exit;
+    if not Assigned(Renderer) or not Renderer.CanChange then begin       // it ended while the user was answering
+      TooLate;
+      exit;
+    end;
+  end;
+  if f <> ifUnknown then renderFileFormat := Ord(f);
   txtFilename.Text := name;
   ShowFormat;
+  Result := true;
   if Assigned(Renderer) then begin
     cp.Transparency := chkTransparent.Checked;
     Renderer.ChangeTransparency(cp.Transparency);
     Renderer.ChangeExtra('image', ExpandFileName(name));
     KeepCompression;
+    // the RAW that the user did not choose stays beside the picture; that of a render that is resumed stays where it is
+    if (FHalfName = '') and (Renderer.RawFile <> RawName) and (not chkRaw.Checked or MayReplace(RawName)) and Assigned(Renderer) then Renderer.ChangeRawFile(RawName);
+    if Assigned(Renderer) and (Renderer.RawFile <> RawName) then FRawName := Renderer.RawFile;
+    ShowRaw;
   end;
+end;
+
+function TRenderForm.FolderExists(const fileName: string): boolean;
+begin
+  Result := DirectoryExists(ExtractFileDir(ExpandFileName(fileName)));
+  if not Result then Application.MessageBox(PChar(TextByKey('render-status-pathdoesnotexist')), 'Apophysis', 16);
+end;
+
+// where the RAW goes: beside the picture, until the user chooses another file
+function TRenderForm.RawName: string;
+begin
+  Result := HalfNameFor(txtFilename.Text);
+  if FRawName = '' then exit;
+  Result := FRawName;
+  if LowerCase(ExtractFileExt(Result)) <> PARTIAL_EXT then Result := Result + PARTIAL_EXT;
+  if ExtractFilePath(Result) = '' then Result := ExtractFilePath(txtFilename.Text) + Result;
+end;
+
+procedure TRenderForm.ShowRaw;
+var
+  before: boolean;
+begin
+  before := SettingBox;
+  SettingBox := true;
+  txtRaw.Text := RawName;
+  txtRaw.Hint := RawName;
+  SettingBox := before;
+  txtRaw.Enabled := chkRaw.Checked and txtFilename.Enabled;
+end;
+
+procedure TRenderForm.txtRawChange(Sender: TObject);
+begin
+  if SettingBox then exit;
+  FRawName := Trim(txtRaw.Text);
+  if FRawName = HalfNameFor(txtFilename.Text) then FRawName := '';
+end;
+
+procedure TRenderForm.txtRawExit(Sender: TObject);
+begin
+  ShowRaw;
+end;
+
+procedure TRenderForm.btnRawClick(Sender: TObject);
+var
+  fn, before: string;
+  during: boolean;
+begin
+  fn := RawName;
+  during := Assigned(Renderer);
+  if during then fn := Renderer.RawFile;
+  // whether it can be replaced is asked at the start, or here if the render has started
+  if not OpenSaveFileDialog(RenderForm, PARTIAL_EXT, RawFilter, ExtractFilePath(txtFilename.Text), TextByKey('render-raw-browse'), fn, false, false, false, false) then exit;
+  before := FRawName;
+  FRawName := fn;
+  if FRawName = HalfNameFor(txtFilename.Text) then FRawName := '';
+  if during then begin
+    if not Assigned(Renderer) or not Renderer.CanChange then begin
+      FRawName := before;
+      TooLate;
+    end
+    else if not FolderExists(RawName) or ((RawName <> FHalfName) and not (chkRaw.Checked and (RawName = Renderer.RawFile)) and not MayReplace(RawName)) then FRawName := before
+    else if not Assigned(Renderer) or not Renderer.ChangeRawFile(RawName) or not Renderer.ChangeSaveRaw(true) then begin
+      FRawName := before;
+      TooLate;
+    end
+    else SetQuietly(chkRaw, true);
+  end
+  else SetQuietly(chkRaw, true);
+  SaveRawRenders := chkRaw.Checked;
+  ShowRaw;
+  ShowMemoryStatus;
+end;
+
+function TRenderForm.RawFilter: string;
+begin
+  Result := Format('%s (*%s)|*%1:s|%2:s|*.*', [TextByKey('render-half-filter'), PARTIAL_EXT, TextByKey('common-filter-allfiles')]);
 end;
 
 function TRenderForm.MayReplace(const fileName: string): boolean;
 begin
   Result := not FileExists(fileName) or (Application.MessageBox(PChar(Format(TextByKey('render-status-fileexists-message1'), [fileName]) + #13#10 +
-    TextByKey('render-status-fileexists-message2')), 'Apophysis', 52) <> ID_NO);
+    TextByKey('render-status-fileexists-message2')), 'Apophysis', 52) = ID_YES);
 end;
 
 procedure TRenderForm.SetQuietly(box: TCheckBox; value: boolean);
@@ -478,7 +583,9 @@ begin
   chkRaw.Enabled := can;
   cbAuto.Enabled := can;
   btnNoise.Enabled := can;
-  cbFormat.Enabled := can;
+  cbFormat.Enabled := can and not FSeries;
+  btnBrowse.Enabled := can and not FSeries;
+  btnRaw.Enabled := can and not FSeries;
   chkTransparent.Enabled := can and FormatHasAlpha(FormatOfFile(txtFilename.Text));
 end;
 
@@ -508,6 +615,7 @@ begin
     end;
   end;
   SaveRawRenders := chkRaw.Checked;
+  ShowRaw;
   ShowMemoryStatus;
 end;
 
@@ -721,6 +829,7 @@ var
   auto: TAutoMode;
 begin
   SetIcon(btnBrowse, 'open');
+  SetIcon(btnRaw, 'open');
   SetIcon(btnGoTo, 'folder-go');
   SetIcon(btnSavePreset, 'save');
   SetIcon(btnDeletePreset, 'delete');
@@ -760,6 +869,7 @@ begin
   chkTransparent.Caption := TextByKey('render-output-transparent');
   chkRaw.Caption := TextByKey('render-raw-save');
   chkRaw.Hint := TextByKey('render-raw-save-tip');
+  btnRaw.Hint := TextByKey('render-raw-browse');
   for auto := Low(TAutoMode) to High(TAutoMode) do cbAuto.Items.Add(TextByKey('auto-mode-' + AutoModeNames[auto]));
   cbAuto.ItemIndex := 0;
   cbAuto.Hint := TextByKey('auto-mode-tip');
@@ -850,10 +960,12 @@ begin
     Exit;
   end;
   if not FRetouchOnly then
-    if FileExists(t) then begin
-      if not MayReplace(t) then exit;
-    end
-    else if chkRaw.Checked and (HalfNameFor(t) <> FHalfName) and not MayReplace(HalfNameFor(t)) then exit;
+  begin
+    if not MayReplace(t) then exit;
+    // for the one beside the picture that is replaced, one question is enough
+    if chkRaw.Checked and (RawName <> FHalfName) and not bRenderAll and ((FRawName <> '') or not FileExists(t)) and not MayReplace(RawName) then exit;
+    if chkRaw.Checked and (FRawName <> '') and not FolderExists(RawName) then exit;
+  end;
   if (FormatOfFile(t) = ifWebP) and not WebPAvailable then
   begin
     Application.MessageBox(PChar(Format(TextByKey('render-format-nolibrary'), [WebPLibraryName])), 'Apophysis', 16);
@@ -895,8 +1007,11 @@ begin
     Application.MessageBox(PChar(TextByKey('render-status-invalidheight')), 'Apophysis', 16);
     exit;
   end;
+  FSeries := bRenderAll;
   txtFilename.Enabled := false;
   btnBrowse.Enabled := false;
+  btnRaw.Enabled := false;
+  ShowRaw;
   cbWidth.Enabled := False;
   cbHeight.Enabled := false;
   txtDensity.Enabled := false;
@@ -1185,6 +1300,8 @@ begin
   chkSaveIncompleteRenders.Checked := SaveIncompleteRenders;
   if not Assigned(Renderer) then begin
     SetQuietly(chkRaw, SaveRawRenders);
+    FRawName := '';
+    ShowRaw;
     cbAuto.ItemIndex := AutoMode;
   end;
 end;
@@ -1247,6 +1364,7 @@ var
 begin
   ShowFormat;
   filename := txtFilename.text;
+  ShowRaw;
   ext := LowerCase(ExtractFileExt(filename));
 end;
 
@@ -1261,7 +1379,7 @@ begin
       end;
 
     if ConfirmStopRender then begin
-      if Application.MessageBox(PChar(TextByKey('render-status-confirmstop')), 'Apophysis', 36) = ID_NO then exit;
+      if Application.MessageBox(PChar(TextByKey('render-status-confirmstop')), 'Apophysis', 36) <> ID_YES then exit;
     end;
 
     bRenderAll := false;
@@ -1344,7 +1462,7 @@ procedure TRenderForm.FormCloseQuery(Sender: TObject;
   var CanClose: Boolean);
 begin
   if Assigned(Renderer) then
-    if Application.MessageBox(PChar(TextByKey('render-status-confirmstop')), 'Apophysis', 36) = ID_NO then
+    if Application.MessageBox(PChar(TextByKey('render-status-confirmstop')), 'Apophysis', 36) <> ID_YES then
       CanClose := False
     else
     begin
@@ -1403,33 +1521,28 @@ end;
 
 procedure TRenderForm.btnBrowseClick(Sender: TObject);
 var
-  fn:string;
-  ext:string;
-  sl:TStringList;
+  fn, filter, ext: string;
+  during: boolean;
 begin
-  SaveDialog.Filename := Filename;
-  SaveDialog.DefaultExt := Copy(FormatExt(renderFileFormat), 2, 10);
-  SaveDialog.Filter := Format('%s|*.png;*.webp;*.jpg;*.jpeg;*.bmp;*.dib|%s|*.png|%s|*.webp|%s|*.jpg;*.jpeg|%s|*.bmp;*.dib|%s|*.*',
+  filter := Format('%s|*.png;*.webp;*.jpg;*.jpeg;*.bmp;*.dib|%s|*.png|%s|*.webp|%s|*.jpg;*.jpeg|%s|*.bmp;*.dib|%s|*.*',
         [TextByKey('common-filter-allimages'), TextByKey('common-filter-png'), TextByKey('common-filter-webp'),
          TextByKey('common-filter-jpeg'), TextByKey('common-filter-bitmap'),
          TextByKey('common-filter-allfiles')]);
- if OpenSaveFileDialog(RenderForm, SaveDialog.DefaultExt, SaveDialog.Filter, SaveDialog.InitialDir, TextByKey('common-browse'), fn, false, true, false, false) then
-  //if SaveDialog.Execute then
-  begin
-    SaveDialog.FileName := fn;
-    ext := LowerCase(ExtractFileExt(fn));
-    if FormatOfFile(fn) <> ifUnknown then renderFileFormat := Ord(FormatOfFile(fn));
-    {case SaveDialog.FilterIndex of
-      1: txtFilename.Text := ChangeFileExt(SaveDialog.Filename, '.bmp');
-      2: txtFilename.Text := ChangeFileExt(SaveDialog.Filename, '.png');
-      3: txtFilename.Text := ChangeFileExt(SaveDialog.Filename, '.jpg');
-    end;  }
-    txtFileName.Text := ChangeFileExt(fn, ext);
-    ShowFormat;
-    //renderFileFormat := SaveDialog.FilterIndex;
-    renderPath := ExtractFilePath(SaveDialog.Filename);
-
+  // It starts from the present name: without one, "Save" does nothing and the dialog stays open.
+  // Whether the file can be replaced is asked at the start, or by TakeImageName if the render has started
+  fn := txtFilename.Text;
+  // the format that is shown, for a name written without extension
+  if FormatOfFile(fn) <> ifUnknown then ext := FormatExt(Ord(FormatOfFile(fn))) else ext := FormatExt(renderFileFormat);
+  during := Assigned(Renderer);
+  if not OpenSaveFileDialog(RenderForm, Copy(ext, 2, 10), filter, renderPath, TextByKey('common-browse'), fn, false, false, false, false) then exit;
+  if FormatOfFile(fn) = ifUnknown then fn := fn + ext
+  // Windows adds the first extension of the filter to those it does not know: picture.webp.png
+  else if (fn <> txtFilename.Text) and (FormatOfFile(ChangeFileExt(fn, '')) <> ifUnknown) then fn := ChangeFileExt(fn, '');
+  if during and not Assigned(Renderer) then begin        // it ended in the meantime
+    TooLate;
+    exit;
   end;
+  if TakeImageName(fn) then renderPath := ExtractFilePath(fn);
 end;
 
 procedure TRenderForm.ListPresets;
@@ -1547,12 +1660,16 @@ end;
 
 // where it will be saved, if the user wants to complete it later
 procedure TRenderForm.PrepareHalf;
+var
+  raw: string;
 begin
-  Renderer.PartialFile := HalfNameFor(FileName);
+  // of a series of flames, each has its own file
+  if FSeries then raw := ExtractFilePath(RawName) + ExtractFileName(HalfNameFor(FileName)) else raw := RawName;
+  Renderer.PartialFile := raw;
   Renderer.FlameText := MainForm.RetrieveXML(cp);
   DescribeHalf(cp, FileName, chkPostProcess.Checked, Renderer.Extra);
   Renderer.Extra.Values['auto'] := AutoModeNames[TAutoMode(Max(0, cbAuto.ItemIndex))];
-  Renderer.RawFile := HalfNameFor(FileName);
+  Renderer.RawFile := raw;
   Renderer.SaveRaw := chkRaw.Checked and not FRetouchOnly;
   if FHalf = nil then exit;
   Renderer.PartialFile := FHalfName;
@@ -1584,7 +1701,7 @@ begin
     exit;
   end;
   if bRenderAll then exit;
-  if OpenSaveFileDialog(RenderForm, PARTIAL_EXT, Format('%s (*%s)|*%1:s|%2:s|*.*', [TextByKey('render-half-filter'), PARTIAL_EXT, TextByKey('common-filter-allfiles')]),
+  if OpenSaveFileDialog(RenderForm, PARTIAL_EXT, RawFilter,
     ExtractFilePath(txtFilename.Text), TextByKey('common-browse'), fn, true, false, false, true) then ResumeHalf(fn);
 end;
 
@@ -1659,6 +1776,9 @@ begin
     place := ExtractFilePath(ExpandFileName(fileName)) + ExtractFileName(StringReplace(place, '\', '/', [rfReplaceAll]));
   FHalf := partial;
   FHalfName := fileName;
+  // its RAW goes on in the same file
+  FRawName := '';
+  if not FRetouchOnly and (fileName <> HalfNameFor(place)) then FRawName := fileName;
   txtFilename.Text := place;
   Self.FileName := place;
   ShowFormat;
@@ -1667,8 +1787,10 @@ begin
   if not Assigned(Renderer) then begin     // something was refused, or the user changed idea
     FreeAndNil(FHalf);
     FHalfName := '';
+    FRawName := '';
     FRetouchOnly := false;
     ShowFormat;
+    ShowRaw;
   end;
   FAsItIs := false;
 end;
@@ -1755,8 +1877,9 @@ end;
 procedure TRenderForm.btnSaveLogClick(Sender: TObject);
 var fn: string; sl: TStringList;
 begin
+ fn := ChangeFileExt(txtFilename.Text, '.log');
  if OpenSaveFileDialog(RenderForm, '.log',
-    Format('Render-Log (*.txt;*.log)|*.txt;*.log|%s|*.*', [TextByKey('common-filter-allfiles')]),
+    Format('Render-Log (*.log;*.txt)|*.log;*.txt|%s|*.*', [TextByKey('common-filter-allfiles')]),
     SaveDialog.InitialDir, TextByKey('common-browse'), fn, false, true, false, false)
  then begin
     sl := TStringList.Create;

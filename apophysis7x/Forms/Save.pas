@@ -158,10 +158,10 @@ begin
 
   if check then begin if onestr then begin
     if Application.MessageBox(PChar(Format(TextByKey('save-status-alreadyexists2'), [f])),
-      'Apophysis', 52) = ID_NO then exit;
+      'Apophysis', 52) <> ID_YES then exit;
   end else begin
     if Application.MessageBox(PChar(Format(TextByKey('save-status-alreadyexists'), [t, f])),
-      'Apophysis', 52) = ID_NO then exit;
+      'Apophysis', 52) <> ID_YES then exit;
   end end;
 
   if (t = '*') then t := '';
@@ -200,6 +200,7 @@ var
   promptOverwrite: boolean;
 begin
   promptOverwrite := (SaveType <> stSaveParameters);
+  fn := txtFilename.Text;      // without a name "Save" does nothing
   if OpenSaveFileDialog(self, SaveDefaultExt(SaveType), SaveFilter(SaveType),
     ExtractFilePath(txtFilename.Text), TextByKey('common-browse'), fn, false,
     (*promptOverwrite*)false, false, false) then

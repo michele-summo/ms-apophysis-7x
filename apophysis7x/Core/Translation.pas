@@ -897,7 +897,8 @@ begin
   Add('render-half-saved', 'Saved in %s: open it with "Open a RAW..." to complete it');
   Add('render-half-resumed', 'Resumed from %s: %d%% was done');
   Add('render-raw-save', 'Save the RAW');
-  Add('render-raw-save-tip', 'Saves the points beside the image, compressed without losses: opening that file the image can be retouched without rendering it again');
+  Add('render-raw-save-tip', 'Saves the points in the file given here, compressed without losses: opening that file the image can be retouched without rendering it again');
+  Add('render-raw-browse', 'Choose where to save the RAW');
   Add('render-raw-saved', 'RAW saved in %s (%d KB)');
   Add('render-raw-savedpart', 'Incomplete RAW saved in %s (%d KB): it can be completed later');
   Add('render-raw-notsaved', 'The RAW was not saved');

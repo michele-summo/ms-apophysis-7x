@@ -2,10 +2,10 @@
 unit testgui;
 {$mode delphi}{$H+}
 interface
-uses Classes, SysUtils, Registry, RndFlame, XFormMan, Math, ImgList, IntfGraphics, FPImage, TypInfo, Forms, FormLayout, Controls, StdCtrls, ComCtrls, Buttons, ExtCtrls, Menus, Graphics, LCLIntf, fpcunit, testregistry, ScanBuf, RenderStore,
+uses {$ifdef windows}Windows, {$endif}Classes, SysUtils, Registry, RndFlame, XFormMan, Math, ImgList, IntfGraphics, FPImage, TypInfo, Forms, FormLayout, Controls, StdCtrls, ComCtrls, Buttons, ExtCtrls, Menus, Graphics, LCLIntf, fpcunit, testregistry, ScanBuf, RenderStore,
   Main, Tracer, About, Adjust, Browser, Editor, FormExport, formPostProcess, FormRender, Fullscreen, ImageColoring,
   LoadTracker, Mutate, Options, Save, SavePreset, SplashForm, Template, Curves, Global, varGenericPlugin,
-  Translation, NoiseForm, ReactionForm, BackdropForm, BackdropFilter, ColorReactions, ControlPoint, Settings, testengine, NoiseReduction, NumberBox, ToneTuning, RenderingInterface, RenderingImplementation, Icons, ImageFormats;
+  Translation, NoiseForm, ReactionForm, BackdropForm, BackdropFilter, ColorReactions, ControlPoint, Settings, testengine, NoiseReduction, NumberBox, ToneTuning, RenderingInterface, RenderingImplementation, Icons, ImageFormats{$ifdef LCLQt5}, qt5{$endif};
 type
   TErrorSink = class procedure Handle(Sender: TObject; E: Exception); end;
   TFormCase = class(TTestCase)
@@ -60,6 +60,11 @@ type
     procedure ResumedKeepsTheChoices;
     procedure RetouchWithLittleMemory;
     procedure ThreadsInTheOptions;
+    procedure SaveClosesTheDialog;
+    procedure ImageNameWhileItRenders;
+    procedure RawWhereTheUserWants;
+    procedure RawNameWhileItRenders;
+    procedure ChosenRawIsResumed;
   end;
   TTestEditor = class(TTestCase)
   published
@@ -928,6 +933,128 @@ begin
   for i := 0 to Screen.CustomFormCount - 1 do if (Screen.CustomForms[i] is TNoiseWindow) and Screen.CustomForms[i].Visible and (fsModal in Screen.CustomForms[i].FormState) then begin
     w := TNoiseWindow(Screen.CustomForms[i]); Seen := True; QualityOpen := w.cbDensity.Enabled; w.cbMethod.ItemIndex := Ord(Method); w.SettingsChange(w.cbMethod); Enabled := False; w.ModalResult := mrOk; Exit;
   end;
+end;
+
+{ Preme «Salva» nella vera finestra del sistema, come farebbe una persona. Name: ciò che si scrive prima (solo Linux). }
+type
+  TSavePresser = class(TTimer)
+  public Seen, Questions: Integer; Stuck, Yes, Leave: Boolean; Name: string; Before: procedure;
+    constructor Create(AOwner: TComponent); override;
+    procedure Look(Sender: TObject);
+    procedure Press(button: TSpeedButton);
+  private FTries: Integer;
+  end;
+constructor TSavePresser.Create(AOwner: TComponent);
+begin inherited; Interval := 150; OnTimer := Look; Enabled := True; end;
+procedure TSavePresser.Press(button: TSpeedButton);
+begin FTries := 0; button.Click; end;
+procedure TSavePresser.Look(Sender: TObject);
+{$ifdef LCLQt5}
+var d: QWidgetH; w: WideString;
+begin
+  d := QApplication_activeModalWidget();
+  // «il file esiste già: lo sostituisco?»
+  if (d <> nil) and QObject_inherits(d, 'QMessageBox') then begin Inc(Questions); if Leave then QDialog_reject(QDialogH(d)) else if Yes then QAbstractButton_click(QMessageBox_button(QMessageBoxH(d), QMessageBoxYes)) else QAbstractButton_click(QMessageBox_button(QMessageBoxH(d), QMessageBoxNo)); Exit; end;
+  if (d = nil) or not QObject_inherits(d, 'QFileDialog') then begin FTries := 0; Exit; end;
+  Inc(FTries); if FTries < 2 then Exit;
+  if FTries = 2 then begin Inc(Seen); if Assigned(Before) then Before; if Name <> '' then begin w := UTF8Decode(Name); if QApplication_focusWidget() <> nil then QWidget_clearFocus(QApplication_focusWidget()); QFileDialog_selectFile(QFileDialogH(d), @w); end; QDialog_accept(QDialogH(d)); end
+  else if FTries = 10 then begin Stuck := True; QDialog_reject(QDialogH(d)); end;
+end;
+{$else}
+var d: HWND; p: DWORD;
+begin
+  d := 0; repeat d := FindWindowEx(0, d, '#32770', nil); if d <> 0 then GetWindowThreadProcessId(d, @p) until (d = 0) or ((p = GetCurrentProcessId) and IsWindowVisible(d));
+  if d = 0 then begin FTries := 0; Exit; end;
+  Inc(FTries); if FTries < 4 then Exit;
+  if FTries = 4 then begin Inc(Seen); if Assigned(Before) then Before; PostMessage(d, WM_COMMAND, IDOK, 0); end
+  else if FTries = 14 then begin Stuck := True; PostMessage(d, WM_COMMAND, IDCANCEL, 0); end;
+end;
+{$endif}
+
+// «Sfoglia» parte dal nome che c'è già: «Salva» deve bastare per chiudere la finestra
+procedure TTestRendering.SaveClosesTheDialog;
+var f: string; s: TSavePresser;
+begin
+  f := GetTempDir + 'percorso.png'; LastError := ''; s := TSavePresser.Create(nil);
+  try
+    PrepareRender(f, 200, 150, 5); s.Press(RenderForm.btnBrowse); AssertEquals('aperta', 1, s.Seen); AssertFalse('resta aperta', s.Stuck); AssertEquals(f, RenderForm.txtFilename.Text);
+    // la cartella non c'è più: si apre lo stesso, con il nome
+    RenderForm.txtFilename.Text := GetTempDir + 'sparita' + PathDelim + 'percorso.png'; s.Press(RenderForm.btnBrowse); AssertEquals(2, s.Seen); AssertFalse('cartella sparita', s.Stuck); AssertEquals('percorso.png', ExtractFileName(RenderForm.txtFilename.Text)); AssertTrue('cartella: ' + RenderForm.txtFilename.Text, DirectoryExists(ExtractFileDir(RenderForm.txtFilename.Text)));
+    // il sistema non deve aggiungere un'altra estensione
+    RenderForm.txtFilename.Text := ChangeFileExt(f, '.webp'); s.Press(RenderForm.btnBrowse); AssertFalse('WebP', s.Stuck); AssertEquals(ChangeFileExt(f, '.webp'), RenderForm.txtFilename.Text); RenderForm.txtFilename.Text := ChangeFileExt(f, '.jpg'); s.Press(RenderForm.btnBrowse); AssertEquals(ChangeFileExt(f, '.jpg'), RenderForm.txtFilename.Text);
+    RenderForm.txtFilename.Text := f; s.Press(RenderForm.btnRaw); AssertEquals(5, s.Seen); AssertFalse('RAW', s.Stuck); AssertEquals(ChangeFileExt(f, '.aporender'), RenderForm.txtRaw.Text); AssertTrue('scelto il file, si salva', RenderForm.chkRaw.Checked);
+    s.FTries := 0; RenderForm.btnSaveLogClick(nil); AssertEquals(6, s.Seen); AssertFalse('registro', s.Stuck); AssertTrue('registro scritto', FileExists(ChangeFileExt(f, '.log')));
+    {$ifdef LCLQt5}
+    s.Name := GetTempDir + 'però.v2'; s.Press(RenderForm.btnBrowse); AssertEquals('formato di prima', s.Name + '.png', RenderForm.txtFilename.Text); s.Name := GetTempDir + 'scelta.webp'; s.Press(RenderForm.btnBrowse); AssertEquals(s.Name, RenderForm.txtFilename.Text); AssertEquals(ImageFormatNames[ifWebP], RenderForm.cbFormat.Text);
+    s.Name := GetTempDir + 'punti'; s.Press(RenderForm.btnRaw); AssertEquals(s.Name + '.aporender', RenderForm.txtRaw.Text);
+    {$endif}
+    AssertEquals('', LastError);
+  finally s.Free; StopRender; DeleteFile(ChangeFileExt(f, '.log')); renderFileFormat := Ord(ifPNG); end;
+end;
+
+{$ifdef LCLQt5}
+function FolderFor(const name: string): string; begin Result := GetTempDir + name + PathDelim; ForceDirectories(Result); end;
+{$endif}
+
+// l'immagine si può mandare altrove mentre calcola; il RAW la segue, se non è stato scelto
+procedure TTestRendering.ImageNameWhileItRenders;
+{$ifdef LCLQt5}
+var f, g, d: string; s: TSavePresser; t: TextFile;
+begin
+  f := GetTempDir + 'prima.png'; d := FolderFor('altrove'); g := d + 'dopo.webp'; LastError := ''; ConfirmStopRender := False; s := TSavePresser.Create(nil);
+  try
+    AssignFile(t, d + 'occupato.png'); Rewrite(t); WriteLn(t, 'mio'); CloseFile(t);
+    PrepareRender(f, 400, 300, 2000); RenderForm.chkRaw.Checked := True; RenderForm.btnRender.Click; Pump(200); AssertTrue('in corso', RenderForm.Renderer <> nil); AssertTrue('si può', RenderForm.btnBrowse.Enabled); AssertFalse('non si scrive', RenderForm.txtFilename.Enabled);
+    s.Name := d + 'occupato.png'; s.Yes := False; s.Press(RenderForm.btnBrowse); AssertEquals('chiede', 1, s.Questions); AssertEquals('No: resta', f, RenderForm.txtFilename.Text); s.Leave := True; s.Press(RenderForm.btnBrowse); AssertEquals(2, s.Questions); AssertEquals('senza risposta resta', f, RenderForm.txtFilename.Text); s.Leave := False; AssertEquals(f, RenderForm.Filename);
+    s.Name := g; s.Press(RenderForm.btnBrowse); AssertFalse(s.Stuck); AssertTrue('ancora in corso', RenderForm.Renderer <> nil); AssertEquals(g, RenderForm.txtFilename.Text); AssertEquals(ChangeFileExt(g, '.aporender'), RenderForm.txtRaw.Text); AssertEquals(ChangeFileExt(g, '.aporender'), RenderForm.Renderer.RawFile);
+    s.Yes := True; s.Name := d + 'occupato.png'; s.Press(RenderForm.btnBrowse); AssertEquals(3, s.Questions); AssertEquals('Sì', s.Name, RenderForm.txtFilename.Text); s.Name := g; s.Press(RenderForm.btnBrowse); AssertEquals(g, RenderForm.txtFilename.Text);
+    AssertTrue('finisce', RenderEnds(90000)); AssertTrue(RenderForm.Output.Text, FileExists(g)); AssertTrue('RAW', FileExists(ChangeFileExt(g, '.aporender'))); AssertFalse('il primo', FileExists(f)); AssertFalse('il primo RAW', FileExists(ChangeFileExt(f, '.aporender'))); AssertEquals(4, SizeOf_(d + 'occupato.png')); AssertEquals('', LastError);
+  finally s.Free; StopRender; DeleteFile(g); DeleteFile(ChangeFileExt(g, '.aporender')); DeleteFile(d + 'occupato.png'); RemoveDir(d); renderFileFormat := Ord(ifPNG); end;
+end;
+{$else}
+begin AssertTrue(True); end;
+{$endif}
+
+// il RAW va nel file scelto, e l'immagine nel suo; se cambia l'immagine la scelta resta
+procedure TTestRendering.RawWhereTheUserWants;
+var f, d, h, near: string; r: TPartialRender;
+begin
+  f := GetTempDir + 'quadro.png'; near := ChangeFileExt(f, '.aporender'); d := GetTempDir + 'grezzi' + PathDelim; ForceDirectories(d); h := d + 'i punti.aporender'; LastError := '';
+  try
+    DeleteFile(near); PrepareRender(f, 300, 200, 20); RenderForm.chkRaw.Checked := False; AssertFalse('spento', RenderForm.txtRaw.Enabled); AssertEquals('accanto', near, RenderForm.txtRaw.Text); RenderForm.chkRaw.Checked := True; AssertTrue(RenderForm.txtRaw.Enabled);
+    RenderForm.txtFilename.Text := GetTempDir + 'altro.png'; AssertEquals('la segue', GetTempDir + 'altro.aporender', RenderForm.txtRaw.Text);
+    RenderForm.txtRaw.Text := d + 'i punti'; RenderForm.txtRawExit(nil); AssertEquals(h, RenderForm.txtRaw.Text); RenderForm.txtFilename.Text := f; AssertEquals('scelto', h, RenderForm.txtRaw.Text); Photograph(RenderForm, '-raw-altrove');
+    RenderForm.btnRender.Click; AssertTrue(RenderEnds(20000)); AssertTrue('immagine', FileExists(f)); AssertTrue(RenderForm.Output.Text, FileExists(h)); AssertFalse('accanto no', FileExists(near)); AssertTrue(Pos(h, RenderForm.Output.Text) > 0); r := TPartialRender.Create(h); AssertTrue('intero', r.Whole); r.Free;
+    // svuotando la casella torna accanto all'immagine
+    RenderForm.txtRaw.Text := ''; RenderForm.txtRawExit(nil); AssertEquals(near, RenderForm.txtRaw.Text); AssertEquals('', LastError);
+  finally StopRender; DeleteFile(f); DeleteFile(h); DeleteFile(near); RemoveDir(d); end;
+end;
+
+// anche il file del RAW si sceglie mentre calcola, e sceglierlo basta per salvarlo
+procedure TTestRendering.RawNameWhileItRenders;
+{$ifdef LCLQt5}
+var f, h, d: string; s: TSavePresser;
+begin
+  f := GetTempDir + 'corsa.png'; d := FolderFor('grezzi2'); h := d + 'corsa mia.aporender'; LastError := ''; ConfirmStopRender := False; s := TSavePresser.Create(nil);
+  try
+    PrepareRender(f, 400, 300, 1200); RenderForm.chkRaw.Checked := False; RenderForm.btnRender.Click; Pump(200); AssertTrue('in corso', RenderForm.Renderer <> nil); AssertTrue(RenderForm.btnRaw.Enabled);
+    s.Name := h; s.Press(RenderForm.btnRaw); AssertFalse(s.Stuck); AssertTrue('ancora in corso', RenderForm.Renderer <> nil); AssertTrue('si salva', RenderForm.chkRaw.Checked); AssertEquals(h, RenderForm.txtRaw.Text); AssertEquals(0, s.Questions);
+    AssertTrue('finisce', RenderEnds(90000)); AssertTrue(FileExists(f)); AssertTrue(RenderForm.Output.Text, FileExists(h)); AssertFalse(FileExists(ChangeFileExt(f, '.aporender'))); AssertEquals('', LastError);
+  finally s.Free; StopRender; DeleteFile(f); DeleteFile(h); RemoveDir(d); end;
+end;
+{$else}
+begin AssertTrue(True); end;
+{$endif}
+
+// «Completa dopo» usa il file scelto, e chi lo riprende ci trova alla fine il RAW intero
+procedure TTestRendering.ChosenRawIsResumed;
+var f, d, h, near: string; ask: function(done: Integer): THalfChoice; r: TPartialRender;
+begin
+  ask := AskHalf; AskHalf := GiveAnswer; Answer := hcComplete; f := GetTempDir + 'ripresa.png'; near := ChangeFileExt(f, '.aporender'); DeleteFile(near); d := GetTempDir + 'grezzi3' + PathDelim; ForceDirectories(d); h := d + 'meta.aporender'; LastError := ''; ConfirmStopRender := False;
+  try
+    PrepareRender(f, 400, 300, 1500); RenderForm.chkRaw.Checked := True; RenderForm.txtRaw.Text := h; RenderForm.btnRender.Click; WaitProgress; RenderForm.btnHalf.Click; AssertTrue(RenderEnds(10000)); AssertTrue(RenderForm.Output.Text, FileExists(h)); AssertFalse(FileExists(near));
+    RenderForm.Close; RenderForm.Show; Pump(50); RenderForm.ResumeHalf(h); AssertTrue('ripreso', RenderForm.Renderer <> nil); AssertEquals(h, RenderForm.txtRaw.Text); AssertTrue(RenderEnds(60000)); AssertTrue(FileExists(f)); AssertTrue('resta', FileExists(h)); AssertFalse(FileExists(near)); r := TPartialRender.Create(h); AssertTrue('intero', r.Whole); r.Free; AssertEquals('', LastError);
+  finally AskHalf := ask; StopRender; DeleteFile(f); DeleteFile(h); DeleteFile(near); RemoveDir(d); end;
 end;
 
 procedure TTestRendering.NoiseWhileItRenders;

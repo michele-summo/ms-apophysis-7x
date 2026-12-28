@@ -1212,7 +1212,7 @@ procedure TOptionsForm.btnFindDefaultSaveFileClick(Sender: TObject);
 var fn:string;
 begin
   OpenDialog.Filter := TextByKey('common-filter-flamefiles') + '|*.flame|' + TextBykey('common-filter-allfiles') + '|*.*';
-  OpenDialog.FileName := '';
+  fn := txtDefaultSaveFile.Text;
   if OpenSaveFileDialog(OptionsForm, '.flame', OpenDialog.Filter, OpenDialog.InitialDir, TextByKey('common-browse'), fn, false, false, false, false) then
   //if OpenDialog.Execute then
   begin

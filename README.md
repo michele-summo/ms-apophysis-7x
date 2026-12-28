@@ -5,7 +5,7 @@ If you are interested in Fractals, please visit https://www.michelesummo.it
 
 Fork of: https://github.com/xyrus02/apophysis-7x and https://github.com/xyrus02/apophysis-plugins
 
-Version 2.0. Adds pre-linked transforms, xaos between groups, more plugins, noise reduction with automatic settings, compressed RAW renders, filters between fractal and background, color reactions, WebP images, a new look that follows the scale of the screen, seven languages, a command line and builds for Windows and Linux.
+Version 2.1. Adds pre-linked transforms, xaos between groups, more plugins, noise reduction with automatic settings, compressed RAW renders, filters between fractal and background, color reactions, WebP images, a new look that follows the scale of the screen, seven languages, a command line and builds for Windows and Linux.
 
 ## Command line
 
@@ -217,13 +217,14 @@ program ends with code 3. On a server, this renders two hours every night until 
     ApophysisMS --resume image.aporender --stop-after 120 --threads 3
 
 **RAW.** *Save the RAW*, in the render window, or `--raw`, saves the counters of a render, with the flame and all the settings, in a file `.aporender`, compressed
-without any loss. *Open a RAW...* opens it in the retouch: tones, background and noise can be changed and saved without rendering again.
+without any loss. The file goes beside the image, or where you choose, in the box and with the button next to *Save the RAW*. *Open a RAW...* opens it in the retouch: tones, background and noise can be changed and saved without rendering again.
 A render that was stopped gives a RAW too: when it is opened, it can be completed, or retouched as it is. From the command line:
 
     ApophysisMS flame.flame -o image.png -q 1000 --raw image.aporender
     ApophysisMS --develop image.aporender -o other.webp --noise auto --tones auto --transparent
 
-**During the render** what is done at the end can still be changed: noise reduction, automatic settings, transparent background, RAW, retouch and shutdown.
+**During the render** what is done at the end can still be changed: the name and the folder of the image and of the RAW, the format, noise reduction, automatic settings,
+transparent background, retouch and shutdown.
 What would change the points, such as size and quality, cannot.
 
 **Threads.** The options have one number for the final render and one for the previews; at the start both are *All*, one thread for each processor.

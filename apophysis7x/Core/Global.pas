@@ -69,7 +69,7 @@ const
   FULL_WIDTH = 1920;
   FULL_HEIGHT = 1080;
   APP_NAME: string = 'Apophysis MS';
-  APP_VERSION: string = '2.0';
+  APP_VERSION: string = '2.1';
   MAX_PREVIEW_QUALITY = 10000;
   APP_REGKEY: string = 'Apophysis 7x'; // settings key: unchanged, so that existing settings are kept
   APP_BUILD: string = '64 bit';
@@ -630,6 +630,7 @@ function OpenSaveFileDialog(Parent: TWinControl;
                             DoOpen: Boolean): Boolean;
 var
   dlg: TOpenDialog;
+  folder: string;
 begin
   if DoOpen then dlg := TOpenDialog.Create(Parent) else dlg := TSaveDialog.Create(Parent);
   try
@@ -637,7 +638,13 @@ begin
     dlg.DefaultExt := DefExt;
     dlg.InitialDir := InitialDir;
     if Title <> '' then dlg.Title := Title;
-    dlg.FileName := FileName;
+    // it opens where the file is; a folder that is not there would leave the dialog without a name, or closed
+    folder := ExtractFilePath(FileName);
+    if (folder <> '') and DirectoryExists(folder) then begin
+      dlg.InitialDir := folder;
+      dlg.FileName := FileName;
+    end
+    else dlg.FileName := ExtractFileName(FileName);
     if MustExist then dlg.Options := dlg.Options + [ofFileMustExist];
     if OverwritePrompt then dlg.Options := dlg.Options + [ofOverwritePrompt];
     if NoChangeDir then dlg.Options := dlg.Options + [ofNoChangeDir];

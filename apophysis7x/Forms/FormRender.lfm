@@ -4,9 +4,9 @@ object RenderForm: TRenderForm
   BorderIcons = [biSystemMenu, biMinimize]
   BorderStyle = bsSingle
   Caption = 'Render to Disk'
-  Height = 599
+  Height = 605
   Width = 497
-  ClientHeight = 599
+  ClientHeight = 605
   ClientWidth = 497
   Color = clBtnFace
   Font.Charset = DEFAULT_CHARSET
@@ -21,7 +21,7 @@ object RenderForm: TRenderForm
   OnShow = FormShow
   object btnRender: TButton
     Left = 256
-    Top = 550
+    Top = 556
     Width = 75
     Height = 25
     Anchors = [akRight, akBottom]
@@ -32,7 +32,7 @@ object RenderForm: TRenderForm
   end
   object btnCancel: TButton
     Left = 416
-    Top = 550
+    Top = 556
     Width = 75
     Height = 25
     Anchors = [akRight, akBottom]
@@ -42,7 +42,7 @@ object RenderForm: TRenderForm
   end
   object btnHalf: TButton
     Left = 8
-    Top = 550
+    Top = 556
     Width = 170
     Height = 25
     Anchors = [akLeft, akBottom]
@@ -54,7 +54,7 @@ object RenderForm: TRenderForm
   end
   object btnPause: TButton
     Left = 336
-    Top = 550
+    Top = 556
     Width = 75
     Height = 25
     Anchors = [akRight, akBottom]
@@ -66,7 +66,7 @@ object RenderForm: TRenderForm
     Left = 8
     Top = 8
     Width = 481
-    Height = 503
+    Height = 509
     ActivePage = TabSettings
     Anchors = [akLeft, akTop, akRight, akBottom]
     Images = MainForm.Buttons
@@ -162,7 +162,7 @@ object RenderForm: TRenderForm
       end
       object GroupBox2: TGroupBox
         Left = 8
-        Top = 72
+        Top = 100
         Width = 233
         Height = 107
         Anchors = [akLeft, akTop, akRight]
@@ -264,7 +264,7 @@ object RenderForm: TRenderForm
       end
       object GroupBox3: TGroupBox
         Left = 248
-        Top = 72
+        Top = 100
         Width = 218
         Height = 107
         Anchors = [akTop, akRight]
@@ -358,7 +358,7 @@ object RenderForm: TRenderForm
       end
       object GroupBox4: TGroupBox
         Left = 8
-        Top = 184
+        Top = 212
         Width = 458
         Height = 99
         Anchors = [akLeft, akTop, akRight]
@@ -497,9 +497,9 @@ object RenderForm: TRenderForm
       end
       object GroupBox1: TGroupBox
         Left = 8
-        Top = 286
+        Top = 314
         Width = 217
-        Height = 92
+        Height = 98
         Caption = 'Output options'
         TabOrder = 5
         object chkSave: TCheckBox
@@ -538,9 +538,9 @@ object RenderForm: TRenderForm
       end
       object GroupBox6: TGroupBox
         Left = 232
-        Top = 286
+        Top = 314
         Width = 234
-        Height = 120
+        Height = 98
         Anchors = [akLeft, akTop, akRight]
         Caption = 'Completion options'
         TabOrder = 6
@@ -563,21 +563,9 @@ object RenderForm: TRenderForm
           Caption = 'Shut down computer when complete'
           TabOrder = 1
         end
-        object chkRaw: TCheckBox
-          Left = 8
-          Top = 48
-          Width = 217
-          Height = 17
-          Anchors = [akLeft, akTop, akRight]
-          Caption = 'Save the RAW'
-          ParentShowHint = False
-          ShowHint = True
-          OnClick = chkRawClick
-          TabOrder = 2
-        end
         object cbAuto: TComboBox
           Left = 8
-          Top = 70
+          Top = 48
           Width = 217
           Height = 25
           Anchors = [akLeft, akTop, akRight]
@@ -585,12 +573,12 @@ object RenderForm: TRenderForm
           ShowHint = True
           Style = csDropDownList
           OnChange = cbAutoChange
-          TabOrder = 3
+          TabOrder = 2
         end
       end
       object GroupBox7: TGroupBox
         Left = 8
-        Top = 410
+        Top = 416
         Width = 458
         Height = 60
         Anchors = [akLeft, akTop, akRight]
@@ -647,6 +635,40 @@ object RenderForm: TRenderForm
         Enabled = False
         TabOrder = 8
         Visible = False
+      end
+      object chkRaw: TCheckBox
+        Left = 8
+        Top = 72
+        Width = 118
+        Height = 21
+        Caption = 'Save the RAW'
+        ParentShowHint = False
+        ShowHint = True
+        OnClick = chkRawClick
+        TabOrder = 24
+      end
+      object txtRaw: TEdit
+        Left = 128
+        Top = 72
+        Width = 312
+        Height = 21
+        Anchors = [akLeft, akTop, akRight]
+        ParentShowHint = False
+        ShowHint = True
+        TabOrder = 25
+        OnChange = txtRawChange
+        OnExit = txtRawExit
+      end
+      object btnRaw: TSpeedButton
+        Left = 440
+        Top = 71
+        Width = 24
+        Height = 24
+        Anchors = [akTop, akRight]
+        Flat = True
+        ParentShowHint = False
+        ShowHint = True
+        OnClick = btnRawClick
       end
       object pnlFormat: TLabel
         Left = 8
@@ -719,7 +741,7 @@ object RenderForm: TRenderForm
   end
   object StatusBar: TStatusBar
     Left = 0
-    Top = 580
+    Top = 586
     Width = 497
     Height = 19
     Panels = <
@@ -736,7 +758,7 @@ object RenderForm: TRenderForm
   end
   object btnSaveLog: TButton
     Left = 8
-    Top = 549
+    Top = 555
     Width = 73
     Height = 25
     Anchors = [akLeft, akBottom]
@@ -748,7 +770,7 @@ object RenderForm: TRenderForm
   end
   object ProgressBar2: TProgressBar
     Left = 8
-    Top = 518
+    Top = 524
     Width = 481
     Height = 25
     Anchors = [akLeft, akRight, akBottom]
