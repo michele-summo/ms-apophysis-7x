@@ -27,7 +27,7 @@ interface
 
 uses
   LCLIntf, LCLType, WinCompat, Math, LMessages, SysUtils, Classes, Graphics, Controls, Forms, FormLayout, Dialogs,
-  StdCtrls, ComCtrls, ExtCtrls, Buttons, Registry, MaskEdit, CheckLst,
+  StdCtrls, ComCtrls, ExtCtrls, Spin, Buttons, Registry, MaskEdit, CheckLst,
   MMSystem, Translation, RegexHelper, FileCtrl, StrUtils;
 
 type
@@ -58,6 +58,8 @@ type
     cbNrTheads: TComboBox;
     pnlPreviewThreads: TLabel;
     cbPreviewThreads: TComboBox;
+    lblMaxCpu: TLabel;
+    edMaxCpu: TSpinEdit;
     pnlPNGTransparency: TLabel;
     grpGuidelines: TGroupBox;
     cbGL: TCheckBox;
@@ -315,7 +317,7 @@ implementation
 {$R *.lfm}
 
 uses
-  Main, Global, Editor, ControlPoint, XFormMan, Adjust, Icons;
+  Main, Global, Editor, ControlPoint, XFormMan, Adjust, Icons, CpuLimit;
 
 // the first is "all of them": it follows the computer, if the settings are brought to another one
 procedure FillThreads(box: TComboBox; chosen: integer);
@@ -379,6 +381,7 @@ begin
 //  chkResize.checked := ResizeOnLoad;
   FillThreads(cbNrTheads, NrTreads);
   FillThreads(cbPreviewThreads, NrPreviewThreads);
+  edMaxCpu.Value := MaxCpu;
 
   chkConfirmDel.Checked := ConfirmDelete;
   chkOldPaletteFormat.Checked := OldPaletteFormat;
@@ -559,6 +562,7 @@ begin
 
   NrTreads := Max(0, cbNrTheads.ItemIndex);
   NrPreviewThreads := Max(0, cbPreviewThreads.ItemIndex);
+  if edMaxCpu.Value <> MaxCpu then SetMaxCpu(edMaxCpu.Value);      // also for what is being calculated now
   ConfirmDelete := chkConfirmDel.Checked;
   OldPaletteFormat := chkOldPaletteFormat.Checked;
   ConfirmExit := chkConfirmExit.Checked;
@@ -900,6 +904,9 @@ begin
 	pnlPreviewThreads.Caption := TextByKey('options-tab-general-previewthreads');
 	pnlPreviewThreads.Hint := TextByKey('options-tab-general-previewthreads-tip');
 	cbPreviewThreads.Hint := pnlPreviewThreads.Hint;
+	lblMaxCpu.Caption := TextByKey('options-tab-general-maxcpu');
+	lblMaxCpu.Hint := TextByKey('options-tab-general-maxcpu-tip');
+	edMaxCpu.Hint := lblMaxCpu.Hint;
 	//pnlBufferDepth.Caption := TextByKey('options-tab-general-bufferdepth');
 	pnlJPEGQuality.Caption := TextByKey('options-tab-general-jpegquality');
 	pnlPNGTransparency.Caption := TextByKey('options-tab-general-pngtransparency');

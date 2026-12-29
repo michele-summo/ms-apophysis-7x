@@ -185,7 +185,7 @@ object OptionsForm: TOptionsForm
       end
       object chkConfirmDel: TCheckBox
         Left = 236
-        Top = 143
+        Top = 126
         Width = 221
         Height = 17
         HelpContext = 1005
@@ -194,15 +194,15 @@ object OptionsForm: TOptionsForm
       end
       object chkOldPaletteFormat: TCheckBox
         Left = 236
-        Top = 92
+        Top = 82
         Width = 221
-        Height = 13
+        Height = 17
         Caption = 'Save gradient in old file format'
         TabOrder = 1
       end
       object chkConfirmExit: TCheckBox
         Left = 236
-        Top = 169
+        Top = 148
         Width = 221
         Height = 17
         HelpContext = 1005
@@ -211,7 +211,7 @@ object OptionsForm: TOptionsForm
       end
       object chkConfirmStopRender: TCheckBox
         Left = 236
-        Top = 194
+        Top = 170
         Width = 221
         Height = 17
         Caption = 'Confirm stop render'
@@ -219,7 +219,7 @@ object OptionsForm: TOptionsForm
       end
       object cbUseTemplate: TCheckBox
         Left = 236
-        Top = 40
+        Top = 38
         Width = 221
         Height = 17
         Caption = 'Always create blank flame'
@@ -227,7 +227,7 @@ object OptionsForm: TOptionsForm
       end
       object cbMissingPlugin: TCheckBox
         Left = 236
-        Top = 65
+        Top = 60
         Width = 221
         Height = 17
         Caption = 'Warn when plugins are missing'
@@ -235,7 +235,7 @@ object OptionsForm: TOptionsForm
       end
       object cbEmbedThumbs: TCheckBox
         Left = 236
-        Top = 115
+        Top = 104
         Width = 221
         Height = 17
         Caption = 'Enable thumbnail embedding'
@@ -243,7 +243,7 @@ object OptionsForm: TOptionsForm
       end
       object chkShowRenderStats: TCheckBox
         Left = 236
-        Top = 219
+        Top = 192
         Width = 221
         Height = 17
         Caption = 'Show extended render statistics'
@@ -270,6 +270,31 @@ object OptionsForm: TOptionsForm
         ParentShowHint = False
         ShowHint = True
         TabOrder = 10
+      end
+      object lblMaxCpu: TLabel
+        Left = 236
+        Top = 216
+        Width = 155
+        Height = 21
+        Cursor = crArrow
+        Caption = 'Greatest use of the CPU (%)'
+        ParentShowHint = False
+        ShowHint = True
+        AutoSize = False
+        Layout = tlCenter
+      end
+      object edMaxCpu: TSpinEdit
+        Left = 393
+        Top = 214
+        Width = 64
+        Height = 23
+        Increment = 5
+        MaxValue = 100
+        MinValue = 5
+        ParentShowHint = False
+        ShowHint = True
+        TabOrder = 11
+        Value = 100
       end
       object pnlMultithreading: TLabel
         Left = 8

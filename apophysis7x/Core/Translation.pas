@@ -935,6 +935,7 @@ begin
   Add('render-resourceusage-title', 'Resource usage');
   Add('render-resourceusage-infotext', 'The render process will use %u MB of %u MB available physical memory');
   Add('render-resourceusage-infotext2', 'Apophysis will try to use %u processor cores (%u available) - change this in the options');
+  Add('render-resourceusage-maxcpu', 'CPU: at most %d %%');
   Add('render-resourceusage-limit', 'Memory limit');
   Add('render-resourceusage-nolimit', 'Automatic');
   Add('render-resourceusage-bufferdepth', 'Buffer depth');
@@ -1015,6 +1016,8 @@ begin
   Add('options-tab-general-threads-tip', 'Threads of the final render. With all of them it is as fast as possible');
   Add('options-tab-general-previewthreads', 'Preview threads');
   Add('options-tab-general-previewthreads-tip', 'Threads of the previews: main window, editor, adjustment, mutations, thumbnails, noise and reactions');
+  Add('options-tab-general-maxcpu', 'Greatest CPU use (%)');
+  Add('options-tab-general-maxcpu-tip', 'Share of all the processors together that renders and previews may use: with less the computer stays free and cooler, and the render takes longer. It also works on the render that is going on.');
   Add('options-tab-general-bufferdepth', 'Buffer depth ');
   Add('options-tab-general-jpegquality', 'JPEG quality ');
   Add('options-tab-general-pngtransparency', 'Transparent back.');

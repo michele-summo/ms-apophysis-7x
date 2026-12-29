@@ -211,7 +211,7 @@ var
 implementation
 
 uses
-  Main, Global, SavePreset, formPostProcess, PngImage, ImageMaker,Tracer, Icons, ImageFormats, RenderingImplementation, HalfRender, AutoFinish;
+  Main, Global, SavePreset, formPostProcess, PngImage, ImageMaker,Tracer, Icons, ImageFormats, RenderingImplementation, HalfRender, AutoFinish, CpuLimit;
 
 {$R *.lfm}
 
@@ -355,6 +355,7 @@ begin
   if FSlices > 1 then lblMemory.Caption := Format(TextByKey('render-resourceusage-slices'), [ApproxMemory, UsableNow, FSlices])
   else lblMemory.Caption := Format(TextByKey('render-resourceusage-infotext'), [ApproxMemory, PhysicalMemory]);
   lblCPUCores.Caption := Format(TextByKey('render-resourceusage-infotext2'), [RenderThreads, ProcessorCount]);
+  if MaxCpu < 100 then lblCPUCores.Caption := lblCPUCores.Caption + '. ' + Format(TextByKey('render-resourceusage-maxcpu'), [MaxCpu]);
   PBMem.Position := EnsureRange(round(100 * (ApproxMemory / Max(1, PhysicalMemory))), 0, 100);
 
   if RenderThreads > ProcessorCount then

@@ -5,7 +5,7 @@ interface
 uses {$ifdef windows}Windows, {$endif}Classes, SysUtils, Registry, RndFlame, XFormMan, Math, ImgList, IntfGraphics, FPImage, TypInfo, Forms, FormLayout, Controls, StdCtrls, ComCtrls, Buttons, ExtCtrls, Menus, Graphics, LCLIntf, LCLType, ValEdit, Types, fpcunit, testregistry, ScanBuf, RenderStore,
   Main, Tracer, About, Adjust, Browser, Editor, FormExport, formPostProcess, FormRender, Fullscreen, ImageColoring,
   LoadTracker, Mutate, Options, Save, SavePreset, SplashForm, Template, Curves, Global, varGenericPlugin,
-  Translation, NoiseForm, ReactionForm, BackdropForm, BackdropPanel, BackdropFilter, ColorReactions, ControlPoint, Settings, testengine, NoiseReduction, NumberBox, ToneTuning, RenderingInterface, RenderingImplementation, Icons, ImageFormats{$ifdef LCLQt5}, qt5{$endif};
+  Translation, NoiseForm, ReactionForm, BackdropForm, BackdropPanel, BackdropFilter, ColorReactions, ControlPoint, Settings, testengine, NoiseReduction, NumberBox, ToneTuning, RenderingInterface, RenderingImplementation, Icons, ImageFormats, CpuLimit{$ifdef LCLQt5}, qt5{$endif};
 type
   TErrorSink = class procedure Handle(Sender: TObject; E: Exception); end;
   TFormCase = class(TTestCase)
@@ -599,18 +599,21 @@ begin
   for i := 0 to 3 do with MainCp.xform[i] do begin group := Ord(i = 3); color := 0.2 + 0.1 * i; symmetry := 0.1 * i; transOpacity := 1; pluginColor := 1; end;
   EditForm.Show; EditForm.SelectedTriangle := 1; EditForm.UpdateDisplay; EditForm.PageControl.ActivePage := EditForm.tabColors; Pump(200);
   with EditForm do begin
-    AssertEquals(0, cbColorsOf.ItemIndex); AssertFalse(txtColorTo.Visible); AssertTrue(txtXFormColor.Text <> ''); Put(txtSymmetry, txtSymmetrKeyPress, '0.5'); AssertEquals('solo una', 0.2, MainCp.xform[2].symmetry, 1e-6); AssertEquals(0.5, MainCp.xform[1].symmetry, 1e-6);
+    AssertEquals(0, cbColorsOf.ItemIndex); AssertFalse(txtColorTo.Visible); AssertTrue(txtXFormColor.Text <> ''); Put(txtSymmetry, txtSymmetrKeyPress, '0.5'); AssertEquals('solo una', 0.2, MainCp.xform[2].symmetry, 1e-6); AssertEquals('scritta', 0.5, MainCp.xform[1].symmetry, 1e-6);
     cbColorsOf.ItemIndex := 1; cbColorsOfChange(nil); Pump(100); AssertTrue(txtColorTo.Visible); AssertTrue('una accanto all''altra', txtXFormColor.Left + txtXFormColor.Width <= txtColorTo.Left); AssertEquals('da', 0.2, StrToFloat(txtXFormColor.Text), 1e-6); AssertEquals('a', 0.4, StrToFloat(txtColorTo.Text), 1e-6);
     AssertEquals('valori diversi', '', txtSymmetry.Text); AssertEquals('1', txtOpacity.Text); AssertTrue(GroupBox1.Caption, (Pos('A', GroupBox1.Caption) > 0) and (Pos('3', GroupBox1.Caption) > 0)); Photograph(EditForm, '-gruppo');
     // guardare non cambia nulla
     n := MainForm.UndoIndex; txtSymmetry.OnExit(txtSymmetry); txtOpacity.OnExit(txtOpacity); txtXFormColor.OnExit(txtXFormColor); txtColorTo.OnExit(txtColorTo); AssertEquals('niente da annullare', n, MainForm.UndoIndex); Colors('0.20 0.30 0.40 0.50');
     Put(txtSymmetry, txtSymmetrKeyPress, '0.25'); for i := 0 to 2 do AssertEquals(0.25, MainCp.xform[i].symmetry, 1e-6); AssertEquals('l''altro gruppo', 0.3, MainCp.xform[3].symmetry, 1e-6); AssertEquals(n + 1, MainForm.UndoIndex); AssertEquals('0.25', StringReplace(txtSymmetry.Text, ',', '.', []));
-    MainForm.Undo; Pump(100); AssertEquals(0.5, MainCp.xform[1].symmetry, 1e-6); AssertEquals(0, MainCp.xform[0].symmetry, 1e-6); AssertEquals('resta sul gruppo', 1, cbColorsOf.ItemIndex);
+    MainForm.Undo; Pump(100); AssertEquals('annullata', 0.5, MainCp.xform[1].symmetry, 1e-6); AssertEquals(0, MainCp.xform[0].symmetry, 1e-6); AssertEquals('resta sul gruppo', 1, cbColorsOf.ItemIndex);
     Put(txtOpacity, txtOpacityKeyPress, '0.5'); Put(txtDC, txtDCKeyPress, '0'); for i := 0 to 3 do begin AssertEquals(1 - 0.5 * Ord(i < 3), MainCp.xform[i].transOpacity, 1e-6); AssertEquals(Ord(i = 3), MainCp.xform[i].pluginColor, 1e-6); end;
     // i colori: il tratto del gradiente si allarga, si stringe, si annulla in un punto e si riapre
     Put(txtColorTo, txtColorToKeyPress, '0.8'); Colors('0.20 0.50 0.80 0.50'); Put(txtXFormColor, txtXFormColorKeyPress, '0.6'); Colors('0.60 0.70 0.80 0.50'); Put(txtXFormColor, txtXFormColorKeyPress, '0.9'); Colors('0.90 0.90 0.90 0.50');
     Put(txtXFormColor, txtXFormColorKeyPress, '0'); Colors('0.00 0.45 0.90 0.50'); Put(txtColorTo, txtColorToKeyPress, '7'); Colors('0.00 0.50 1.00 0.50'); Put(txtColorTo, txtColorToKeyPress, 'boh'); Colors('0.00 0.50 1.00 0.50');
-    scrlXFormColor.Position := 500; Pump(30); AssertEquals(0.5, cp.xform[0].color, 1e-6); AssertEquals(0.75, cp.xform[1].color, 1e-6); AssertEquals(1, cp.xform[2].color, 1e-6);
+    // la barra ha mille passi: mostrare un colore con più cifre non lo arrotonda
+    Pump(300); for i := 0 to 2 do MainCp.xform[i].color := 0.12345 * (i + 1); UpdateDisplay; Pump(300); AssertEquals('mostrato', 0.12345, cp.xform[0].color, 1e-7); AssertEquals('mostrato', 0.37035, MainCp.xform[2].color, 1e-7); Put(txtXFormColor, txtXFormColorKeyPress, '0.00012'); Pump(300); AssertEquals('scritto', 0.00012, MainCp.xform[0].color, 1e-7);
+    Put(txtXFormColor, txtXFormColorKeyPress, '0'); Put(txtColorTo, txtColorToKeyPress, '1'); Colors('0.00 0.50 1.00 0.50'); Pump(300);
+    scrlXFormColor.Position := 500; AssertEquals('cursore, subito', 0.5, cp.xform[0].color, 1e-6); Pump(30); AssertEquals('cursore', 0.5, cp.xform[0].color, 1e-6); AssertEquals(0.75, cp.xform[1].color, 1e-6); AssertEquals(1, cp.xform[2].color, 1e-6);
     // doppio clic: spenta e accesa per tutto il gruppo
     pnlOpacity.OnDblClick(pnlOpacity); for i := 0 to 2 do AssertEquals(1, MainCp.xform[i].transOpacity, 1e-6); pnlOpacity.OnDblClick(pnlOpacity); for i := 0 to 3 do AssertEquals(Ord(i = 3), MainCp.xform[i].transOpacity, 1e-6); pnlOpacity.OnDblClick(pnlOpacity);
     // un gruppo di una sola trasformazione, e la finale che non ne ha
@@ -1409,10 +1412,11 @@ begin
   a := NrTreads; b := NrPreviewThreads;
   try
     NrTreads := 0; NrPreviewThreads := 0; OptionsForm.Show; Pump(100); AssertEquals(0, OptionsForm.cbNrTheads.ItemIndex); AssertTrue(Pos(IntToStr(ProcessorCount), OptionsForm.cbPreviewThreads.Text) > 0); TTabSheet(OptionsForm.cbPreviewThreads.Parent).PageControl.ActivePage := TTabSheet(OptionsForm.cbPreviewThreads.Parent); Photograph(OptionsForm, '-thread');
+    AssertEquals('senza limite', 100, OptionsForm.edMaxCpu.Value); OptionsForm.edMaxCpu.Value := 50;
     OptionsForm.cbNrTheads.ItemIndex := 3; OptionsForm.cbPreviewThreads.ItemIndex := 2; OptionsForm.btnOK.Click; Pump(100); AssertEquals('rendering', 3, NrTreads); AssertEquals('anteprime', 2, NrPreviewThreads);
-    SaveSettings; NrTreads := 9; NrPreviewThreads := 9; ReadSettings; AssertEquals('salvato', 3, NrTreads); AssertEquals('salvato', 2, NrPreviewThreads);
+    AssertEquals('CPU', 50, MaxCpu); SaveSettings; NrTreads := 9; NrPreviewThreads := 9; SetMaxCpu(100); ReadSettings; AssertEquals('salvato', 3, NrTreads); AssertEquals('salvato', 2, NrPreviewThreads); AssertEquals('salvato', 50, MaxCpu);
     OptionsForm.Show; Pump(50); AssertEquals(3, OptionsForm.cbNrTheads.ItemIndex); AssertEquals(2, OptionsForm.cbPreviewThreads.ItemIndex); OptionsForm.Close;
-  finally NrTreads := a; NrPreviewThreads := b; SaveSettings; end;
+  finally NrTreads := a; NrPreviewThreads := b; SetMaxCpu(100); SaveSettings; end;
 end;
 
 procedure RegisterGuiTests;

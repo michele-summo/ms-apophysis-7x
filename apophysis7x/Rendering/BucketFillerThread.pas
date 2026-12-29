@@ -51,6 +51,9 @@ type
 
 implementation
 
+uses
+  CpuLimit;
+
 ///////////////////////////////////////////////////////////////////////////////
 constructor TBucketFillerThread.Create(cp: TControlPoint);
 begin
@@ -78,6 +81,7 @@ begin
     fcp.IterateXYC(SUB_BATCH_SIZE, points);
     AddBatch(points, work, fcp.Chance);
     InterlockedIncrement(Done^);
+    Breathe;
   end;
 end;
 

@@ -137,7 +137,7 @@ function BackgroundOf(cp: TControlPoint): TBackdropColor;
 implementation
 
 uses
-  Math, SysUtils, Global, Types, FastMath, ImageFormats;
+  Math, SysUtils, Global, Types, FastMath, ImageFormats, CpuLimit;
 
 { TImageMaker }
 
@@ -780,6 +780,7 @@ begin
   //bucketpos := 0;
   by := FMargin;
   for i := 0 to fcp.Height - 1 do begin
+    Breathe;
     bx := FMargin;
 
     if (i and $3f = 0) and assigned(FOnProgress) then FOnProgress(i / fcp.Height);

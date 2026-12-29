@@ -16,7 +16,7 @@ implementation
 
 uses
   LCLIntf, LCLType, WinCompat, Classes, SysUtils, Math, Forms, Registry, Global, XFormMan, ControlPoint, RenderingCommon, RenderStore, HalfRender,
-  RenderingInterface, RenderingImplementation, NoiseReduction, NoiseTuning, BackdropFilter, ToneTuning, AutoFinish, ColorReactions, varGenericPlugin, SplashForm, Main, ImageFormats{$ifndef MSWINDOWS}, BaseUnix{$endif};
+  RenderingInterface, RenderingImplementation, NoiseReduction, NoiseTuning, BackdropFilter, ToneTuning, AutoFinish, ColorReactions, varGenericPlugin, SplashForm, Main, ImageFormats, CpuLimit{$ifndef MSWINDOWS}, BaseUnix{$endif};
 
 type
   TConsoleError = class(Exception);
@@ -28,10 +28,12 @@ type
     FInput, FOutput, FName, FPartial, FResume, FRaw: string;
     FDevelop: boolean;           // FResume is only developed, with the points it has
     FMemory: integer;
+    FPriority: TCpuPriority;
+    FCores: string;
     FSaveEvery, FStopAfter: double;      // minutes
     FStart: QWord;
     FRenderer: TBaseRenderer;
-    FWidth, FHeight, FIndex, FOversample, FThreads, FQuality: integer;
+    FWidth, FHeight, FIndex, FOversample, FThreads, FCpu, FQuality: integer;
     FDensity, FFilter: double;
     FAll, FTransparent, FLossless, FQuiet, FInfo, FVariations, FPlugins, FHelp, FVersion: boolean;
     FNoise: TNoiseSettings;
@@ -56,6 +58,7 @@ type
     procedure LoadProgram;
     procedure ShowProgress(prog: double);
     procedure RenderFlame(const xml, fileName: string);
+    function CpuText: string;
     procedure RenderPicture(cp: TControlPoint; partial: TPartialRender; fileName: string);
     procedure ResumeRender;
     procedure ReadNoise;
@@ -279,6 +282,14 @@ begin
     else if (key = '-i') or (key = '--index') then FIndex := ToInt(key, Next, 1, MaxInt)
     else if (key = '-n') or (key = '--name') then FName := Next
     else if (key = '-j') or (key = '--threads') then FThreads := ToInt(key, Next, 1, 256)
+    else if key = '--cpu' then FCpu := ToInt(key, Next, 1, 100)
+    else if key = '--priority' then begin
+      value := LowerCase(Next);
+      FPriority := High(TCpuPriority);
+      while (FPriority > Low(TCpuPriority)) and (value <> CpuPriorityNames[FPriority]) do Dec(FPriority);
+      if value <> CpuPriorityNames[FPriority] then raise TUsageError.Create('invalid priority: ' + value + ' (normal, low, idle)');
+    end
+    else if key = '--cores' then FCores := Next
     else if key = '--memory' then FMemory := ToInt(key, Next, 1, 1 shl 30)
     else if key = '--partial' then FPartial := Next
     else if key = '--raw' then FRaw := Next
@@ -407,6 +418,9 @@ begin
   Say('      --image-quality N  of .jpg and .webp, 1 to 100 (default: from the settings)');
   Say('      --lossless         .webp without any loss');
   Say('  -j, --threads N        threads (default: one for each processor)');
+  Say('      --cpu N            greatest use of all the processors together, 1 to 100 % (default: 100)');
+  Say('      --cores LIST       only on these processors, counted from 0: 0-2,4 (default: all of them)');
+  Say('      --priority P       normal, low or idle: how much it gives way to the other programs (default: normal)');
   Say('      --memory MB        memory that can be used (default: what is free). If the picture needs more');
   Say('                         it is calculated in parts: slower, but it does not fail');
   Say('');
@@ -730,12 +744,21 @@ begin
   end;
 end;
 
+// what is not the usual use of the processors
+function TConsoleJob.CpuText: string;
+begin
+  Result := '';
+  if FCpu < 100 then Result := Result + Format(', at most %d %% of the CPU', [FCpu]);
+  if FCores <> '' then Result := Result + ', processors ' + FCores;
+  if FPriority <> cpNormal then Result := Result + ', ' + CpuPriorityNames[FPriority] + ' priority';
+end;
+
 // "partial" is freed by the renderer
 procedure TConsoleJob.RenderPicture(cp: TControlPoint; partial: TPartialRender; fileName: string);
 var
   renderer: TBaseRenderer;
   start: TDateTime;
-  slices: integer;
+  slices, cores: integer;
   memory: int64;
   rawName: string;
   whole: boolean;
@@ -745,7 +768,19 @@ begin
   rawName := FRaw;
   if FAll then rawName := ChangeFileExt(FRaw, '') + Copy(ChangeFileExt(fileName, ''), Length(ChangeFileExt(FOutput, '')) + 1, 99) + ExtractFileExt(FRaw);
   try
-    if FThreads = 0 then FThreads := ProcessorCount;
+    // before any thread is made
+    cores := ProcessorCount;
+    if FCores <> '' then
+      try
+        cores := UseProcessors(FCores);
+      except
+        on E: EConvertError do raise TUsageError.Create(E.Message);
+      end;
+    SetCpuPriority(FPriority);
+    if FThreads = 0 then FThreads := cores;
+    LimitMainThread := true;       // there is no window that must answer
+    if FCpu = 0 then FCpu := 100;
+    SetMaxCpu(FCpu);
     // with only one thread there is nothing to share
     if FThreads > 1 then begin
       renderer := TRenderWorkerMT.Create;
@@ -806,7 +841,7 @@ begin
     end;
     if FLossless then WebPLossless := true;
     if not FQuiet then begin
-      Say(Format('"%s" %dx%d, quality %g, %d transforms, %d threads', [cp.name, cp.Width, cp.Height, cp.sample_density, cp.NumXForms, FThreads]));
+      Say(Format('"%s" %dx%d, quality %g, %d transforms, %d threads', [cp.name, cp.Width, cp.Height, cp.sample_density, cp.NumXForms, FThreads]) + CpuText);
       renderer.Foresee(slices, memory);
       if slices > 1 then Say(Format('%d MB are needed and %d can be used: calculated in %d parts, which takes longer',
         [memory shr 20, IfThen(FMemory > 0, FMemory, UsableMemory shr 20), slices]));

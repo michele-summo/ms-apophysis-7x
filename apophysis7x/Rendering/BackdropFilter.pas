@@ -126,7 +126,7 @@ function BackdropFor(const look: TBackdropLook): TBackdrop;
 implementation
 
 uses
-  Math, WinCompat;
+  Math, WinCompat, CpuLimit;
 
 type
   TField = array of array of array[0..3] of single;    // red, green, blue, opacity; one cell for some pixels
@@ -784,6 +784,7 @@ begin
     y := InterlockedIncrement(Next) - 1;
     if y >= Colors.Height then break;
     DoRow(y);
+    Breathe;
   until false;
 end;
 

@@ -112,7 +112,7 @@ implementation
 
 uses
   {$ifdef MSWINDOWS}Windows,{$else}BaseUnix, Unix,{$endif}
-  crc, Math, WinCompat, Translation;
+  crc, Math, WinCompat, Translation, CpuLimit;
 
 const
   MAGIC = 'APOPHYSIS-HALF-1';
@@ -314,6 +314,7 @@ begin
   try
     if FWrites then FData := PackRows(FPlanes, FFirst, FRows, FWidth)
     else UnpackRows(FData, FPlanes, FFirst, FRows, FWidth);
+    Breathe;
   except
     on E: Exception do FProblem := E.ClassName + ': ' + E.Message;
   end;

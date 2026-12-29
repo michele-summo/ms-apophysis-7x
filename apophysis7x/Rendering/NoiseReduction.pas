@@ -182,7 +182,7 @@ procedure ReducePixels(pixels: TNoisePixels; const depths: TDepthGuide; width, h
 implementation
 
 uses
-  Classes, SysUtils, Math, FastMath, WinCompat;
+  Classes, SysUtils, Math, FastMath, WinCompat, CpuLimit;
 
 const
   UNIFORM_WIDER = 3;     // times the usual disc, with the whole uniformity
@@ -1047,6 +1047,7 @@ var
   y: integer;
 begin
   for y := first - Length(above) to last + Length(below) - 1 do begin
+    Breathe;
     if y < first then Spread(y, @above[y - first + Length(above)][0])
     else if y >= last then Spread(y, @below[y - last][0])
     else Spread(y, @job.buckets[y][0]);
@@ -1205,7 +1206,7 @@ var
   a, v, opacity: double;
 begin
   for y := first + job.border to last + job.border - 1 do
-    for x := 0 to job.width + 2 * job.border - 1 do begin
+    for x := Rested(0) to job.width + 2 * job.border - 1 do begin
       p := job.source[y][x];
       if p[3] <= 0 then begin
         for c := 0 to 2 do job.guide[y][x][c] := job.background[c];
@@ -1247,7 +1248,7 @@ var
 begin
   limit := 0.5 * Sqr(1 - job.noise.Speckles / 100) + 0.02;
   for y := first + job.border to last + job.border - 1 do
-    for x := 2 to job.width + 2 * job.border - 3 do begin
+    for x := Rested(2) to job.width + 2 * job.border - 3 do begin
       own := job.guide[y][x][0] + job.guide[y][x][1] + job.guide[y][x][2];
       n := 0;
       for dy := -2 to 2 do
@@ -1359,7 +1360,7 @@ begin
   side := 2 * r + 1;
   limit := 0.4 * Sqr(1 - job.noise.Spots / 100) + 0.02;
   for y := first + job.border to last + job.border - 1 do
-    for x := r to job.width + 2 * job.border - 1 - r do begin
+    for x := Rested(r) to job.width + 2 * job.border - 1 - r do begin
       own := job.guide[y][x];
       around := ColorAround(x, y, r);
       away := 0;
@@ -1419,7 +1420,7 @@ begin
   r := job.noise.SpotSize + 1;
   reach := 1 + job.noise.SpotSize div 4;
   for y := first + job.border to last + job.border - 1 do
-    for x := r to job.width + 2 * job.border - 1 - r do begin
+    for x := Rested(r) to job.width + 2 * job.border - 1 - r do begin
       if job.removed[y][x] then continue;
       known := false;
       same := 0;
@@ -1470,6 +1471,7 @@ begin
   for dy := -r to r do
     for dx := -r to r do
       for y := first - half to last - 1 + half do begin
+        Breathe;
         // squared differences between this row and the shifted one
         p := @job.guide[y + b][b - half];
         q := @job.guide[y + dy + b][b - half + dx];
@@ -1515,7 +1517,7 @@ begin
       end;
 
   for y := first to last - 1 do
-    for x := 0 to w - 1 do
+    for x := Rested(0) to w - 1 do
       for i := 0 to 3 do job.target[y + b][x + b][i] := total[y - first][x][i] / sum[y - first][x];
 end;
 
@@ -1548,7 +1550,7 @@ begin
   scale := 1 / (2 * d * d) * (DECAY_STEPS / DECAY_END);
 
   for y := first to last - 1 do
-    for x := 0 to job.width - 1 do begin
+    for x := Rested(0) to job.width - 1 do begin
       total := Default(TNoisePixel);
       sum := 0;
       p := @soft[y - first + r][x + r];
@@ -1620,7 +1622,7 @@ begin
   SetLength(v, Sqr(2 * r + 1));
   SetLength(near, Sqr(2 * r + 1));
   for y := first to last - 1 do
-    for x := 0 to job.width - 1 do begin
+    for x := Rested(0) to job.width - 1 do begin
       n := 0;
       for dy := y - r + b to y + r + b do
         for dx := x - r + b to x + r + b do begin

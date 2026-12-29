@@ -14,7 +14,27 @@ grain() { magick "$1" -alpha off -colorspace Gray \( +clone -roll +1+0 \) -compo
 diff_of() { magick "$1" "$2" -alpha off -metric RMSE -compare -format '%[fx:int(1000*%[distortion])]' info: 2>/dev/null || echo 9999; }
 suite() {
   cp "$F" "$T/due.flame"; cd "$T"
-  run --version;                                  ok versione     '[ $rc = 0 ] && grep -q "^Apophysis MS 2\.2" out'
+  run --version;                                  ok versione     '[ $rc = 0 ] && grep -q "^Apophysis MS 2\.3" out'
+  # CPU: le quattro opzioni; quanto ne usa davvero lo dice il tempo di processore del programma (solo Linux)
+  run due.flame -o cpu.png -w 160 -q 20 --cpu 50 --priority low --cores 0 ; ok 'CPU: opzioni insieme' '[ $rc = 0 ] && grep -q "1 threads, at most 50 % of the CPU, processors 0, low priority" out && lit cpu.png'
+  run due.flame -o cpu.png -w 160 -q 20 --cores 0 --threads 3 ;     ok 'CPU: thread scelti'      '[ $rc = 0 ] && grep -q "3 threads, processors 0" out'
+  run due.flame -o cpu.png -w 160 -q 20 ;                           ok 'CPU: senza opzioni'      '[ $rc = 0 ] && ! grep -q "of the CPU\|priority\|processors" out'
+  for x in "--cpu 0" "--cpu 101" "--cpu x" "--cores 9999" "--cores 1-0" "--cores a" "--cores 700" "--priority high" "--threads 0"; do
+    run due.flame -o no.png -w 60 -q 1 $x;                          ok "CPU: rifiuta $x"         '[ $rc = 2 ] && [ ! -e no.png ]'
+  done
+  if [ "${CMD[0]}" != wine ]; then
+    N=$(nproc --all); share() { local a; a=$( { TIMEFORMAT='%R %U %S'; time run due.flame -o cpu.png -w 400 "$@"; } 2>&1 | tail -1 ); LC_ALL=C awk -v n="$N" '{ gsub(",", "."); printf "%d", 100 * ($2 + $3) / $1 / n }' <<< "$a"; }
+    s=$(share -q 1500 --cpu 25);                                      ok "CPU: al 25 % ne usa $s"  '[ "$s" -le 31 ] && [ "$s" -ge 5 ]'
+    s=$(share -q 500 --cpu 25 --threads 1 --noise nlm);              ok "CPU: un thread solo, $s"  '[ "$s" -le 31 ]'
+    # la priorità è quella del programma mentre lavora; chi lo avvia già con una più bassa la tiene
+    prio() { local q s="" k; "$1" -n "$2" env HOME="$T" "${CMD[@]}" due.flame -o lento.png -w 400 -q 100000 --cores 0 ${3:+--priority $3} >/dev/null 2>&1 & k=$!
+      for _ in $(seq 60); do sleep 0.25; s=$(ps -o ni= -p $k | tr -d ' '); [ "$s" = "$4" ] && taskset -pc $k | grep -q ': 0$' && break; done; kill $k; wait $k 2>/dev/null; [ "$s" = "$4" ]; }
+    N0=$(nice)
+    ok 'CPU: priorità idle'   'prio nice 0 idle 19'
+    ok 'CPU: priorità low'    'prio nice 0 low $((N0 > 10 ? N0 : 10))'
+    ok 'CPU: priorità normale' 'prio nice 0 normal $N0'
+    ok 'CPU: priorità già più bassa' 'prio nice 15 low $((N0 + 15 > 19 ? 19 : N0 + 15))'
+  fi
   run --help;                                     ok aiuto        '[ $rc = 0 ] && grep -q -- --output out'
   run --info due.flame;                           ok info         '[ $rc = 0 ] && [ $(wc -l < out) = 2 ] && grep -q Beta out'
   run --plugins;                                  ok plugin       '[ $rc = 0 ] && [ $(wc -l < out) -ge 1 ]'

@@ -35,7 +35,7 @@ procedure ReadLanguageSetting;
 
 implementation
 
-uses LCLIntf, LCLType, WinCompat, Classes, SysUtils, StrUtils, Forms, Registry, Global, Dialogs, XFormMan, NoiseReduction, Math;
+uses LCLIntf, LCLType, WinCompat, Classes, SysUtils, StrUtils, Forms, Registry, Global, Dialogs, XFormMan, NoiseReduction, Math, CpuLimit;
 
 (*
 procedure UnpackVariations(v: int64);
@@ -755,6 +755,8 @@ begin
       else if Registry.ValueExists('NrTreads') and (Registry.ReadInteger('NrTreads') > 1) then NrTreads := Registry.ReadInteger('NrTreads');
       NrPreviewThreads := 0;
       if Registry.ValueExists('PreviewThreads') then NrPreviewThreads := Max(0, Registry.ReadInteger('PreviewThreads'));
+      SetMaxCpu(100);
+      if Registry.ValueExists('MaxCpu') then SetMaxCpu(Max(MIN_CPU, Registry.ReadInteger('MaxCpu')));
 
       if Registry.ValueExists('InternalBitsPerSample') then begin
         InternalBitsPerSample := Registry.ReadInteger('InternalBitsPerSample');
@@ -882,6 +884,7 @@ begin
       ExtendMainPreview := true;
       NrTreads := 0;
       NrPreviewThreads := 0;
+      SetMaxCpu(100);
       InternalBitsPerSample := 0;
       AutoOpenLog := false;
       ClassicListMode := true;
@@ -1382,6 +1385,7 @@ begin
 
       Registry.WriteInteger('RenderThreads', NrTreads);
       Registry.WriteInteger('PreviewThreads', NrPreviewThreads);
+      Registry.WriteInteger('MaxCpu', MaxCpu);
       Registry.WriteInteger('InternalBitsPerSample', InternalBitsPerSample);
     end;
     Registry.CloseKey;

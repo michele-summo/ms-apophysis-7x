@@ -5,7 +5,7 @@ If you are interested in Fractals, please visit https://www.michelesummo.it
 
 Fork of: https://github.com/xyrus02/apophysis-7x and https://github.com/xyrus02/apophysis-plugins
 
-Version 2.2. Adds pre-linked transforms, xaos between groups, more plugins, noise reduction with automatic settings, compressed RAW renders, filters between fractal and background, color reactions, WebP images, a new look that follows the scale of the screen, seven languages, a command line and builds for Windows and Linux.
+Version 2.3. Adds pre-linked transforms, xaos between groups, more plugins, noise reduction with automatic settings, compressed RAW renders, filters between fractal and background, color reactions, WebP images, a new look that follows the scale of the screen, seven languages, a limit for the CPU, a command line and builds for Windows and Linux.
 
 ## Command line
 
@@ -268,6 +268,22 @@ What would change the points, such as size and quality, cannot.
 
 **Threads.** The options have one number for the final render and one for the previews; at the start both are *All*, one thread for each processor.
 In the command line it is `--threads`.
+
+**CPU limit.** *Greatest CPU use (%)*, in the general options, is the share of all the processors together that renders, previews and the work after them may use:
+with 50 % on four processors the whole program uses two of them, whatever the number of threads. The threads calculate at full speed and rest in between, so the picture is the same
+and only takes longer. It can be changed while a render is going on. In the command line it is `--cpu 50`; without it there is no limit, whatever the options say.
+Saving the file and what the windows do by themselves are not limited. `apophysis7x/Core/CpuLimit.pas` does it: a new loop that calculates for long must call `Breathe`.
+
+**The processors from the command line.** The four options can be used together, and also with `--resume` and `--develop`:
+
+| option | what it does |
+|---|---|
+| `--threads N` | how many threads calculate (default: one for each processor) |
+| `--cpu N` | greatest use of all the processors together, 1 to 100 % |
+| `--cores 0-2,4` | only on these processors, counted from 0; without `--threads` there is one thread for each of them |
+| `--priority low` | `normal`, `low` or `idle`: the other programs come first, but if nobody else works all the processors are used |
+
+    ApophysisMS flame.flame -o image.png -q 2000 --cpu 50 --priority low
 
 ## Plugins
 

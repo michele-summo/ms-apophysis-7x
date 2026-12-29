@@ -3415,8 +3415,9 @@ var
 begin
   if updating then exit;
 
-  v := (scrlXFormColor.Position) / scrlXFormColor.Max;
-  if v = GetColorPart(cpPosition) then exit;
+  // the bar has a thousand steps: where it already shows the colour, it must not round it
+  if scrlXFormColor.Position = Round(GetColorPart(cpPosition) * scrlXFormColor.Max) then exit;
+  v := scrlXFormColor.Position / scrlXFormColor.Max;
   SetColorPart(cpPosition, v);
   ShowPosition;
   txtXFormColor.Refresh;

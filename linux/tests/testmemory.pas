@@ -24,6 +24,8 @@ type
     procedure DamagedFilesAreRefused;
     procedure ThreadStopsAndSaves;
     procedure ThreadsOfTheOptions;
+    procedure LimitOfTheCpu;
+    {$ifdef MSWINDOWS}procedure PriorityAndProcessors;{$endif}
     procedure NothingElseRunsWhileRendering;
   end;
 function PartialName: string;
@@ -36,8 +38,8 @@ procedure CheckLike(const what: string; cp: TControlPoint; r: TBaseRenderer);
 // lascia a metà, in PartialName
 procedure StopAndSaveAt(cp: TControlPoint; at: Double; memory, slice: Integer);
 implementation
-uses SysUtils, StrUtils, Classes, Math, Graphics, Global, RenderingImplementation, RenderThread,
-  RenderStore, NoiseReduction, testengine;
+uses {$ifdef MSWINDOWS}Windows, {$endif}SysUtils, StrUtils, Classes, Math, Graphics, Global, RenderingImplementation, RenderThread,
+  RenderStore, NoiseReduction, CpuLimit, testengine;
 type
   // ferma il rendering quando arriva a un certo punto
   TStopper = class Renderer: TBaseRenderer; At: Double; Slice, Calls: Integer; procedure Progress(p: Double); end;
@@ -330,6 +332,51 @@ begin
     CheckSynchronize(50); AssertTrue('arrivano', q.Calls > 0); AssertEquals('durante il calcolo', 0, q.Inside);
   finally q.Terminate; q.WaitFor; TThread.RemoveQueuedEvents(q); q.Free; r.Free; cp.Free; end;
 end;
+
+// quanto usa davvero il programma, su tutti i processori insieme, nei calcoli e nella riduzione del rumore
+procedure TTestMemory.LimitOfTheCpu;
+const LIMITS: array[0..2] of Integer = (100, 50, 20);
+var cp: TControlPoint; r: TBaseRenderer; k, main: Integer; share: array[0..2, 0..1] of Double; t: QWord; c: Double; n: TNoiseSettings; a, b: TScanBuffer;
+
+  procedure Start; begin t := GetTickCount64; c := CpuSeconds; end;
+  function Used: Double; begin Result := 100 * (CpuSeconds - c) / (Max(1, GetTickCount64 - t) / 1000) / ProcessorCount; end;
+
+begin
+  main := MaxCpu; a := nil; b := nil;
+  try
+    SetMaxCpu(0); AssertEquals(1, MaxCpu); SetMaxCpu(500); AssertEquals('senza limite', 100, MaxCpu);
+    for k := 0 to 2 do begin
+      cp := Flame(1500); r := NewRenderer(cp, ProcessorCount);
+      try
+        r.KeepBuckets := True; SetMaxCpu(LIMITS[k]); Start; r.Render; share[k, 0] := Used;
+        n := DefaultNoise; n.Method := nmNonLocal; n.Params[npRadius] := NoiseRanges[nmNonLocal, npRadius].High; r.Noise := n; Start; r.UpdateImage(cp); share[k, 1] := Used;
+        if k = 0 then a := Picture(r) else begin FreeAndNil(b); b := Picture(r); AssertTrue('la stessa immagine: ' + FloatToStr(Diff(a, b)), Diff(a, b) < 3); end;
+      finally r.Free; cp.Free; end;
+      if LIMITS[k] < 100 then AssertTrue(Format('al %d%%: %.1f nel calcolo', [LIMITS[k], share[k, 0]]), (share[k, 0] < LIMITS[k] * 1.1 + 2) and (share[k, 0] > LIMITS[k] / 4));
+    end;
+    if GetEnvironmentVariable('APO_VERBOSE') <> '' then for k := 0 to 2 do WriteLn(Format('limite %d: calcolo %.1f, rumore %.1f', [LIMITS[k], share[k, 0], share[k, 1]]));
+    AssertTrue(Format('rumore al 50%%: %.1f', [share[1, 1]]), share[1, 1] < 60);
+    // cambiato mentre lavora: quello che si è usato prima non si paga
+    SetMaxCpu(100); t := GetTickCount64; while GetTickCount64 - t < 300 do; SetMaxCpu(50); LimitMainThread := True; t := GetTickCount64; Breathe; AssertTrue('nessun arretrato', GetTickCount64 - t < 100);
+    // la finestra non dorme mai
+    LimitMainThread := False; SetMaxCpu(1); t := GetTickCount64; for k := 1 to 1000 do Breathe; AssertTrue('le finestre rispondono', GetTickCount64 - t < 100);
+  finally LimitMainThread := False; SetMaxCpu(main); a.Free; b.Free; end;
+end;
+
+{$ifdef MSWINDOWS}
+// quello che Windows ha davvero preso; su Linux lo guarda test-cli.sh da fuori
+procedure TTestMemory.PriorityAndProcessors;
+var mine, all: DWORD_PTR; was: DWORD;
+begin
+  was := GetPriorityClass(GetCurrentProcess); AssertTrue(GetProcessAffinityMask(GetCurrentProcess, mine, all));
+  try
+    SetCpuPriority(cpLow); AssertEquals('low', $4000, GetPriorityClass(GetCurrentProcess)); SetCpuPriority(cpNormal); AssertEquals('normal non cambia', $4000, GetPriorityClass(GetCurrentProcess));
+    SetCpuPriority(cpIdle); AssertEquals('idle', $40, GetPriorityClass(GetCurrentProcess));
+    AssertEquals(1, UseProcessors('0')); GetProcessAffinityMask(GetCurrentProcess, mine, all); AssertEquals('solo il primo', 1, Int64(mine));
+    if ProcessorCount > 2 then begin AssertEquals(2, UseProcessors('0,2,2')); GetProcessAffinityMask(GetCurrentProcess, mine, all); AssertEquals('il primo e il terzo', 5, Int64(mine)); end;
+  finally SetPriorityClass(GetCurrentProcess, was); SetProcessAffinityMask(GetCurrentProcess, all); end;
+end;
+{$endif}
 
 procedure TTestMemory.ThreadsOfTheOptions;
 var a, b: Integer; cp: TControlPoint; r: TRenderer;

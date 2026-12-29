@@ -61,6 +61,9 @@ end;
 
 implementation
 
+uses
+  CpuLimit;
+
 ////////////////////////////////////////////////////////////////////////////////
 // PREPARE
 ////////////////////////////////////////////////////////////////////////////////
@@ -106,6 +109,7 @@ begin
     fcp.IterateXYC(SUB_BATCH_SIZE, points);
     AddPoints(points, work, fcp.Chance, nil);
     Inc(FBatch);
+    Breathe;
   end;
 
   // less than it, if it was asked to stop at the points of a file
