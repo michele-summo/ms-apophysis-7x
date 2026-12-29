@@ -71,3 +71,11 @@ int PluginVarCalc(Variation* vp)
     return TRUE;
 }
 
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(curve_xamp) = RND_PM(0.3, 1.5); VAR(curve_yamp) = RND_PM(0.3, 1.5); VAR(curve_xlength) = RND(0.3, 2); VAR(curve_ylength) = RND(0.3, 2);
+    return TRUE;
+}
+#endif

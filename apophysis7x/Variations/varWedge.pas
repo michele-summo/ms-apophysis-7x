@@ -35,6 +35,7 @@ type
     wedge_count : integer;
     C1_2PI, comp_fac: double;
   public
+    function Randomize: boolean; override;
     constructor Create;
 
     class function GetName: string; override;
@@ -96,6 +97,17 @@ begin
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
+// The values which make sense for this formula
+function TVariationWedge.Randomize: boolean;
+var
+  n: integer;
+begin
+  n := Whole(1, 6);
+  Put('wedge_count', n); Put('wedge_angle', 2 * pi * Between(0.2, 0.9) / n);   // the empty part of the turn
+  Put('wedge_hole', Either(0.5, 0, Between(-0.5, 0.6))); Put('wedge_swirl', Between(-1, 1));
+  Result := true;
+end;
+
 class function TVariationWedge.GetName: string;
 begin
   Result := 'wedge';

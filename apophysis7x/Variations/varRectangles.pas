@@ -36,6 +36,7 @@ type
   private
     FRectanglesX, FRectanglesY: double;
   public
+    function Randomize: boolean; override;
     constructor Create;
 
     class function GetName: string; override;
@@ -106,6 +107,13 @@ begin
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
+// The values which make sense for this formula
+function TVariationRectangles.Randomize: boolean;
+begin
+  Put('rectangles_x', Between(0.2, 1.5)); Put('rectangles_y', Between(0.2, 1.5));
+  Result := true;
+end;
+
 class function TVariationRectangles.GetName: string;
 begin
   Result := 'rectangles';

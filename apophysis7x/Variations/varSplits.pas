@@ -33,6 +33,7 @@ type
   private
     splits_x, splits_y: double; 
   public
+    function Randomize: boolean; override;
     constructor Create;
 
     class function GetName: string; override;
@@ -87,6 +88,13 @@ begin
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
+// The values which make sense for this formula
+function TVariationSplits.Randomize: boolean;
+begin
+  Put('splits_x', Signed(0.1, 1)); Put('splits_y', Signed(0.1, 1));
+  Result := true;
+end;
+
 class function TVariationSplits.GetName: string;
 begin
   Result := 'splits';

@@ -66,3 +66,11 @@ int PluginVarCalc(Variation* vp)
     return TRUE;
 }
 
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(split_xsize) = RND(0.3, 2.5); VAR(split_ysize) = RND(0.3, 2.5);
+    return TRUE;
+}
+#endif

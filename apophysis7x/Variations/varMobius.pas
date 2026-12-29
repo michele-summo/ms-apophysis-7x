@@ -33,6 +33,7 @@ type
   private
     Re_A, Im_A, Re_B, Im_B, Re_C, Im_C, Re_D, Im_D: double;
   public
+    function Randomize: boolean; override;
     constructor Create;
 
     class function GetName: string; override;
@@ -91,6 +92,15 @@ begin
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
+// The values which make sense for this formula
+function TVariationMobius.Randomize: boolean;
+begin
+  // A D stays larger than B C: their difference is what keeps the plane from falling into a point
+  Put('Re_A', Signed(0.7, 1.4)); Put('Im_A', Between(-0.4, 0.4)); Put('Re_B', Between(-0.6, 0.6)); Put('Im_B', Between(-0.6, 0.6));
+  Put('Re_C', Between(-0.35, 0.35)); Put('Im_C', Between(-0.35, 0.35)); Put('Re_D', Signed(0.7, 1.4)); Put('Im_D', Between(-0.4, 0.4));
+  Result := true;
+end;
+
 class function TVariationMobius.GetName: string;
 begin
   Result := 'mobius';

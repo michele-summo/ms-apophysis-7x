@@ -67,3 +67,11 @@ int PluginVarCalc(Variation* vp)
     return TRUE;
 }
 
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(stripes_space) = RND(0.1, 0.9); VAR(stripes_warp) = RND(-1, 1);
+    return TRUE;
+}
+#endif

@@ -76,3 +76,11 @@ int PluginVarCalc(Variation* vp)
     return TRUE;
 }
 
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(oscope_separation) = RND(0.1, 1.2); VAR(oscope_frequency) = RND(0.5, 6); VAR(oscope_amplitude) = RND(0.2, 1.5); VAR(oscope_damping) = RND_OR(0.5, 0, RND(0.05, 0.8));
+    return TRUE;
+}
+#endif

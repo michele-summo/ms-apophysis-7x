@@ -47,6 +47,11 @@ type
     FOld: boolean;                // the bitmap is not that of FShown yet
     FLock: TCriticalSection;      // for FShown, FShownAlpha and FOld
     FShown, FShownAlpha: TScanBuffer;
+    // the rule of each pixel on the background, if they are not all the same (see BackdropFilter)
+    FRules, FShownRules: TScanBuffer;
+    FRuled: boolean;
+    FRuleScale: TRuleScale;
+    FPictureScale: double;
     FWidth, FHeight: integer;
     AlphaPalette: TPalette;
     FPixels, FAlphaPixels: TScanBuffer; // righe a formato fisso, vedi ScanBuf
@@ -82,7 +87,9 @@ type
     function PixelSize: int64;                 // 0: nothing yet
     // rows of the picture that is ready, or of the one that is being made
     procedure ShowPixels;
-    procedure PixelRows(ready: boolean; out colors, alpha: TByteRows);
+    procedure PixelRows(ready: boolean; out colors, alpha, rules: TByteRows);
+    property Ruled: boolean read FRuled write FRuled;       // the last one is there
+    property PictureScale: double write FPictureScale;
     constructor Create;
     destructor Destroy; override;
 
@@ -124,6 +131,9 @@ type
     property Layers: TReactionLayers write FLayers;
   end;
 
+// the colour that is seen behind the fractal
+function BackgroundOf(cp: TControlPoint): TBackdropColor;
+
 implementation
 
 uses
@@ -153,6 +163,7 @@ var
   size: integer;
 begin
   FLock := TCriticalSection.Create;
+  FPictureScale := 1;
   AlphaPalette.logpal.palVersion := $300;
   AlphaPalette.logpal.palNumEntries := 256;
   size := Length(AlphaPalette.logpal.palPalEntry);
@@ -177,6 +188,8 @@ begin
   FAlphaPixels.Free;
   FShown.Free;
   FShownAlpha.Free;
+  FRules.Free;
+  FShownRules.Free;
   FLock.Free;
 
   inherited;
@@ -282,6 +295,8 @@ begin
   FreeAndNil(FAlphaPixels);
   FPixels := TScanBuffer.Create(FWidth, FHeight, 24);
   FAlphaPixels := TScanBuffer.Create(FWidth, FHeight, 8);
+  FreeAndNil(FRules);
+  if FRuled then FRules := TScanBuffer.Create(FWidth, FHeight, 32);
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -326,6 +341,19 @@ begin
   rgb.red := rgb.red + c;
   rgb.green := rgb.green + c;
   rgb.blue := rgb.blue + c;
+end;
+
+function BackgroundOf(cp: TControlPoint): TBackdropColor;
+var
+  c: TRGB;
+begin
+  c.red := cp.background[0];
+  c.green := cp.background[1];
+  c.blue := cp.background[2];
+  if cp.invert_luminance then InvertLuminance(c);
+  Result[0] := c.red;
+  Result[1] := c.green;
+  Result[2] := c.blue;
 end;
 
 procedure TImageMaker.PrepareLight;
@@ -413,7 +441,7 @@ var
   k1, k2: double;
   area: double;
   frac, funcval: double;
-  curvesSet: boolean;
+  curvesSet, ruledBefore: boolean;
 
   GetBucket: function(x, y: integer): TBucket of object;
   bucket: TBucket;
@@ -422,6 +450,37 @@ var
   pixels: TNoisePixels;
   reactor: TReactor;
   parts: array of TReactionPart;
+  ground: TGroundReactor;
+  rule: TPixelRule;
+
+  // which group is each part; -1: more of them together
+  procedure PrepareGround;
+  var
+    groups: TIntegerArray;
+    seen: TGroupSet;
+    i, k: integer;
+  begin
+    ground := nil;
+    FRuled := false;
+    if fcp.Transparency or not fcp.backdrop.Active then exit;
+    SetLength(groups, 1 + Length(FLayers.Groups));
+    groups[0] := FLayers.Rest;
+    if FLayers.Groups = nil then begin
+      groups[0] := -1;
+      seen := fcp.VisibleGroups;
+      for i := 0 to MAX_GROUPS - 1 do
+        if seen = [i] then groups[0] := i;
+    end
+    else
+      for i := 0 to High(groups) do begin
+        k := reactor.Order[i];
+        if k < 0 then groups[i] := FLayers.Rest else groups[i] := FLayers.Groups[k];
+      end;
+    ground := TGroundReactor.Create(fcp.backdrop, groups, fcp.cmap, gamma, BackgroundOf(fcp), fcp.invert_luminance);
+    FRuleScale := ground.Scale;
+    FRuled := ground.Varies;
+  end;
+
   label zero_alpha;
   // brightness for a counter which is not an integer (the reduction leaves less than one point too)
   function SmoothScale(count: double): double;
@@ -551,7 +610,14 @@ var
         end;
       end;
     for i := 0 to 3 do light[i] := fp[i];
-    reactor.React(parts, column, row, light);
+    if FLayers.Groups <> nil then reactor.React(parts, column, row, light);
+    if ground <> nil then begin
+      if FLayers.Index = nil then
+        for i := 0 to High(parts) do parts[i].Index := -1;
+      ground.React(parts, light, rule);
+      if FRuled and (column >= 0) and (column < FWidth) and (row >= 0) and (row < FHeight) then
+        TPixelRule(PLongword(PByte(FRules.Row[row]) + 4 * column)^) := rule;
+    end;
     for i := 0 to 3 do fp[i] := light[i];
   end;
 
@@ -608,6 +674,14 @@ var
     ReducePixels(pixels, distances, fcp.Width, fcp.Height, border, FNoise, gamma, fcp.vibrancy, background, FThreads);
   end;
 
+// far beyond the 255 of a color, and still inside an integer
+  function Whole(v: double): integer;
+  begin
+    if v >= 1e6 then Result := 1000000
+    else if v > -1e6 then Result := Round(v)
+    else Result := -1000000;
+  end;
+
 begin
   if fcp.gamma = 0 then
     gamma := fcp.gamma
@@ -652,12 +726,6 @@ begin
   else
     GetBucket := SafeGetBucket;
 
-  if (FPixels = nil) and not FOnlyPixels then begin
-    // the others are shown; a picture made of slices comes here once for each, and keeps the previous ones
-    NewPixels;
-    FPixels.CopyFrom(FShown);
-    FAlphaPixels.CopyFrom(FShownAlpha);
-  end;
 
   sample_density := fcp.actual_density * sqr( power(2, fcp.zoom) );
   if sample_density = 0 then sample_density := 0.001;
@@ -685,10 +753,21 @@ begin
   ls := 0;
   ai := 0;
 
-  reactor := nil;
-  if FLayers.Used then begin
-    reactor := TReactor.Create(fcp.reactions, FLayers, fcp.cmap, gamma, FWidth, FHeight);
-    SetLength(parts, Length(reactor.Order));
+  reactor := TReactor.Create(fcp.reactions, FLayers, fcp.cmap, gamma, FWidth, FHeight);
+  SetLength(parts, Length(reactor.Order));
+  ruledBefore := FRuled;
+  PrepareGround;
+  if (FLayers.Groups = nil) and ((ground = nil) or not ground.Needed) then FreeAndNil(reactor);
+  if not FOnlyPixels and ((FPixels = nil) or (FRuled <> ruledBefore)) then begin
+    // the others are shown; a picture made of slices comes here once for each, and keeps the previous ones
+    NewPixels;
+    if (FShown <> nil) and (FShown.Width = FWidth) and (FShown.Height = FHeight) then begin
+      FPixels.CopyFrom(FShown);
+      FAlphaPixels.CopyFrom(FShownAlpha);
+    end;
+    if FRuled and (FShownRules <> nil) and (FShownRules.Width = FWidth) and (FShownRules.Height = FHeight) then FRules.CopyFrom(FShownRules)
+    else if FRuled then
+      for i := 0 to FHeight - 1 do FillChar(PByte(FRules.Row[i])^, 4 * FWidth, 255);
   end;
   try
   if border > 0 then DevelopPixels;
@@ -721,13 +800,13 @@ begin
         if (fp[3] > 0.0) then begin
           if fp[3] <= fcp.gamma_threshold then begin
             frac := fp[3] / fcp.gamma_threshold;
-            alpha := (1 - frac) * fp[3] * funcval + frac * power(fp[3], gamma);
+            alpha := (1 - frac) * fp[3] * funcval + frac * PowerOf(fp[3], gamma);
           end
           else
-            alpha := power(fp[3], gamma);
+            alpha := PowerOf(fp[3], gamma);
 
           ls := vib * alpha / fp[3];
-          ai := round(alpha * 256);
+          ai := Whole(alpha * 256);
           if (ai <= 0) then goto zero_alpha // ignore all if alpha = 0
           else if (ai > 255) then ai := 255;
           //ia := 255 - ai;
@@ -741,14 +820,14 @@ zero_alpha:
         end;
 
         if (notvib > 0) then begin
-          ri := Round(ls * fp[0] + notvib * power(fp[0], gamma));
-          gi := Round(ls * fp[1] + notvib * power(fp[1], gamma));
-          bi := Round(ls * fp[2] + notvib * power(fp[2], gamma));
+          ri := Whole(ls * fp[0] + notvib * PowerOf(fp[0], gamma));
+          gi := Whole(ls * fp[1] + notvib * PowerOf(fp[1], gamma));
+          bi := Whole(ls * fp[2] + notvib * PowerOf(fp[2], gamma));
         end
         else begin
-          ri := Round(ls * fp[0]);
-          gi := Round(ls * fp[1]);
-          bi := Round(ls * fp[2]);
+          ri := Whole(ls * fp[0]);
+          gi := Whole(ls * fp[1]);
+          bi := Whole(ls * fp[2]);
         end;
 
         // ignoring BG color in transparent renders..
@@ -783,13 +862,13 @@ zero_alpha:
           // gamma linearization
           if fp[3] <= fcp.gamma_threshold then begin
             frac := fp[3] / fcp.gamma_threshold;
-            alpha := (1 - frac) * fp[3] * funcval + frac * power(fp[3], gamma);
+            alpha := (1 - frac) * fp[3] * funcval + frac * PowerOf(fp[3], gamma);
           end
           else
-            alpha := power(fp[3], gamma);
+            alpha := PowerOf(fp[3], gamma);
 
           ls := vib * alpha / fp[3];
-          ai := round(alpha * 256);
+          ai := Whole(alpha * 256);
           if (ai < 0) then ai := 0
           else if (ai > 255) then ai := 255;
           ia := 255 - ai;
@@ -805,14 +884,14 @@ zero_alpha:
         end;
 
         if (notvib > 0) then begin
-          ri := Round(ls * fp[0] + notvib * power(fp[0], gamma));
-          gi := Round(ls * fp[1] + notvib * power(fp[1], gamma));
-          bi := Round(ls * fp[2] + notvib * power(fp[2], gamma));
+          ri := Whole(ls * fp[0] + notvib * PowerOf(fp[0], gamma));
+          gi := Whole(ls * fp[1] + notvib * PowerOf(fp[1], gamma));
+          bi := Whole(ls * fp[2] + notvib * PowerOf(fp[2], gamma));
         end
         else begin
-          ri := Round(ls * fp[0]);
-          gi := Round(ls * fp[1]);
-          bi := Round(ls * fp[2]);
+          ri := Whole(ls * fp[0]);
+          gi := Whole(ls * fp[1]);
+          bi := Whole(ls * fp[2]);
         end;
 
         if (ri >= 0) and (ri <= 256) and (curvesSet) then ri := Round(csa[1][Round(csa[0][ri])]);
@@ -849,24 +928,12 @@ zero_alpha:
   end;
   finally
     reactor.Free;
+    ground.Free;
   end;
 
   ShowPixels;
   FPlain := true;
   if assigned(FOnProgress) then FOnProgress(1);
-end;
-
-function BackOf(cp: TControlPoint): TBackdropColor;
-var
-  c: TRGB;
-begin
-  c.red := cp.background[0];
-  c.green := cp.background[1];
-  c.blue := cp.background[2];
-  if cp.invert_luminance then InvertLuminance(c);
-  Result[0] := c.red;
-  Result[1] := c.green;
-  Result[2] := c.blue;
 end;
 
 procedure TImageMaker.Finish;
@@ -877,13 +944,15 @@ begin
   NewPixels;
   FPixels.CopyFrom(FShown);
   FAlphaPixels.CopyFrom(FShownAlpha);
-  ApplyBackdrop(FPixels, FAlphaPixels, BackOf(fcp), fcp.backdrop, FThreads);
+  if FRules <> nil then FRules.CopyFrom(FShownRules);
+  ApplyBackdrop(FPixels, FAlphaPixels, FRules, FRuleScale, BackgroundOf(fcp), fcp.backdrop, FThreads,
+    Sqrt(1.0 * FWidth * FHeight) / 1000 / FPictureScale);
   ShowPixels;
 end;
 
 function TImageMaker.LookAtBackdrop(const settings: TBackdrop): TBackdropLook;
 begin
-  Result := BackdropFilter.LookAtBackdrop(FShown, FShownAlpha, BackOf(fcp), settings);
+  Result := BackdropFilter.LookAtBackdrop(FShown, FShownAlpha, BackgroundOf(fcp), settings);
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -907,6 +976,9 @@ begin
     FShownAlpha.Free;
     FShown := FPixels;
     FShownAlpha := FAlphaPixels;
+    FShownRules.Free;
+    FShownRules := FRules;
+    FRules := nil;
     FPixels := nil;
     FAlphaPixels := nil;
     FOld := true;
@@ -915,11 +987,15 @@ begin
   end;
 end;
 
-procedure TImageMaker.PixelRows(ready: boolean; out colors, alpha: TByteRows);
+procedure TImageMaker.PixelRows(ready: boolean; out colors, alpha, rules: TByteRows);
 var
   y: integer;
 begin
-  if not ready and (FPixels = nil) then NewPixels;
+  if not ready and ((FPixels = nil) or (FRuled <> (FRules <> nil))) then NewPixels;
+  rules := nil;
+  if FRuled then SetLength(rules, FHeight);
+  for y := 0 to High(rules) do
+    if ready then rules[y] := PByte(FShownRules.Row[y]) else rules[y] := PByte(FRules.Row[y]);
   colors := nil;
   alpha := nil;
   SetLength(colors, FHeight);

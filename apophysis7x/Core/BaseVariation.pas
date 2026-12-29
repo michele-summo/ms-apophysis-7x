@@ -42,6 +42,14 @@ type
     function Random: double; overload; inline;
     function Random(n: integer): integer; overload; inline;
 
+    // for Randomize: values with three decimals, whole numbers, one sign or the other, x with probability p
+    function Between(low, high: double): double;
+    function Whole(low, high: integer): integer;
+    function Signed(low, high: double): double;
+    function SignedWhole(low, high: integer): integer;
+    function Either(p, x, y: double): double;
+    procedure Put(const Name: string; value: double);
+
   public
     RandomState: PRandomState;   // of the calculation, set by the transform
     vvar:  double;
@@ -66,6 +74,9 @@ type
     function GetVariableStr(const Name: string): string; virtual;
     function SetVariableStr(const Name: string; var strValue: string): boolean; virtual;
 
+    // Gives the parameters random values which make sense for the formula; false if the variation does not know them
+    function Randomize: boolean; virtual;
+
     procedure Prepare; virtual;
 
     procedure GetCalcFunction(var Delphi_Suxx: TCalcFunction); virtual;
@@ -82,6 +93,7 @@ type
     function GetInstance: TBaseVariation; virtual; abstract;
     function GetNrVariables: integer; virtual; abstract;
     function GetVariableNameAt(const Index: integer): string; virtual; abstract;
+    function CanRandomize: boolean; virtual;   // see TBaseVariation.Randomize
   end;
 
 type
@@ -92,6 +104,7 @@ type
     function GetInstance: TBaseVariation; override;
     function GetNrVariables: integer; override;
     function GetVariableNameAt(const Index: integer): string; override;
+    function CanRandomize: boolean; override;
 
   private
     VariationClass : TBaseVariationClass;
@@ -120,6 +133,43 @@ function TBaseVariation.Random(n: integer): integer;
 begin
   if RandomState <> nil then Result := RandomState.Below(n)
   else Result := System.Random(n);
+end;
+
+///////////////////////////////////////////////////////////////////////////////
+// the numbers of the system: those of a calculation belong to its thread
+function TBaseVariation.Between(low, high: double): double;
+begin
+  Result := Round((low + (high - low) * System.Random) * 1000) / 1000;
+end;
+
+function TBaseVariation.Whole(low, high: integer): integer;
+begin
+  Result := low + System.Random(high - low + 1);
+end;
+
+function TBaseVariation.Signed(low, high: double): double;
+begin
+  Result := (System.Random(2) * 2 - 1) * Between(low, high);
+end;
+
+function TBaseVariation.SignedWhole(low, high: integer): integer;
+begin
+  Result := (System.Random(2) * 2 - 1) * Whole(low, high);
+end;
+
+function TBaseVariation.Either(p, x, y: double): double;
+begin
+  if System.Random < p then Result := x else Result := y;
+end;
+
+procedure TBaseVariation.Put(const Name: string; value: double);
+begin
+  SetVariable(Name, value);
+end;
+
+function TBaseVariation.Randomize: boolean;
+begin
+  Result := false;
 end;
 
 
@@ -194,7 +244,21 @@ begin
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
+function TVariationLoader.CanRandomize: boolean;
+begin
+  Result := false;
+end;
+
 { TVariationClassLoader }
+
+function TVariationClassLoader.CanRandomize: boolean;
+var
+  v: TBaseVariation;
+begin
+  v := GetInstance;
+  Result := v.Randomize;
+  v.Free;
+end;
 
 constructor TVariationClassLoader.Create(varClass : TBaseVariationClass);
 begin

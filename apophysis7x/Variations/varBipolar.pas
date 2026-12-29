@@ -33,6 +33,7 @@ type
   private
     bipolar_shift, v_4, v, s: double;
   public
+    function Randomize: boolean; override;
     constructor Create;
 
     class function GetName: string; override;
@@ -104,6 +105,13 @@ begin
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
+// The values which make sense for this formula
+function TVariationBipolar.Randomize: boolean;
+begin
+  Put('bipolar_shift', Signed(0.1, 1));
+  Result := true;
+end;
+
 class function TVariationBipolar.GetName: string;
 begin
   Result := 'bipolar';

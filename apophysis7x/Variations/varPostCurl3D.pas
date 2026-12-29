@@ -44,6 +44,7 @@ type
     cx2, cy2, cz2, c_2,
     c2x, c2y, c2z: double;
   public
+    function Randomize: boolean; override;
     class function GetName: string; override;
     class function GetInstance: TBaseVariation; override;
 
@@ -105,6 +106,13 @@ begin
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
+// The values which make sense for this formula
+function TVariationPostCurl3D.Randomize: boolean;
+begin
+  Put('post_curl3D_cx', Between(-0.6, 0.6)); Put('post_curl3D_cy', Between(-0.6, 0.6)); Put('post_curl3D_cz', Either(0.5, 0, Between(-0.6, 0.6)));
+  Result := true;
+end;
+
 class function TVariationPostCurl3D.GetName: string;
 begin
   Result := variation_name;

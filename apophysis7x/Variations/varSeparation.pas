@@ -34,6 +34,7 @@ type
     separation_x, separation_y: double;
     separation_xinside, separation_yinside: double;
   public
+    function Randomize: boolean; override;
     constructor Create;
 
     class function GetName: string; override;
@@ -90,6 +91,14 @@ begin
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
+// The values which make sense for this formula
+function TVariationSeparation.Randomize: boolean;
+begin
+  Put('separation_x', Between(0.1, 1.2)); Put('separation_y', Between(0.1, 1.2));
+  Put('separation_xinside', Between(-0.6, 0.6)); Put('separation_yinside', Between(-0.6, 0.6));
+  Result := true;
+end;
+
 class function TVariationSeparation.GetName: string;
 begin
   Result := 'separation';

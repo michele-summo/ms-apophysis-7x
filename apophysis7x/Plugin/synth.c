@@ -1054,3 +1054,19 @@ int PluginVarCalc(Variation* vp)
 
     return TRUE;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(synth_a) = RND_OR(0.7, 1, RND(0.4, 1.6)); VAR(synth_mode) = RND_INT(0, 21); VAR(synth_power) = RND_OR(0.4, -2, RND(-2, 2));
+    VAR(synth_mix) = RND(0.4, 1); VAR(synth_smooth) = RND_INT(0, 1);
+    // one wave always, the others less and less often
+    VAR(synth_b) = RND_PM(0.1, 0.8); VAR(synth_b_type) = RND_INT(0, 8); VAR(synth_b_skew) = RND(-0.6, 0.6); VAR(synth_b_frq) = RND_INT(1, 8); VAR(synth_b_phs) = RND(-M_PI, M_PI); VAR(synth_b_layer) = 0;
+    VAR(synth_c) = RND_OR(0.5, RND_PM(0.1, 0.6), 0); VAR(synth_c_type) = RND_INT(0, 8); VAR(synth_c_skew) = RND(-0.6, 0.6); VAR(synth_c_frq) = RND_INT(1, 8); VAR(synth_c_phs) = RND(-M_PI, M_PI); VAR(synth_c_layer) = RND_OR(0.7, 0, RND_INT(1, 3));
+    VAR(synth_d) = RND_OR(0.35, RND_PM(0.1, 0.6), 0); VAR(synth_d_type) = RND_INT(0, 8); VAR(synth_d_skew) = RND(-0.6, 0.6); VAR(synth_d_frq) = RND_INT(1, 8); VAR(synth_d_phs) = RND(-M_PI, M_PI); VAR(synth_d_layer) = RND_OR(0.7, 0, RND_INT(1, 3));
+    VAR(synth_e) = RND_OR(0.2, RND_PM(0.1, 0.6), 0); VAR(synth_e_type) = RND_INT(0, 8); VAR(synth_e_skew) = RND(-0.6, 0.6); VAR(synth_e_frq) = RND_INT(1, 8); VAR(synth_e_phs) = RND(-M_PI, M_PI); VAR(synth_e_layer) = RND_OR(0.7, 0, RND_INT(1, 3));
+    VAR(synth_f) = RND_OR(0.1, RND_PM(0.1, 0.6), 0); VAR(synth_f_type) = RND_INT(0, 8); VAR(synth_f_skew) = RND(-0.6, 0.6); VAR(synth_f_frq) = RND_INT(1, 8); VAR(synth_f_phs) = RND(-M_PI, M_PI); VAR(synth_f_layer) = RND_OR(0.7, 0, RND_INT(1, 3));
+    return TRUE;
+}
+#endif

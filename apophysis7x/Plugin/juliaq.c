@@ -61,3 +61,12 @@ int PluginVarCalc(Variation* vp)
 
     return TRUE;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(juliaq_power) = RND_PM_INT(2, 7); VAR(juliaq_divisor) = RND_INT(1, abs(VAR(juliaq_power)) - 1); // an exponent below 1 does not run away
+    return TRUE;
+}
+#endif

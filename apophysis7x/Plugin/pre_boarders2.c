@@ -103,3 +103,11 @@ int PluginVarCalc(Variation* vp)
     return TRUE;
 }
 
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(pre_boarders2_c) = RND(0.2, 0.8); VAR(pre_boarders2_left) = RND(0.2, 0.9); VAR(pre_boarders2_right) = RND(0.1, 0.9);
+    return TRUE;
+}
+#endif

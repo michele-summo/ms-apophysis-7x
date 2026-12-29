@@ -253,7 +253,7 @@ begin
       try
         // l'intestazione è la stessa; le parti una dopo l'altra, un piano alla volta
         s := p['size']; s := Copy(s, Pos(' ', s) + 1, 99); w := StrToInt(Copy(s, 1, Pos(' ', s) - 1)); FillChar(planes, SizeOf(planes), 0); s := 'APOPHYSIS-HALF-1'; f.WriteBuffer(s[1], 16); p.Header.LineBreak := #10; s := p.Header.Text + #10 + p.Flame; s := TextCheck(s) + s; n := Length(s); f.WriteBuffer(n, 4); f.WriteBuffer(s[1], n);
-        if p.Has(psPixels) then begin SetLength(store, cp.Width * cp.Height * 4); SetLength(colors, cp.Height); SetLength(alpha, cp.Height); for y := 0 to cp.Height - 1 do begin colors[y] := @store[y * cp.Width * 4]; alpha[y] := @store[y * cp.Width * 4 + cp.Width * 3]; end; p.ReadPixels(colors, alpha, cp.Width); f.WriteBuffer(store[0], Length(store)); end;
+        if p.Has(psPixels) then begin SetLength(store, cp.Width * cp.Height * 4); SetLength(colors, cp.Height); SetLength(alpha, cp.Height); for y := 0 to cp.Height - 1 do begin colors[y] := @store[y * cp.Width * 4]; alpha[y] := @store[y * cp.Width * 4 + cp.Width * 3]; end; p.ReadPixels(colors, alpha, nil, cp.Width); f.WriteBuffer(store[0], Length(store)); end;
         for sec := psStore to psRest do if p.Has(sec) then begin h := p.Int('section-' + IntToStr(Ord(sec))) div (w * 32); planes.Buckets := nil; SetLength(planes.Buckets, h, w); p.ReadRows(sec, planes, 0, h, w); for i := 0 to h - 1 do f.WriteBuffer(planes.Buckets[i][0], w * 32); end;
         s := 'COMPLETE'; f.WriteBuffer(s[1], 8);
       finally f.Free; p.Free; end;

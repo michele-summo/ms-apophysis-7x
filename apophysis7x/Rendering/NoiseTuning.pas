@@ -7,7 +7,10 @@
   noise of the points used to check, so that the best settings are the same even if these are few.
 
   The errors are weighted as they are seen, after the logarithm and the gamma, and only where the user wants. It is
-  done on some areas of the picture, those where the noise can be seen most. }
+  done on some areas of the picture, those where the noise can be seen most.
+
+  How much of it is wanted can be chosen alone, with the method and the values that the user has given. Where only a
+  part of the picture matters, the rest is looked at on its own, and always receives less. }
 unit NoiseTuning;
 
 {$mode delphi}{$H+}
@@ -45,6 +48,8 @@ type
     FFalling: TBucketAreas;
     FLock: TCriticalSection;
     FStarted, FDone, FTried: longint;
+    FPart: double;                 // progress: it never goes back
+    FOutside: boolean;             // only what is out of the zone
     FHalf: boolean;                // one area out of two: enough to begin with
     FPaused, FDeep: boolean;
     FProblem: string;
@@ -58,6 +63,7 @@ type
     function Reduce(area: TTuneArea; const noise: TNoiseSettings; maker: TObject): TNoisePixels;
     function ErrorOf(area: TTuneArea; const noise: TNoiseSettings): double;
     procedure Advance(part: double);
+    procedure ChooseRest(var noise: TNoiseSettings);
   public
     OnProgress: procedure(prog: double) of object;     // the thread that called Run
     Stopped: boolean;                                  // any thread can ask it
@@ -66,6 +72,8 @@ type
     destructor Destroy; override;
     // The zone stays as it is in "noise". False if it was stopped, or if there are not enough points to say something
     function Run(var noise: TNoiseSettings): boolean;
+    // Only the amount, and how much less it is where it matters less: the method and its values stay
+    function RunAmount(var noise: TNoiseSettings): boolean;
     // how wrong the forecast is: the lower the better. After Run or Prepare
     function Error(const noise: TNoiseSettings): double;
     function Prepare: boolean;
@@ -84,6 +92,7 @@ uses
 const
   SIDE = 96;             // of an area, pixels
   MOST_AREAS = 6;
+  MOST_REST = 75;        // %, out of the zone: it is what matters less
   WHOLE = 60000;         // pixels of a picture that is used as it is
   REACH = 58;            // pixels around them
   CHECK_TIME = 4000;     // ms
@@ -135,7 +144,8 @@ end;
 
 procedure TNoiseTuner.Advance(part: double);
 begin
-  if Assigned(OnProgress) then OnProgress(EnsureRange(part, 0, 1));
+  FPart := Max(FPart, EnsureRange(part, 0, 1));
+  if Assigned(OnProgress) then OnProgress(FPart);
 end;
 
 // the flame as if the picture were only an area of it, with the same scale of the light
@@ -184,7 +194,7 @@ var
 begin
   flame := FRenderer.Flame;
   bounds := Rect(0, 0, flame.Width, flame.Height);
-  if FWhere = twZone then begin
+  if (FWhere = twZone) and not FOutside then begin
     bounds := Rect(EnsureRange(FZone.Left, 0, flame.Width - 1), EnsureRange(FZone.Top, 0, flame.Height - 1),
       EnsureRange(FZone.Right, 1, flame.Width), EnsureRange(FZone.Bottom, 1, flame.Height));
     // a few pixels do not say anything
@@ -247,6 +257,7 @@ begin
               else if FWhere = twDense then density := BalancedStrength(count / FMiddle, -100);
             worth := worth + Sqr(slope) * count * density;
           end;
+        if FOutside and FZone.Contains(cells[n].zone.CenterPoint) then worth := 0;
         cells[n].worth := worth;
         first := cells[n].zone.Top;
         inc(n);
@@ -420,6 +431,7 @@ begin
         wanted := 1;
         if density <> nil then
           wanted := BalancedStrength(density[Min(y, High(density))][Min(x, High(density[0]))], IfThen(FWhere = twSparse, 100, -100));
+        if FOutside and FZone.Contains(Point(area.Zone.Left + x, area.Zone.Top + y)) then wanted := 0;
         area.Weight[y][x] := wanted;
         area.Likely[y][x] := count;
         area.Tint[y][x] := more / (count + 1) / flame.White_level;
@@ -569,6 +581,112 @@ begin
   FFound := nil;
   RunAll(self);
   Result := not Stopped and (FProblem = '');
+end;
+
+// What is good for the parts that matter may be too much, or too little, for the others: they have less points, or less
+// noise. They are measured on areas of their own
+procedure TNoiseTuner.ChooseRest(var noise: TNoiseSettings);
+var
+  i, value, best: integer;
+  own, least: double;
+  t: TNoiseSettings;
+begin
+  noise.Rest := 0;
+  if (FWhere <> twZone) or not noise.Active or Stopped then exit;
+  for i := 0 to High(FAreas) do FAreas[i].Free;
+  FAreas := nil;
+  FOutside := true;
+  try
+    // nothing around the zone, or nothing to say about it
+    if not Prepare then exit;
+    FHalf := false;
+    t := noise;
+    t.Amount := 0;
+    least := Error(t);
+    best := 0;
+    for value in TArray<integer>.Create(15, 30, 45, 60, MOST_REST) do begin
+      if Stopped or (FProblem <> '') then exit;
+      t := noise.Applied;
+      t.Amount := Round(t.Amount * value / 100);
+      own := Error(t);
+      if own >= least * 0.9995 then continue;
+      least := own;
+      best := value;
+    end;
+    noise.Rest := best;
+  finally
+    FOutside := false;
+  end;
+end;
+
+function TNoiseTuner.RunAmount(var noise: TNoiseSettings): boolean;
+const
+  AMOUNTS: array[0..11] of integer = (0, 10, 20, 35, 50, 65, 80, 100, 125, 150, 175, USUAL_AMOUNT);
+  USUAL = 7;
+var
+  errors: array[0..High(AMOUNTS)] of double;
+  best: TNoiseSettings;
+  i, at, way, value, before: integer;
+  least, own: double;
+
+  function ErrorAt(k: integer): double;
+  var
+    t: TNoiseSettings;
+  begin
+    if errors[k] < 0 then begin
+      t := best;
+      t.Amount := AMOUNTS[k];
+      errors[k] := Error(t);
+      Advance(0.3 + 0.6 * (1 - Exp(-FTried / 5)));
+    end;
+    Result := errors[k];
+  end;
+
+begin
+  Result := false;
+  best := noise;
+  best.Amount := 100;
+  if not best.Active or not Prepare then exit;
+  FHalf := false;
+  // the parts that matter less: the density decides which they are
+  if (FWhere = twSparse) and (best.Balance <= 0) then best.Balance := 50;
+  if (FWhere = twDense) and (best.Balance >= 0) then best.Balance := -50;
+  for i := 0 to High(errors) do errors[i] := -1;
+  at := USUAL;
+  // the curve can have more than one valley, because the values are whole numbers: one step more is always tried
+  for way := 0 to 1 do begin
+    i := USUAL;
+    value := 0;
+    repeat
+      if way = 0 then inc(i) else dec(i);
+      if (i < 0) or (i > High(AMOUNTS)) or Stopped or (FProblem <> '') then break;
+      best.Amount := AMOUNTS[i];
+      if best.Margin(1) > FReach then break;
+      if ErrorAt(i) < ErrorAt(at) * 0.9995 then begin
+        at := i;
+        value := 0;
+      end
+      else inc(value);
+    until value = 2;
+  end;
+  best.Amount := AMOUNTS[at];
+  if (FWhere in [twSparse, twDense]) and not Stopped and (FProblem = '') and (at > 0) then begin
+    least := ErrorAt(at);
+    for value in TArray<integer>.Create(25, 100) do begin
+      if Stopped then exit;
+      before := best.Balance;
+      best.Balance := value * IfThen(FWhere = twSparse, 1, -1);
+      own := Error(best);
+      if own < least * 0.9995 then least := own
+      else best.Balance := before;
+    end;
+  end;
+  if Stopped or (FProblem <> '') then exit;
+  ChooseRest(best);
+  if Stopped or (FProblem <> '') then exit;
+  noise := best;
+  Advance(1);
+  Result := true;
 end;
 
 function TNoiseTuner.Run(var noise: TNoiseSettings): boolean;
@@ -789,6 +907,8 @@ begin
     best := first;
     best.Method := nmNone;
   end;
+  ChooseRest(best);
+  if Stopped or (FProblem <> '') then exit;
   noise := best;
   Advance(1);
   Result := true;

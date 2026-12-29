@@ -27,7 +27,7 @@ interface
 uses
   LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Graphics, Controls, Forms, FormLayout, Dialogs,
   StdCtrls, ExtCtrls, ComCtrls, Buttons, Menus, CurvesControl,
-  ControlPoint, cmap, RenderingInterface, Translation, ColorReactions, NumberBox;
+  ControlPoint, cmap, RenderingInterface, Translation, ColorReactions, NumberBox, BackdropPanel;
 
 const
   WM_UPDATE_PARAMS = WM_APP + 5439;
@@ -155,6 +155,7 @@ type
     pnlBackground: TLabel;
     TabSheet6: TTabSheet;
     TabSheet7: TTabSheet;
+    TabSheet8: TTabSheet;
     pnlReactTransform: TLabel;
     cbReactTransform: TComboBox;
     pnlReactGroup: TLabel;
@@ -220,6 +221,8 @@ type
     procedure scrollCenterXChange(Sender: TObject);
     procedure scrollCenterYChange(Sender: TObject);
     procedure ColorPanelClick(Sender: TObject);
+    procedure chkTransparentClick(Sender: TObject);
+    procedure PageControlChange(Sender: TObject);
     procedure scrollContrastScroll(Sender: TObject;
       ScrollCode: TScrollCode; var ScrollPos: Integer);
     procedure txtGammaEnter(Sender: TObject);
@@ -399,12 +402,17 @@ type
 
     function AddReactBox(bar: TScrollBar; param: TReactionParam): TNumberBox;
     procedure ReactBoxChange(Sender: TObject);
+    procedure BackdropChange(Sender: TObject);
+    procedure BackdropTransparent(Sender: TObject);
   public
+    BackdropPanel: TBackdropPanel;
     PreviewDensity: double;
 
 //    cmap: TColorMap;
 //    Sample_Density, Zoom: double;
 //    Center: array[0..1] of double;
+    // with or without the background
+    procedure ShowTransparent;
     procedure UpdateDisplay(PreviewOnly: boolean = false);
     procedure UpdateFlame(bBgOnly: boolean = false);
     procedure TemplateRandomizeGradient;
@@ -448,6 +456,7 @@ begin
   cp.copy(MainCp);
   SetCurvesCp(MainCp);
   ShowReactions;
+  ShowTransparent;
 
   tbWeightLeft.Position := Round(CurvesControl.WeightLeft * 10);
   tbWeightRight.Position := Round(CurvesControl.WeightRight * 10);
@@ -591,9 +600,20 @@ begin
 end;
 
 procedure TAdjustForm.FormCreate(Sender: TObject);
+var
+  i: integer;
 begin
   boxReactStrength := AddReactBox(barReactStrength, rpStrength);
   boxReactSpeed := AddReactBox(barReactSpeed, rpSpeed);
+  TabSheet8.Caption := TextByKey('adjustment-tab-backdrop-title');
+  BackdropPanel := TBackdropPanel.Create(self);
+  BackdropPanel.Parent := TabSheet8;
+  BackdropPanel.SetBounds(0, 0, Scale96ToForm(BACKDROP_WIDTH), Scale96ToForm(BACKDROP_HEIGHT));
+  BackdropPanel.Build;
+  BackdropPanel.OnChange := BackdropChange;
+  BackdropPanel.OnTransparent := BackdropTransparent;
+  // also when it is the program that chooses the tab
+  for i := 0 to PageControl.PageCount - 1 do PageControl.Pages[i].OnShow := PageControlChange;
   SetIcon(btnUndo, 'undo');
   SetIcon(btnRedo, 'redo');
   SetIcon(btnMenu, 'chevron');
@@ -605,7 +625,7 @@ begin
   SetIcon(btnSet2, 'store');
   SetIcon(btnSet3, 'store');
   SetIcon(btnReactions, 'reactions');
-  ClientWidth := ClientWidth + Scale96ToForm(135);      // room for all the tabs
+  ClientWidth := ClientWidth + Scale96ToForm(250);      // room for all the tabs
   TabSheet7.Caption := TextByKey('adjustment-tab-reactions-title');
   pnlReactTransform.Caption := TextByKey('adjustment-tab-reactions-transform');
   pnlReactGroup.Caption := TextByKey('reaction-group');
@@ -744,6 +764,7 @@ procedure TAdjustForm.FormClose(Sender: TObject; var Action: TCloseAction);
 var
   Registry: TRegistry;
 begin
+  BackdropPanel.Finish;
   Render.Stop;
   { Write position to registry }
   Registry := TRegistry.Create;
@@ -774,8 +795,7 @@ var
   i: integer;
   strx, stry, strw, strh: string;
 begin
-  if PageControl.ActivePage.ClientHeight < Scale96ToForm(TAB_HEIGHT) then
-    ClientHeight := ClientHeight + Scale96ToForm(TAB_HEIGHT) - PageControl.ActivePage.ClientHeight;
+  PageControlChange(nil);
   if LimitVibrancy then scrollVibrancy.Max := 100 else scrollVibrancy.Max := 3000;
   { Read posution from registry }
   Registry := TRegistry.Create;
@@ -1154,6 +1174,11 @@ begin
     cp.background[0] := col and 255;
     cp.background[1] := col shr 8 and 255;
     cp.background[2] := col shr 16 and 255;
+    // who chooses a colour wants to see it
+    MainForm.tbShowAlpha.Down := false;
+    ShowTransparency := false;
+    PNGTransparency := 0;
+    ShowTransparent;
     DrawPreview;
     UpdateFlame(true);
   end;
@@ -2994,6 +3019,49 @@ end;
 procedure TAdjustForm.barReactScroll(Sender: TObject; ScrollCode: TScrollCode; var ScrollPos: Integer);
 begin
   if (ScrollCode = scEndScroll) and (cp.reactions.AsText <> MainCp.reactions.AsText) then UpdateFlame;
+end;
+
+procedure TAdjustForm.ShowTransparent;
+begin
+  LoadingReactions := true;
+  chkTransparent.Checked := ShowTransparency;
+  LoadingReactions := false;
+  BackdropPanel.UseFlame(cp, ShowTransparency);
+end;
+
+procedure TAdjustForm.chkTransparentClick(Sender: TObject);
+begin
+  if LoadingReactions then exit;
+  MainForm.SetTransparency(chkTransparent.Checked);
+  DrawPreview;
+end;
+
+procedure TAdjustForm.BackdropTransparent(Sender: TObject);
+begin
+  MainForm.SetTransparency(BackdropPanel.Transparent);
+  DrawPreview;
+end;
+
+procedure TAdjustForm.BackdropChange(Sender: TObject);
+begin
+  if cp.backdrop.Same(BackdropPanel.Settings) and MainCp.backdrop.Same(BackdropPanel.Settings) then exit;
+  cp.backdrop := BackdropPanel.Settings;
+  DrawPreview;
+  UpdateFlame;
+end;
+
+// the settings of the background need more room than the others
+procedure TAdjustForm.PageControlChange(Sender: TObject);
+var
+  wanted: integer;
+begin
+  if (PageControl.ActivePage = nil) or not Showing then exit;
+  wanted := TAB_HEIGHT;
+  if PageControl.ActivePage = TabSheet8 then wanted := BACKDROP_HEIGHT
+  else BackdropPanel.Finish;
+  wanted := Scale96ToForm(wanted) - PageControl.ActivePage.ClientHeight;
+  if (wanted > 0) or (PageControl.ActivePage <> TabSheet8) then ClientHeight := ClientHeight + wanted;
+  if wanted > 0 then KeepOnScreen;
 end;
 
 procedure TAdjustForm.btnReactionsClick(Sender: TObject);

@@ -37,6 +37,8 @@ uses
   RenderingInterface, Translation, RenderThread;
 
 type
+  TColorPart = (cpPosition, cpSpeed, cpOpacity, cpDirect);
+
   TEditForm = class(TForm)
     StatusBar: TStatusBar;
     EditPopup: TPopupMenu;
@@ -217,6 +219,9 @@ type
     lblGroup: TLabel;
     cbGroup: TComboBox;
     btnReactions: TButton;
+    lblColorsOf: TLabel;
+    cbColorsOf: TComboBox;       // what the colours of this tab are of: the transform or its group
+    txtColorTo: TEdit;           // of a group: where its piece of gradient ends
     chkXformSolo: TCheckBox;
     pnlDC: TLabel;
     txtDC: TEdit;
@@ -256,6 +261,9 @@ type
     procedure vleVariablesValidate(Sender: TObject; ACol, ARow: Integer; const KeyName, KeyValue: string);
     procedure vleVariablesKeyPress(Sender: TObject; var Key: Char);
     procedure vleVariablesExit(Sender: TObject);
+    procedure vleVariablesDrawCell(Sender: TObject; ACol, ARow: Integer; Rect: TRect; State: TGridDrawState);
+    procedure vleVariablesSelectEditor(Sender: TObject; ACol, ARow: Integer; var Editor: TWinControl);
+    procedure vleVariablesKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
 
     procedure FormCreate(Sender: TObject);
 
@@ -319,6 +327,9 @@ type
     procedure txtOpacitySet(Sender: TObject);
     procedure cbGroupChange(Sender: TObject);
     procedure btnReactionsClick(Sender: TObject);
+    procedure cbColorsOfChange(Sender: TObject);
+    procedure txtColorToExit(Sender: TObject);
+    procedure txtColorToKeyPress(Sender: TObject; var Key: Char);
     procedure txtOpacityKeyPress(Sender: TObject; var Key: Char);
 
     procedure btTrgRotateLeftClick(Sender: TObject);
@@ -444,6 +455,17 @@ type
     FPreviewFitted: boolean;
     procedure FitPreview;
     function XaosOfGroups: boolean;
+    function ColorsOfGroup: boolean;
+    function RangeOfGroup(out first, last: double): integer;
+    procedure SetRangeOfGroup(first, last: double);
+    function ColorPartOf(index: integer; which: TColorPart): double;
+    function GetColorPart(p: TColorPart): double;
+    function SameInGroup(p: TColorPart): boolean;
+    procedure SetColorPart(which: TColorPart; value: double);
+    procedure TakeColorPart(p: TColorPart; box: TEdit);
+    function TextOfColorPart(p: TColorPart): string;
+    procedure ShowPosition;
+    procedure ShowColorParts;
     procedure ShowXaos;
     function XaosWeight(row, column: integer): PDouble;
     function XaosText(const weight: PDouble): string;
@@ -456,6 +478,17 @@ type
     function LastTriangle: integer;
     // as if the mouse were on it; -1 = none
     procedure HighlightTriangle(n: integer);
+  private
+    FVariableRow: array of integer;      // the row of each parameter in the list
+    FRowHead: array of integer;          // see HeadOfRow
+    FCanRandomize: array of boolean;     // for each variation
+    FPressedHead: integer;               // row of the button held down, 0 = none
+    procedure FillVariables;
+    function HeadOfRow(row: integer): integer;
+    procedure RandomizeVariables(variation: integer);
+    procedure PressRandom(row: integer);
+    procedure ShowRandomHint(const cell: TGridCoord);
+
   private
     TriangleView: TCustomDrawControl;
     cmap: TColorMap;
@@ -580,7 +613,7 @@ function ScaleTrianglePoint(t: TTriangle; x, y, scale: double): TTriangle;
 implementation
 
 uses
-  Main, Global, Adjust, Mutate, XFormMan, ScanBuf, ColorReactions, Icons;
+  Main, Global, Adjust, Mutate, XFormMan, ScanBuf, ColorReactions, Icons, BackdropFilter;
 
 {$R *.lfm}
 
@@ -971,17 +1004,12 @@ begin
     end;
     tbEnableFinalXform.Down := EnableFinalXform;
 
-    txtSymmetry.text := Format('%.6g', [symmetry]);
-    txtOpacity.text := Format('%.6g', [transOpacity]);
-    txtDC.Text := Format('%.6g', [pluginColor]);
     // the final transform moves the points of all the groups
     cbGroup.Enabled := SelectedTriangle < Transforms;
     if cbGroup.Enabled then cbGroup.ItemIndex := group else cbGroup.ItemIndex := -1;
 
-    pnlXFormColor.Color := ColorValToColor(cp.cmap, color);
-    shColor.Brush.Color := pnlXformColor.Color;
-    txtXFormColor.Text := Format('%1.3f', [color]);
-    scrlXFormcolor.Position := Trunc(color * scrlXFormColor.Max);
+    cbColorsOf.Enabled := cbGroup.Enabled;
+    ShowColorParts;
 
    for i := 0 to NRVAR-1 do begin
        v := GetVariation(i);
@@ -1000,8 +1028,8 @@ begin
       strval := GetVariableStr(GetVariableNameAt(i));
 {$endif}
       // the rows are in the order of the variables: looking for each name among all of them took long
-      if vleVariables.Cells[1, i + 1] <> strval then
-        vleVariables.Cells[1, i + 1] := strval;
+      if vleVariables.Cells[1, FVariableRow[i]] <> strval then
+        vleVariables.Cells[1, FVariableRow[i]] := strval;
     end;
 
     ShowXaos;
@@ -1433,6 +1461,7 @@ begin
         RenderCp.background[0] := EditorBkgColor and $ff;
         RenderCp.background[1] := (EditorBkgColor and $ff00) shr 8;
         RenderCp.background[2] := (EditorBkgColor and $ff0000) shr 16;
+        RenderCp.backdrop := DefaultBackdrop;       // this is not the background of the picture
         Render.SetCP(RenderCp);
         Render.Render;
 
@@ -1953,6 +1982,13 @@ begin
 	cbGroup.Items.Clear;
 	for i := 0 to MAX_GROUPS - 1 do cbGroup.Items.Add(GroupName(i));
 	btnReactions.Caption := TextByKey('editor-tab-color-reactions');
+	lblColorsOf.Caption := TextByKey('editor-tab-color-of');
+	cbColorsOf.Items.Clear;
+	cbColorsOf.Items.Add(TextByKey('editor-tab-color-of-transform'));
+	cbColorsOf.Items.Add(TextByKey('editor-tab-color-of-group'));
+	cbColorsOf.ItemIndex := 0;
+	cbColorsOf.Hint := TextByKey('editor-tab-color-oftip');
+	txtColorTo.Hint := TextByKey('editor-tab-color-totip');
 	chkXFormSolo.Caption := TextByKey('editor-tab-color-togglesolo');
 	GroupBox2.Caption := TextByKey('editor-tab-color-varpreview');
 	Label1.Caption := TextByKey('editor-tab-color-previewrange');
@@ -2055,10 +2091,7 @@ begin
     vn := Varnames(i);
     VEVars.InsertRow(vn, '0', True);
   end;
-  for i:= 0 to GetNrVariableNames - 1 do begin
-    vn := GetVariableNameAt(i);
-    vleVariables.InsertRow(vn, '0', True);
-  end;
+  FillVariables;
 
   cbXaosOf.Items.Add(TextByKey('editor-tab-chaos-transforms'));
   cbXaosOf.Items.Add(TextByKey('editor-tab-chaos-groups'));
@@ -3383,17 +3416,12 @@ begin
   if updating then exit;
 
   v := (scrlXFormColor.Position) / scrlXFormColor.Max;
-  if v <> cp.xform[SelectedTriangle].color then
-  begin
-    cp.xform[SelectedTriangle].color := v;
-    pnlXFormColor.color := ColorValToColor(MainCp.cmap, v);
-    shColor.Brush.Color := pnlXFormColor.Color;
-    txtXFormColor.Text := Format('%1.3f', [v]);
-    txtXFormColor.Refresh;
-
-    HasChanged := true;
-    DrawPreview;
-  end;
+  if v = GetColorPart(cpPosition) then exit;
+  SetColorPart(cpPosition, v);
+  ShowPosition;
+  txtXFormColor.Refresh;
+  HasChanged := true;
+  DrawPreview;
 end;
 
 (*
@@ -3411,28 +3439,8 @@ end;
 *)
 
 procedure TEditForm.txtXFormColorExit(Sender: TObject);
-var
-  v: double;
 begin
-  try
-    v := StrToFloat(txtXFormColor.Text);
-  except on EConvertError do
-    begin
-      txtXformColor.text := Format('%1.3f', [cp.xform[SelectedTriangle].color]);
-      exit;
-    end;
-  end;
-  if v > 1 then v := 1;
-  if v < 0 then v := 0;
-  if v <> cp.xform[SelectedTriangle].color then
-  begin
-    updating := true;
-    scrlXFormColor.Position := round(v * scrlXFormColor.Max);
-    MainForm.UpdateUndo;
-    cp.xform[SelectedTriangle].color := v;
-    updating := false;
-    UpdateFlame(true);
-  end;
+  TakeColorPart(cpPosition, txtXFormColor);
 end;
 
 procedure TEditForm.txtXFormColorKeyPress(Sender: TObject; var Key: Char);
@@ -3442,6 +3450,204 @@ begin
     key := #0;
     txtXFormColorExit(Sender);
   end;
+end;
+
+// Whether the colours that are shown belong to the whole group of the selected transform
+function TEditForm.ColorsOfGroup: boolean;
+begin
+  Result := (cbColorsOf.ItemIndex = 1) and (SelectedTriangle < Transforms);
+end;
+
+procedure TEditForm.cbColorsOfChange(Sender: TObject);
+begin
+  if not updating then ShowSelectedInfo;
+end;
+
+// how many transforms the group has, and the ends of the piece of gradient that they use
+function TEditForm.RangeOfGroup(out first, last: double): integer;
+var
+  i: integer;
+begin
+  Result := 0;
+  first := 1;
+  last := 0;
+  for i := 0 to Transforms - 1 do
+    if cp.xform[i].group = cp.xform[SelectedTriangle].group then begin
+      inc(Result);
+      first := Min(first, cp.xform[i].color);
+      last := Max(last, cp.xform[i].color);
+    end;
+end;
+
+// The transforms of the group between two places of the gradient: at the same distances as before, compared with the
+// whole piece, or at equal ones if they had all the same colour
+procedure TEditForm.SetRangeOfGroup(first, last: double);
+var
+  i, n, count: integer;
+  a, b, part: double;
+begin
+  count := RangeOfGroup(a, b);
+  n := 0;
+  for i := 0 to Transforms - 1 do
+    with cp.xform[i] do begin
+      if group <> cp.xform[SelectedTriangle].group then continue;
+      if b - a > 1e-6 then part := (color - a) / (b - a)
+      else part := n / Max(1, count - 1);
+      color := first + (last - first) * part;
+      inc(n);
+    end;
+end;
+
+function TEditForm.ColorPartOf(index: integer; which: TColorPart): double;
+begin
+  with cp.xform[index] do
+    case which of
+      cpPosition: Result := color;
+      cpSpeed: Result := symmetry;
+      cpOpacity: Result := transOpacity;
+      else Result := pluginColor;
+    end;
+end;
+
+// of the group: the beginning of its piece of gradient, or the value of the selected transform
+function TEditForm.GetColorPart(p: TColorPart): double;
+var
+  last: double;
+begin
+  if (p = cpPosition) and ColorsOfGroup then RangeOfGroup(Result, last)
+  else Result := ColorPartOf(SelectedTriangle, p);
+end;
+
+function TEditForm.SameInGroup(p: TColorPart): boolean;
+var
+  i: integer;
+begin
+  Result := true;
+  if not ColorsOfGroup or (p = cpPosition) then exit;
+  for i := 0 to Transforms - 1 do
+    if (cp.xform[i].group = cp.xform[SelectedTriangle].group)
+      and (Abs(ColorPartOf(i, p) - ColorPartOf(SelectedTriangle, p)) > 1e-6) then Result := false;
+end;
+
+procedure TEditForm.SetColorPart(which: TColorPart; value: double);
+var
+  i: integer;
+  first, last: double;
+begin
+  if (which = cpPosition) and ColorsOfGroup then begin
+    // the end is pushed, when the beginning passes it
+    RangeOfGroup(first, last);
+    SetRangeOfGroup(value, Max(value, last));
+    exit;
+  end;
+  for i := 0 to Transforms do begin
+    if (i <> SelectedTriangle) and not (ColorsOfGroup and (i < Transforms) and (cp.xform[i].group = cp.xform[SelectedTriangle].group)) then continue;
+    with cp.xform[i] do
+      case which of
+        cpPosition: color := value;
+        cpSpeed: symmetry := value;
+        cpOpacity: transOpacity := value;
+        else pluginColor := value;
+      end;
+  end;
+end;
+
+// what was written in one of the boxes
+procedure TEditForm.TakeColorPart(p: TColorPart; box: TEdit);
+var
+  value: double;
+begin
+  // nothing is written where the transforms of the group have different values
+  if (Trim(box.Text) = '') or not TryStrToFloat(Trim(box.Text), value) then begin
+    ShowColorParts;
+    exit;
+  end;
+  value := EnsureRange(Round6(value), IfThen(p = cpSpeed, -1, 0), 1);
+  // the box may have less digits than the value: leaving it as it is does not change it
+  if SameInGroup(p) and ((value = Round6(GetColorPart(p))) or (box.Text = TextOfColorPart(p))) then begin
+    ShowColorParts;
+    exit;
+  end;
+  MainForm.UpdateUndo;
+  SetColorPart(p, value);
+  UpdateFlame(true);
+end;
+
+procedure TEditForm.txtColorToExit(Sender: TObject);
+var
+  value, first, last: double;
+begin
+  if not ColorsOfGroup then exit;
+  RangeOfGroup(first, last);
+  if not TryStrToFloat(Trim(txtColorTo.Text), value) or (txtColorTo.Text = Format('%1.3f', [last])) then begin
+    ShowColorParts;
+    exit;
+  end;
+  value := EnsureRange(Round6(value), 0, 1);
+  MainForm.UpdateUndo;
+  SetRangeOfGroup(Min(first, value), value);
+  UpdateFlame(true);
+end;
+
+procedure TEditForm.txtColorToKeyPress(Sender: TObject; var Key: Char);
+begin
+  if key <> #13 then exit;
+  key := #0;
+  txtColorToExit(Sender);
+end;
+
+function TEditForm.TextOfColorPart(p: TColorPart): string;
+begin
+  if p = cpPosition then Result := Format('%1.3f', [GetColorPart(p)])
+  else if SameInGroup(p) then Result := Format('%.6g', [GetColorPart(p)])
+  else Result := '';
+end;
+
+procedure TEditForm.ShowPosition;
+var
+  before: boolean;
+  first, last: double;
+begin
+  before := updating;
+  updating := true;
+  first := GetColorPart(cpPosition);
+  pnlXFormColor.Color := ColorValToColor(cp.cmap, first);
+  shColor.Brush.Color := pnlXFormColor.Color;
+  txtXFormColor.Text := TextOfColorPart(cpPosition);
+  scrlXFormColor.Position := Round(first * scrlXFormColor.Max);
+  if ColorsOfGroup then begin
+    RangeOfGroup(first, last);
+    txtColorTo.Text := Format('%1.3f', [last]);
+  end;
+  updating := before;
+end;
+
+procedure TEditForm.ShowColorParts;
+var
+  first, last: double;
+  count, wide: integer;
+begin
+  if ColorsOfGroup then begin
+    count := RangeOfGroup(first, last);
+    GroupBox1.Caption := Format(TextByKey('editor-tab-color-ofgroup'), [GroupName(cp.xform[SelectedTriangle].group), count]);
+  end
+  else begin
+    count := 0;
+    GroupBox1.Caption := TextByKey('editor-tab-color-transformcolor');
+  end;
+  // two boxes in the place of one, from and to, as wide as the boxes below: one that is hidden does not follow the window
+  txtColorTo.Visible := count > 1;
+  wide := txtOpacity.Left + txtOpacity.Width - txtXFormColor.Left;
+  if txtColorTo.Visible then begin
+    wide := (wide - Scale96ToForm(4)) div 2;
+    txtColorTo.SetBounds(txtOpacity.Left + txtOpacity.Width - wide, txtXFormColor.Top, wide, txtXFormColor.Height);
+  end;
+  txtXFormColor.Width := wide;
+  if txtColorTo.Visible then txtXFormColor.Hint := TextByKey('editor-tab-color-fromtip') else txtXFormColor.Hint := '';
+  ShowPosition;
+  txtSymmetry.Text := TextOfColorPart(cpSpeed);
+  txtOpacity.Text := TextOfColorPart(cpOpacity);
+  txtDC.Text := TextOfColorPart(cpDirect);
 end;
 
 procedure TEditForm.cbGroupChange(Sender: TObject);
@@ -3458,198 +3664,39 @@ begin
 end;
 
 procedure TEditForm.txtOpacitySet(Sender: TObject);
-var
-  Allow: boolean;
-  NewVal, OldVal: double;
 begin
-  Allow := True;
-  OldVal := Round6(cp.xform[SelectedTriangle].transOpacity);
-    { Test that it's a valid floating point number }
-  try
-    StrToFloat(TEdit(Sender).Text);
-  except on Exception do
-    begin
-        { It's not, so we restore the old value }
-      TEdit(Sender).Text := Format('%.6g', [OldVal]);
-      Allow := False;
-    end;
-  end;
-  NewVal := Round6(StrToFloat(TEdit(Sender).Text));
-  if NewVal < 0 then NewVal := 0;
-  if NewVal > 1 then NewVal := 1;
-    { If it's not the same as the old value and it was valid }
-  TEdit(Sender).Text := Format('%.6g', [NewVal]);
-  if (OldVal <> NewVal) and Allow then
-  begin
-    MainForm.UpdateUndo;
-    cp.xform[SelectedTriangle].transOpacity := NewVal;
-    UpdateFlame(True);
-  end;
+  TakeColorPart(cpOpacity, Sender as TEdit);
 end;
 
 procedure TEditForm.txtDCSet(Sender: TObject);
-var
-  Allow: boolean;
-  NewVal, OldVal: double;
 begin
-  Allow := True;
-  OldVal := Round6(cp.xform[SelectedTriangle].pluginColor);
-    { Test that it's a valid floating point number }
-  try
-    StrToFloat(TEdit(Sender).Text);
-  except on Exception do
-    begin
-        { It's not, so we restore the old value }
-      TEdit(Sender).Text := Format('%.6g', [OldVal]);
-      Allow := False;
-    end;
-  end;
-  NewVal := Round6(StrToFloat(TEdit(Sender).Text));
-  if NewVal < 0 then NewVal := 0;
-  if NewVal > 1 then NewVal := 1;
-    { If it's not the same as the old value and it was valid }
-  TEdit(Sender).Text := Format('%.6g', [NewVal]);
-  if (OldVal <> NewVal) and Allow then
-  begin
-    MainForm.UpdateUndo;
-    cp.xform[SelectedTriangle].pluginColor := NewVal;
-    UpdateFlame(True);
-  end;
+  TakeColorPart(cpDirect, Sender as TEdit);
 end;
 
 procedure TEditForm.txtSymmetrySet(Sender: TObject);
-var
-  Allow: boolean;
-  NewVal, OldVal: double;
 begin
-  Allow := True;
-  OldVal := Round6(cp.xform[SelectedTriangle].symmetry);
-    { Test that it's a valid floating point number }
-  try
-    StrToFloat(TEdit(Sender).Text);
-  except on Exception do
-    begin
-        { It's not, so we restore the old value }
-      TEdit(Sender).Text := Format('%.6g', [OldVal]);
-      Allow := False;
-    end;
-  end;
-  NewVal := Round6(StrToFloat(TEdit(Sender).Text));
-  if NewVal < -1 then NewVal := -1;
-  if NewVal > 1 then NewVal := 1;
-    { If it's not the same as the old value and it was valid }
-  TEdit(Sender).Text := Format('%.6g', [NewVal]);
-  if (OldVal <> NewVal) and Allow then
-  begin
-    MainForm.UpdateUndo;
-    cp.xform[SelectedTriangle].symmetry := NewVal;
-    UpdateFlame(True);
-  end;
+  TakeColorPart(cpSpeed, Sender as TEdit);
 end;
 
 procedure TEditForm.txtOpacityKeyPress(Sender: TObject; var Key: Char);
-var
-  Allow: boolean;
-  NewVal, OldVal: double;
 begin
-  if key = #13 then
-  begin
-    { Stop the beep }
-    Key := #0;
-    Allow := True;
-    OldVal := Round6(cp.xform[SelectedTriangle].transOpacity);
-    { Test that it's a valid floating point number }
-    try
-      StrToFloat(TEdit(Sender).Text);
-    except on Exception do
-      begin
-        { It's not, so we restore the old value }
-        TEdit(Sender).Text := Format('%.6g', [OldVal]);
-        Allow := False;
-      end;
-    end;
-    NewVal := Round6(StrToFloat(TEdit(Sender).Text));
-    if NewVal < 0 then NewVal := 0;
-    if NewVal > 1 then NewVal := 1;
-    { If it's not the same as the old value and it was valid }
-    TEdit(Sender).Text := Format('%.6g', [NewVal]);
-    if (OldVal <> NewVal) and Allow then
-    begin
-      MainForm.UpdateUndo;
-      cp.xform[SelectedTriangle].transOpacity := NewVal;
-      UpdateFlame(True);
-    end;
-  end;
+  if key <> #13 then exit;
+  key := #0;      // no beep
+  TakeColorPart(cpOpacity, Sender as TEdit);
 end;
 
 procedure TEditForm.txtDCKeyPress(Sender: TObject; var Key: Char);
-var
-  Allow: boolean;
-  NewVal, OldVal: double;
 begin
-  if key = #13 then
-  begin
-    { Stop the beep }
-    Key := #0;
-    Allow := True;
-    OldVal := Round6(cp.xform[SelectedTriangle].pluginColor);
-    { Test that it's a valid floating point number }
-    try
-      StrToFloat(TEdit(Sender).Text);
-    except on Exception do
-      begin
-        { It's not, so we restore the old value }
-        TEdit(Sender).Text := Format('%.6g', [OldVal]);
-        Allow := False;
-      end;
-    end;
-    NewVal := Round6(StrToFloat(TEdit(Sender).Text));
-    if NewVal < 0 then NewVal := 0;
-    if NewVal > 1 then NewVal := 1;
-    { If it's not the same as the old value and it was valid }
-    TEdit(Sender).Text := Format('%.6g', [NewVal]);
-    if (OldVal <> NewVal) and Allow then
-    begin
-      MainForm.UpdateUndo;
-      cp.xform[SelectedTriangle].pluginColor := NewVal;
-      UpdateFlame(True);
-    end;
-  end;
+  if key <> #13 then exit;
+  key := #0;      // no beep
+  TakeColorPart(cpDirect, Sender as TEdit);
 end;
 
 procedure TEditForm.txtSymmetrKeyPress(Sender: TObject; var Key: Char);
-var
-  Allow: boolean;
-  NewVal, OldVal: double;
 begin
-  if key = #13 then
-  begin
-    { Stop the beep }
-    Key := #0;
-    Allow := True;
-    OldVal := Round6(cp.xform[SelectedTriangle].symmetry);
-    { Test that it's a valid floating point number }
-    try
-      StrToFloat(TEdit(Sender).Text);
-    except on Exception do
-      begin
-        { It's not, so we restore the old value }
-        TEdit(Sender).Text := Format('%.6g', [OldVal]);
-        Allow := False;
-      end;
-    end;
-    NewVal := Round6(StrToFloat(TEdit(Sender).Text));
-    if NewVal < -1 then NewVal := -1;
-    if NewVal > 1 then NewVal := 1;
-    { If it's not the same as the old value and it was valid }
-    TEdit(Sender).Text := Format('%.6g', [NewVal]);
-    if (OldVal <> NewVal) and Allow then
-    begin
-      MainForm.UpdateUndo;
-      cp.xform[SelectedTriangle].symmetry := NewVal;
-      UpdateFlame(True);
-    end;
-  end;
+  if key <> #13 then exit;
+  key := #0;      // no beep
+  TakeColorPart(cpSpeed, Sender as TEdit);
 end;
 
 // -- Variation List Editor ----------------------------------------------------
@@ -3757,6 +3804,12 @@ begin
 
     varDragIndex := cell.Y-1;
 
+    if (Sender = vleVariables) and (HeadOfRow(cell.Y) >= 0) then begin
+      // the head of a variation: only its button does something
+      if vleVariables.Row <> cell.Y then vleVariables.Row := cell.Y;
+      if cell.X = 1 then PressRandom(cell.Y);
+      exit;
+    end;
     if (cell.y < 1) or (cell.y >= TValueListEditor(Sender).RowCount) or
        (cell.x <> 0) then exit;
 
@@ -3788,7 +3841,9 @@ var
   cell: TGridCoord;
 begin
   cell := TValueListEditor(Sender).MouseCoord(x, y);
-  if (cell.Y > 0) and (cell.X = 0) then TValueListEditor(Sender).Cursor := crHandPoint
+  if Sender = vleVariables then ShowRandomHint(cell);
+  if (Sender = vleVariables) and (HeadOfRow(cell.Y) >= 0) then vleVariables.Cursor := crDefault
+  else if (cell.Y > 0) and (cell.X = 0) then TValueListEditor(Sender).Cursor := crHandPoint
   else TValueListEditor(Sender).Cursor := crDefault;
 
   if varMM then // hack: to skip MouseMove event
@@ -3834,6 +3889,12 @@ procedure TEditForm.VEVarsMouseUp(Sender: TObject; Button: TMouseButton;
 begin
   if Button <> mbLeft then exit;
   SetCaptureControl(nil);
+  if FPressedHead > 0 then begin
+    if (Sender = vleVariables) and (vleVariables.MouseCoord(X, Y).X = 1) and (vleVariables.MouseCoord(X, Y).Y = FPressedHead) then
+      RandomizeVariables(HeadOfRow(FPressedHead));
+    FPressedHead := 0;
+    vleVariables.Invalidate;
+  end;
   if varDragMode then
   begin
     varDragMode:=false;
@@ -3858,6 +3919,7 @@ begin
   n := TValueListEditor(Sender).Row - 1;
   assert(n >= 0);
   assert(n < TValueListEditor(Sender).rowCount);
+  if (Sender = vleVariables) and (HeadOfRow(n + 1) >= 0) then exit;
 
   //changed := false;
   if (SelectedTriangle < 0) or (SelectedTriangle > High(cp.xform)) then
@@ -4508,6 +4570,7 @@ var
   str, oldstr: string;
 begin
   i := vleVariables.Row;
+  if HeadOfRow(i) >= 0 then exit;
 
 {$ifndef VAR_STR}
   cp.xform[SelectedTriangle].GetVariable(vleVariables.Keys[i], OldVal);
@@ -4550,6 +4613,133 @@ begin
 
   chkCollapseVariationsClick(nil);
   chkCollapseVariablesClick(nil);
+end;
+
+// The rows of the list: before the parameters of each variation there is its name, with the button for random values
+procedure TEditForm.FillVariables;
+var
+  i, vari, last: integer;
+begin
+  SetLength(FVariableRow, GetNrVariableNames);
+  SetLength(FRowHead, 1);
+  FRowHead[0] := -1;
+  SetLength(FCanRandomize, NRVAR);
+  last := -1;
+  for i := 0 to GetNrVariableNames - 1 do begin
+    vari := GetVariationIndexFromVariableNameIndex(i);
+    if (vari <> last) and (vari >= 0) then begin
+      vleVariables.InsertRow(Varnames(vari), '', True);
+      SetLength(FRowHead, Length(FRowHead) + 1);
+      FRowHead[High(FRowHead)] := vari;
+      FCanRandomize[vari] := (vari >= NRLOCVAR) and GetRegisteredVariation(vari - NRLOCVAR).CanRandomize;
+      last := vari;
+    end;
+    vleVariables.InsertRow(GetVariableNameAt(i), '0', True);
+    SetLength(FRowHead, Length(FRowHead) + 1);
+    FRowHead[High(FRowHead)] := -1;
+    FVariableRow[i] := High(FRowHead);
+  end;
+  vleVariables.OnDrawCell := vleVariablesDrawCell;
+  vleVariables.OnSelectEditor := vleVariablesSelectEditor;
+  vleVariables.OnKeyDown := vleVariablesKeyDown;
+  vleVariables.ShowHint := True;
+end;
+
+// the variation whose name is in the row, -1 for the rows of the parameters
+function TEditForm.HeadOfRow(row: integer): integer;
+begin
+  if (row >= 0) and (row <= High(FRowHead)) then Result := FRowHead[row] else Result := -1;
+end;
+
+procedure TEditForm.RandomizeVariables(variation: integer);
+begin
+  if (variation < 0) or not FCanRandomize[variation] or (SelectedTriangle < 0) then exit;
+  MainForm.UpdateUndo;
+  if not cp.xform[SelectedTriangle].RandomizeVariables(variation) then exit;
+  ShowSelectedInfo;
+  UpdateFlame(True);
+end;
+
+procedure TEditForm.PressRandom(row: integer);
+begin
+  if not FCanRandomize[HeadOfRow(row)] then exit;
+  FPressedHead := row;
+  SetCaptureControl(vleVariables);
+  vleVariables.Invalidate;
+end;
+
+procedure TEditForm.ShowRandomHint(const cell: TGridCoord);
+var
+  s: string;
+begin
+  s := '';
+  if HeadOfRow(cell.Y) >= 0 then
+    if FCanRandomize[HeadOfRow(cell.Y)] then s := Format(TextByKey('editor-tab-variables-randomtip'), [vleVariables.Cells[0, cell.Y]])
+    else s := Format(TextByKey('editor-tab-variables-norandomtip'), [vleVariables.Cells[0, cell.Y]]);
+  if vleVariables.Hint = s then exit;
+  Application.CancelHint;
+  vleVariables.Hint := s;
+end;
+
+procedure TEditForm.vleVariablesDrawCell(Sender: TObject; ACol, ARow: Integer; Rect: TRect; State: TGridDrawState);
+var
+  c: TCanvas;
+  r: TRect;
+  s: string;
+  flags, w, side: integer;
+  can: boolean;
+begin
+  if HeadOfRow(ARow) < 0 then exit;
+  c := vleVariables.Canvas;
+  can := FCanRandomize[HeadOfRow(ARow)];
+  if ACol = 0 then begin
+    if gdSelected in State then c.Brush.Color := clHighlight else c.Brush.Color := clBtnFace;
+    if gdSelected in State then c.Font.Color := clHighlightText else c.Font.Color := clBtnText;
+    c.FillRect(Rect);
+    c.Font.Style := [fsBold];
+    s := vleVariables.Cells[0, ARow];
+    c.TextRect(Rect, Rect.Left + 3, (Rect.Top + Rect.Bottom - c.TextHeight(s)) div 2, s);
+    c.Font.Style := [];
+    exit;
+  end;
+  flags := DFCS_BUTTONPUSH;
+  if not can then flags := flags or DFCS_INACTIVE;
+  if FPressedHead = ARow then flags := flags or DFCS_PUSHED;
+  c.Brush.Color := clBtnFace;
+  c.FillRect(Rect);
+  r := Rect;
+  DrawFrameControl(c.Handle, r, DFC_BUTTON, flags);
+  s := TextByKey('editor-tab-variables-random');
+  side := Min(Scale96ToForm(16), Rect.Bottom - Rect.Top - 2);
+  w := side + Scale96ToForm(4) + c.TextWidth(s);
+  if w > Rect.Right - Rect.Left - 4 then begin
+    s := '';
+    w := side;
+  end;
+  r.Left := (Rect.Left + Rect.Right - w) div 2;
+  r.Top := (Rect.Top + Rect.Bottom - side) div 2;
+  if FPressedHead = ARow then OffsetRect(r, 1, 1);
+  AppIcons.DrawForPPI(c, r.Left, r.Top, IconIndex('dice'), 16, MulDiv(96, side, 16), 1, can);
+  if s <> '' then begin
+    if can then c.Font.Color := clBtnText else c.Font.Color := clGrayText;
+    c.Brush.Style := bsClear;
+    c.TextOut(r.Left + side + Scale96ToForm(4), (Rect.Top + Rect.Bottom - c.TextHeight(s)) div 2 + r.Top - (Rect.Top + Rect.Bottom - side) div 2, s);
+    c.Brush.Style := bsSolid;
+  end;
+  if gdFocused in State then c.DrawFocusRect(Types.Rect(Rect.Left + 3, Rect.Top + 3, Rect.Right - 3, Rect.Bottom - 3));
+end;
+
+procedure TEditForm.vleVariablesSelectEditor(Sender: TObject; ACol, ARow: Integer; var Editor: TWinControl);
+begin
+  if HeadOfRow(ARow) >= 0 then Editor := nil;
+end;
+
+// space or Enter on the head of a variation: its button
+procedure TEditForm.vleVariablesKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+begin
+  if (HeadOfRow(vleVariables.Row) < 0) or not (Key in [VK_SPACE, VK_RETURN]) then exit;
+  Key := 0;
+  RandomizeVariables(HeadOfRow(vleVariables.Row));
 end;
 
 procedure TEditForm.vleVariablesExit(Sender: TObject);
@@ -5088,16 +5278,16 @@ begin
       pnlDragValue := cp.xform[SelectedTriangle].density
     else exit
   else if (Sender = pnlSymmetry) then
-    pnlDragValue := cp.xform[SelectedTriangle].symmetry
+    pnlDragValue := GetColorPart(cpSpeed)
   else if (Sender = pnlXformColor) then
-    pnlDragValue := cp.xform[SelectedTriangle].color
+    pnlDragValue := GetColorPart(cpPosition)
   else if (Sender = pnlOpacity) then begin
     if (txtOpacity.Enabled) then begin
-      pnlDragValue := cp.xform[SelectedTriangle].transOpacity;
+      pnlDragValue := GetColorPart(cpOpacity);
     end else dont := true;
   end else if (Sender = pnlDC) then begin
     if (txtDC.Enabled) then begin
-      pnlDragValue := cp.xform[SelectedTriangle].pluginColor;
+      pnlDragValue := GetColorPart(cpDirect);
     end else dont := true;
   end else assert(false);
 
@@ -5151,7 +5341,7 @@ begin
     begin
       if v < -1 then v := -1
       else if v > 1 then v := 1;
-      cp.xform[SelectedTriangle].symmetry := v;
+      SetColorPart(cpSpeed, v);
       pEdit := @txtSymmetry;
     end
     else if (Sender = pnlOpacity) then
@@ -5159,7 +5349,7 @@ begin
       if (txtOpacity.Enabled) then begin
         if v < 0 then v := 0
         else if v > 1 then v := 1;
-        cp.xform[SelectedTriangle].transOpacity := v;
+        SetColorPart(cpOpacity, v);
         pEdit := @txtOpacity;
       end else exit;
     end
@@ -5168,7 +5358,7 @@ begin
       if (txtDC.Enabled) then begin
         if v < 0 then v := 0
         else if v > 1 then v := 1;
-        cp.xform[SelectedTriangle].pluginColor := v;
+        SetColorPart(cpDirect, v);
         pEdit := @txtDC;
       end else exit;
     end
@@ -5176,13 +5366,9 @@ begin
     begin
       if v < 0 then v := 0
       else if v > 1 then v := 1;
-      cp.xform[SelectedTriangle].color := v;
-      pnlXFormColor.Color := ColorValToColor(cp.cmap, v);
-      shColor.Brush.Color := pnlXformColor.Color;
-      updating := true;
-      scrlXformColor.Position := round(v*1000);
+      SetColorPart(cpPosition, v);
+      ShowPosition;
       pEdit := @txtXformColor;
-      updating := false;
     end
     else begin
       assert(false);
@@ -5219,66 +5405,31 @@ end;
 
 procedure TEditForm.DragPanelDblClick(Sender: TObject);
 var
-  pValue: ^double;
-  pEdit: ^TEdit;
+  p: TColorPart;
+  value: double;
 begin
-  if (Sender = pnlWeight) then
-  begin
-    if SelectedTriangle >= Transforms then exit; // hmm
-    pValue := @cp.xform[SelectedTriangle].density;
-    if pValue^ = 0.5 then exit;
-    pValue^ := 0.5;
-    pEdit := @txtP;
-  end
-  else if (Sender = pnlSymmetry) then
-  begin
-    pValue := @cp.xform[SelectedTriangle].symmetry;
-    if SelectedTriangle = Transforms then begin
-      if pValue^ = 1 then exit;
-      pValue^ := 1;
-    end
-    else begin
-      if pValue^ = 0 then exit;
-      pValue^ := 0;
-    end;
-    pEdit := @txtSymmetry;
-  end
-  else if (Sender = pnlXformColor) then
-  begin
-    pValue := @cp.xform[SelectedTriangle].color;
-    if pValue^ = 0 then exit;
-    pValue^ := 0;
-    pEdit := @txtXformColor;
-  end
-  else if (Sender = pnlOpacity) then
-  begin
-    if SelectedTriangle >= Transforms then exit; // hmm
-    pValue := @cp.xform[SelectedTriangle].transOpacity;
-    if pValue^ = 1.0 then begin
-      pValue^ := 0.0;
-    end else begin
-      pValue^ := 1.0;
-    end;
-    pEdit := @txtOpacity;
-  end
-  else if (Sender = pnlDC) then
-  begin
-    if SelectedTriangle >= Transforms then exit; // hmm
-    pValue := @cp.xform[SelectedTriangle].pluginColor;
-    if pValue^ = 1.0 then begin
-      pValue^ := 0.0;
-    end else begin
-      pValue^ := 1.0;
-    end;
-    pEdit := @txtDC;
-  end
-  else begin
-    assert(false);
+  if Sender = pnlWeight then begin
+    if (SelectedTriangle >= Transforms) or (cp.xform[SelectedTriangle].density = 0.5) then exit;
+    cp.xform[SelectedTriangle].density := 0.5;
+    MainForm.UpdateUndo;
+    txtP.Text := FloatToStr(0.5);
+    UpdateFlame(true);
     exit;
   end;
-
+  value := 0;
+  if Sender = pnlSymmetry then begin
+    p := cpSpeed;
+    if SelectedTriangle = Transforms then value := 1;
+  end
+  else if Sender = pnlXFormColor then p := cpPosition
+  else begin
+    if SelectedTriangle >= Transforms then exit;
+    if Sender = pnlOpacity then p := cpOpacity else p := cpDirect;
+    if GetColorPart(p) <> 1 then value := 1;     // on and off
+  end;
+  if SameInGroup(p) and (GetColorPart(p) = value) then exit;
   MainForm.UpdateUndo;
-  pEdit^.Text := FloatToStr(pValue^);
+  SetColorPart(p, value);
   UpdateFlame(true);
 end;
 
@@ -5929,15 +6080,18 @@ end;
 
 procedure TEditForm.chkCollapseVariablesClick(Sender: TObject);
 var
-  i, vari: integer;
+  i, k, vari: integer;
 begin
+  k := -1;   // the parameter of the row; the head of a variation comes before its first one
   for i := 1 to vleVariables.RowCount - 1 do
   begin
+    if HeadOfRow(i) < 0 then inc(k);
     if chkCollapseVariables.Checked then
       vleVariables.RowHeights[i] := vleVariables.DefaultRowHeight
     else
     begin
-      vari := GetVariationIndexFromVariableNameIndex(i-1);
+      vari := HeadOfRow(i);
+      if vari < 0 then vari := GetVariationIndexFromVariableNameIndex(k);
       if ( (vari = -1) or
            ((Assigned(cp)) and (cp.xform[SelectedTriangle].GetVariation(vari) = 0)) ) then
         vleVariables.RowHeights[i] := 0

@@ -49,3 +49,12 @@ int PluginVarCalc(Variation* vp)
     FPy = VVAR * (FPy + (random01() - 0.5) * r);
     return TRUE;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(post_rblur_strength) = RND(0.1, 1); VAR(post_rblur_offset) = RND(0, 1.2); VAR(post_rblur_center_x) = RND(-0.6, 0.6); VAR(post_rblur_center_y) = RND(-0.6, 0.6);
+    return TRUE;
+}
+#endif

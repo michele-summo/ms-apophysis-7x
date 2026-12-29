@@ -760,3 +760,12 @@ int PluginVarCalc(Variation* vp)
 
 	return TRUE;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(crackle_cellsize) = RND(0.2, 1); VAR(crackle_power) = RND(0.1, 1.5); VAR(crackle_distort) = RND(0, 1.2); VAR(crackle_scale) = RND(0.5, 1); VAR(crackle_z) = RND(0, 10);
+    return TRUE;
+}
+#endif

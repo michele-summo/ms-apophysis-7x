@@ -54,3 +54,13 @@ int PluginVarCalc(Variation* vp)
 
     return TRUE;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(polynomial_powx) = RND(0.5, 2.5); VAR(polynomial_powy) = RND(0.5, 2.5);
+    VAR(polynomial_lcx) = RND(-0.8, 0.8); VAR(polynomial_lcy) = RND(-0.8, 0.8); VAR(polynomial_scx) = RND(-0.5, 0.5); VAR(polynomial_scy) = RND(-0.5, 0.5);
+    return TRUE;
+}
+#endif

@@ -67,3 +67,12 @@ int PluginVarCalc(Variation* vp)
 
 	return 1;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(dc_ztransl_x0) = RND(0, 0.4); VAR(dc_ztransl_x1) = RND(0.6, 1); VAR(dc_ztransl_factor) = RND_PM(0.3, 2); VAR(dc_ztransl_overwrite) = RND_OR(0.8, 1, 0); VAR(dc_ztransl_clamp) = RND_INT(0, 1);
+    return TRUE;
+}
+#endif

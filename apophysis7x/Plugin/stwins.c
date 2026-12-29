@@ -60,3 +60,12 @@ int PluginVarCalc(Variation* vp)
 
     return TRUE;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(swtin_distort) = RND(0.3, 4);
+    return TRUE;
+}
+#endif

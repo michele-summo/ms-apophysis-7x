@@ -219,6 +219,11 @@ type
     function ReactionLayers(out layerOf: TLayerOfXForm): TIntegerArray;
     function HasReactions: boolean;              // the picture depends on them
     function ReactionsUseGradient: boolean;
+    // the backdrop: whether the groups have different settings, whether the positions in the gradient are needed
+    function BackdropByGroup: boolean;
+    function BackdropUsesGradient: boolean;
+    // layers of points besides the total: how many of them have counters, how many have positions
+    procedure LayersNeeded(keep: boolean; out counters, positions: integer);
     function ReactionMemory: integer;            // bytes for each bucket, besides those of the total
     function TrianglesFromCP(var Triangles: TTriangles): integer;
     procedure GetFromTriangles(const Triangles: TTriangles; const t: integer);
@@ -258,7 +263,7 @@ function CalcBinaryFlameSize(cp: TControlPoint): integer;
 
 implementation
 
-uses Global, Generics.Collections, FastMath;
+uses RenderingCommon, Global, Generics.Collections, FastMath;
 
 var
   var_distrib: array of integer;
@@ -2681,15 +2686,50 @@ begin
     if (i in groups) and reactions.Groups[i].UsesGradient and reactions.Groups[i].Active then Result := true;
 end;
 
-function TControlPoint.ReactionMemory: integer;
+function TControlPoint.BackdropByGroup: boolean;
+var
+  i: integer;
+  groups: TGroupSet;
+  first: integer;
+begin
+  Result := false;
+  if not backdrop.Active then exit;
+  groups := VisibleGroups;
+  first := -1;
+  for i := 0 to MAX_GROUPS - 1 do begin
+    if not (i in groups) then continue;
+    if first < 0 then first := i
+    else if not backdrop.Rules[i].Same(backdrop.Rules[first]) then Result := true;
+  end;
+end;
+
+function TControlPoint.BackdropUsesGradient: boolean;
+var
+  i: integer;
+  groups: TGroupSet;
+begin
+  Result := false;
+  groups := VisibleGroups;
+  for i := 0 to MAX_GROUPS - 1 do
+    if (i in groups) and backdrop.Rules[i].UsesGradient then Result := true;
+end;
+
+procedure TControlPoint.LayersNeeded(keep: boolean; out counters, positions: integer);
 var
   layerOf: TLayerOfXForm;
 begin
-  Result := 0;
-  if not HasReactions then exit;
-  Result := Length(ReactionLayers(layerOf));
-  if ReactionsUseGradient then Result := Result * 40 - 32
-  else Result := (Result - 1) * 32;
+  counters := 0;
+  positions := 0;
+  if keep or HasReactions or BackdropByGroup then counters := Max(0, Length(ReactionLayers(layerOf)) - 1);
+  if (keep and (counters > 0)) or (HasReactions and ReactionsUseGradient) or BackdropUsesGradient then positions := counters + 1;
+end;
+
+function TControlPoint.ReactionMemory: integer;
+var
+  counters, positions: integer;
+begin
+  LayersNeeded(false, counters, positions);
+  Result := counters * SizeOf(TBucket) + positions * SizeOf(double);
 end;
 
 function TControlPoint.TrianglesFromCP(var Triangles: TTriangles): integer;

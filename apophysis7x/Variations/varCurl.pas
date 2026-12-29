@@ -52,6 +52,7 @@ type
     procedure CalcZeroC2C1;
 
   public
+    function Randomize: boolean; override;
     constructor Create;
 
     class function GetName: string; override;
@@ -176,6 +177,13 @@ begin
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
+// The values which make sense for this formula
+function TVariationCurl.Randomize: boolean;
+begin
+  Put('curl_c1', Between(-1, 1)); Put('curl_c2', Either(0.3, 0, Between(-0.6, 0.6)));
+  Result := true;
+end;
+
 class function TVariationCurl.GetName: string;
 begin
   Result := variation_name;

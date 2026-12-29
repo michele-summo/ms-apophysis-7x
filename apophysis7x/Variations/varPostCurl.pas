@@ -38,6 +38,7 @@ type
     c1, c2: double;
     w1, w2, w22: double;       // with the weight
   public
+    function Randomize: boolean; override;
     class function GetName: string; override;
     class function GetInstance: TBaseVariation; override;
 
@@ -88,6 +89,13 @@ begin
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
+// The values which make sense for this formula
+function TVariationPostCurl.Randomize: boolean;
+begin
+  Put('post_curl_c1', Between(-1, 1)); Put('post_curl_c2', Either(0.3, 0, Between(-0.6, 0.6)));
+  Result := true;
+end;
+
 class function TVariationPostCurl.GetName: string;
 begin
   Result := variation_name;

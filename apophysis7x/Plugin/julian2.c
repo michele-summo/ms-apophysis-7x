@@ -72,3 +72,14 @@ int PluginVarCalc(Variation* vp)
     FPy += r * sina;
 	return TRUE;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(julian2_power) = RND_PM_INT(2, 6); VAR(julian2_dist) = RND_OR(0.5, 1, RND(0.5, 1.6));
+    VAR(julian2_a) = RND(0.6, 1.4); VAR(julian2_b) = RND(-0.6, 0.6); VAR(julian2_c) = RND(-0.6, 0.6); VAR(julian2_d) = RND(0.6, 1.4);
+    VAR(julian2_e) = RND(-0.7, 0.7); VAR(julian2_f) = RND(-0.7, 0.7);
+    return TRUE;
+}
+#endif

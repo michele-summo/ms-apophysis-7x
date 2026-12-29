@@ -87,3 +87,13 @@ int PluginVarCalc(Variation* vp)
 
     return TRUE;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    // ad - bc is the divisor: it stays away from zero
+    VAR(barycentroid_a) = RND_PM(1, 2); VAR(barycentroid_b) = RND(-0.9, 0.9); VAR(barycentroid_c) = RND(-0.9, 0.9); VAR(barycentroid_d) = RND_PM(1, 2);
+    return TRUE;
+}
+#endif

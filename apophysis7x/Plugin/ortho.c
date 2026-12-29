@@ -129,3 +129,12 @@ int PluginVarCalc(Variation* vp)
 
     return TRUE;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(ortho_in) = RND_PM(0.1, 1); VAR(ortho_out) = RND_PM(0.1, 1); // they repeat every 2
+    return TRUE;
+}
+#endif

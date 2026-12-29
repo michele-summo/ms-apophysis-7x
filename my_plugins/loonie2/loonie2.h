@@ -56,3 +56,12 @@ int PluginVarCalc(Variation* vp)
 
     return TRUE;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(loonie2_sides) = RND_INT(3, 8); VAR(loonie2_star) = RND_OR(0.4, 0, RND(-0.6, 0.6)); VAR(loonie2_circle) = RND_OR(0.4, 0, RND(0, 0.8));
+    return TRUE;
+}
+#endif

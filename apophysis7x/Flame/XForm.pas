@@ -216,6 +216,8 @@ type
     procedure GetVariable(const name: string; var Value: double);
     procedure SetVariable(const name: string; var Value: double);
     procedure ResetVariable(const name: string);
+    // sensible random values for the parameters of a variation; false if it does not know them
+    function RandomizeVariables(variation: integer): boolean;
 
     function GetVariableStr(const name: string): string;
     procedure SetVariableStr(const name: string; var Value: string);
@@ -1228,6 +1230,11 @@ begin
   for i := 0 to High(FRegVariations) do
     if FRegVariations[i].SetVariable(name, value) then
       break;
+end;
+
+function TXForm.RandomizeVariables(variation: integer): boolean;
+begin
+  Result := (variation >= NRLOCVAR) and (variation - NRLOCVAR <= High(FRegVariations)) and FRegVariations[variation - NRLOCVAR].Randomize;
 end;
 
 procedure TXForm.ResetVariable(const name: string);

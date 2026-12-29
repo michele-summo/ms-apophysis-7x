@@ -104,3 +104,12 @@ int PluginVarCalc(Variation* vp)
 
     return TRUE;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(jac_dn_k) = RND_PM(0.1, 0.95);
+    return TRUE;
+}
+#endif

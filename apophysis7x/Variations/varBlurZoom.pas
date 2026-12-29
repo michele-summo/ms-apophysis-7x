@@ -33,6 +33,7 @@ type
   private
     blur_zoom_length, blur_zoom_x, blur_zoom_y: double; 
   public
+    function Randomize: boolean; override;
     constructor Create;
 
     class function GetName: string; override;
@@ -83,6 +84,13 @@ begin
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
+// The values which make sense for this formula
+function TVariationBlurZoom.Randomize: boolean;
+begin
+  Put('blur_zoom_length', Signed(0.1, 0.9)); Put('blur_zoom_x', Between(-0.6, 0.6)); Put('blur_zoom_y', Between(-0.6, 0.6));
+  Result := true;
+end;
+
 class function TVariationBlurZoom.GetName: string;
 begin
   Result := 'blur_zoom';

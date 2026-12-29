@@ -35,6 +35,7 @@ type
     ngon_power, ngon_circle, ngon_corners : double;
     cpower, csides, csidesinv : double;
   public
+    function Randomize: boolean; override;
     constructor Create;
 
     class function GetName: string; override;
@@ -100,6 +101,13 @@ begin
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
+// The values which make sense for this formula
+function TVariationNGon.Randomize: boolean;
+begin
+  Put('ngon_sides', Whole(3, 9)); Put('ngon_power', Between(0.5, 3)); Put('ngon_circle', Between(0.4, 1.5)); Put('ngon_corners', Between(-1, 1.5));
+  Result := true;
+end;
+
 class function TVariationNGon.GetName: string;
 begin
   Result := 'ngon';

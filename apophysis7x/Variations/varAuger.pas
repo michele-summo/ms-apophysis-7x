@@ -34,6 +34,7 @@ type
     auger_freq, auger_weight, auger_scale, auger_sym: double;
 
   public
+    function Randomize: boolean; override;
     constructor Create;
 
     class function GetName: string; override;
@@ -91,6 +92,13 @@ begin
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
+// The values which make sense for this formula
+function TVariationAuger.Randomize: boolean;
+begin
+  Put('auger_freq', Between(1, 8)); Put('auger_weight', Signed(0.2, 1)); Put('auger_scale', Between(0, 1)); Put('auger_sym', Between(-1, 1));
+  Result := true;
+end;
+
 class function TVariationAuger.GetName: string;
 begin
   Result := 'auger';

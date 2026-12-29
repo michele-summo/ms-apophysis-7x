@@ -36,3 +36,12 @@ int PluginVarCalc(Variation* vp)
     else FPz = vp->vvar * (((rand() ^ (rand()<<15)) & 0xfffffff) / (double) 0xfffffff);
     return TRUE;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(extrude_root_face) = RND(0, 1);
+    return TRUE;
+}
+#endif

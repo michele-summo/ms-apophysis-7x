@@ -294,4 +294,18 @@ static inline double random01(void) { return (double) (int) (apo_next() >> 36) /
 
 static inline double sqr(double x) { return x * x; }
 
+/* Random parameters, optional: a plugin which knows sensible values for its formula writes, after its variables,
+       APO_RANDOMIZE { VAR(power) = RND_INT(2, 6); VAR(dist) = RND_OR(0.5, 1, RND(0.5, 2)); return TRUE; }
+   and the program enables its button. The random numbers come from the program. */
+#define APO_RANDOMIZE APO_EXPORT int PluginVarRandomize(Variation* vp, double (*rnd)(void))
+
+static inline double apo_between(double (*rnd)(void), double a, double b) { return floor((a + (b - a) * rnd()) * 1000 + 0.5) / 1000; }
+static inline int apo_whole(double (*rnd)(void), int a, int b) { int k = a + (int) floor((b - a + 1) * rnd()); return k > b ? b : k; }
+
+#define RND(a, b) apo_between(rnd, a, b)                    /* a value from a to b, with three decimals */
+#define RND_INT(a, b) apo_whole(rnd, a, b)                  /* a whole number from a to b */
+#define RND_PM(a, b) ((rnd() < 0.5 ? -1 : 1) * RND(a, b))   /* the same, with one sign or the other */
+#define RND_PM_INT(a, b) ((rnd() < 0.5 ? -1 : 1) * RND_INT(a, b))
+#define RND_OR(p, x, y) (rnd() < (p) ? (x) : (y))           /* x with probability p, otherwise y */
+
 #endif

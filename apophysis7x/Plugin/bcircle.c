@@ -63,3 +63,12 @@ int PluginVarCalc(Variation* vp)
 
     return TRUE;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(bcircle_scale) = RND(0.3, 1.4); VAR(bcircle_borderwidth) = RND(0.1, 1.5);
+    return TRUE;
+}
+#endif

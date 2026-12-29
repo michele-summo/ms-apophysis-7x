@@ -210,3 +210,15 @@ int PluginVarCalc(Variation* vp)
 	
 	return TRUE;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(bwrands_cellsize) = RND(0.4, 2); VAR(bwrands_space) = RND_OR(0.5, 0, RND(0, 0.6)); VAR(bwrands_gain) = RND(0.7, 2.5);
+    VAR(bwrands_inner_twist) = RND(-M_PI, M_PI); VAR(bwrands_outer_twist) = RND(-M_PI, M_PI); VAR(bwrands_seed) = RND_INT(1, 9999);
+    VAR(bwrands_rrot) = RND(0, 1); VAR(bwrands_rmin) = RND(0.1, 0.7); VAR(bwrands_loonie_chance) = RND(0, 1); VAR(bwrands_petals_chance) = RND(0, 1);
+    VAR(bwrands_minpetals) = RND_INT(3, 6); VAR(bwrands_maxpetals) = RND_INT(7, 20);
+    return TRUE;
+}
+#endif

@@ -76,4 +76,12 @@ int PluginVarCalc(Variation* vp)
 
     return TRUE;
 }
-    
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(poincare_c1r) = RND(0.3, 1.8); VAR(poincare_c1a) = RND(-M_PI, M_PI); VAR(poincare_c2r) = RND(0.3, 1.8); VAR(poincare_c2a) = RND(-M_PI, M_PI);
+    return TRUE;
+}
+#endif

@@ -73,3 +73,12 @@ int PluginVarCalc(Variation* vp)
 
     return TRUE;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(murl2_c) = RND_PM(0.1, 0.9); VAR(murl2_power) = RND_INT(1, 6);
+    return TRUE;
+}
+#endif

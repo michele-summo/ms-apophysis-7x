@@ -99,3 +99,13 @@ int PluginVarCalc(Variation* vp)
     // done
     return TRUE;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(ripple_frequency) = RND(1, 6); VAR(ripple_velocity) = RND(-2, 2); VAR(ripple_amplitude) = RND(0.3, 2.5);
+    VAR(ripple_centerx) = RND(-0.6, 0.6); VAR(ripple_centery) = RND(-0.6, 0.6); VAR(ripple_phase) = RND(0, 1); VAR(ripple_scale) = RND(0.5, 2);
+    return TRUE;
+}
+#endif

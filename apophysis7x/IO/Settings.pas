@@ -705,7 +705,7 @@ begin
       { FormRender }
       SaveRawRenders := Registry.ValueExists('SaveRawRenders') and Registry.ReadBool('SaveRawRenders');
       AutoMode := 0;
-      if Registry.ValueExists('AutoMode') then AutoMode := EnsureRange(Registry.ReadInteger('AutoMode'), 0, 2);
+      if Registry.ValueExists('AutoMode') then AutoMode := EnsureRange(Registry.ReadInteger('AutoMode'), 0, 3);
       if Registry.ValueExists('SaveIncompleteRenders') then begin
         SaveIncompleteRenders := Registry.ReadBool('SaveIncompleteRenders');
       end else begin
@@ -1035,6 +1035,7 @@ begin
       if Registry.ValueExists('NoiseSpace') then NoiseSpaceFromName(Registry.ReadString('NoiseSpace'), renderNoise.Space);
       if Registry.ValueExists('NoiseTolerance') then renderNoise.Tolerance := Registry.ReadInteger('NoiseTolerance');
       if Registry.ValueExists('NoiseSpeckles') then renderNoise.Speckles := Registry.ReadInteger('NoiseSpeckles');
+      if Registry.ValueExists('NoiseAmount') then renderNoise.Amount := Registry.ReadInteger('NoiseAmount');
       if Registry.ValueExists('NoiseBalance') then renderNoise.Balance := Registry.ReadInteger('NoiseBalance');
       if Registry.ValueExists('NoiseSpots') then renderNoise.Spots := Registry.ReadInteger('NoiseSpots');
       if Registry.ValueExists('NoiseSpotSize') then renderNoise.SpotSize := Registry.ReadInteger('NoiseSpotSize');
@@ -1447,6 +1448,7 @@ begin
       Registry.WriteInteger('NoiseTolerance', renderNoise.Tolerance);
       Registry.WriteInteger('NoiseSpeckles', renderNoise.Speckles);
       Registry.WriteInteger('NoiseDetail', renderNoise.Detail);
+      Registry.WriteInteger('NoiseAmount', renderNoise.Amount);
       Registry.WriteInteger('NoiseBalance', renderNoise.Balance);
       Registry.WriteInteger('NoiseSpots', renderNoise.Spots);
       Registry.WriteInteger('NoiseSpotSize', renderNoise.SpotSize);

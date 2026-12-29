@@ -111,3 +111,13 @@ int PluginVarCalc(Variation* vp)
 
 // Which is weird and abstract (one might say pointless,
 // but that would be mean).
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(rational3_t3) = RND(-1.5, 1.5); VAR(rational3_t2) = RND(-1, 1); VAR(rational3_t1) = RND(-1, 1); VAR(rational3_tc) = RND(-1, 1);
+    VAR(rational3_b3) = RND(-1, 1); VAR(rational3_b2) = RND(-1, 1); VAR(rational3_b1) = RND(-1, 1); VAR(rational3_bc) = RND_PM(0.4, 1.2); // no pole in the origin
+    return TRUE;
+}
+#endif

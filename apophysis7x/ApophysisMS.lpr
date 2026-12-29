@@ -21,7 +21,7 @@ uses
   varElliptic, varWaves2, varAuger, varPreSpherical, varPreSinusoidal, varPreDisc, varPreBwraps,
   varPreCrop, varPreFalloff2, varPostBwraps, varPostCurl, varPostCurl3D, varPostCrop, varPostFalloff2,
   varGenericPlugin, Main, Tracer, About, Adjust, Browser, Editor,
-  FormExport, formPostProcess, NoiseForm, ReactionForm, BackdropForm, FormRender, Fullscreen, ImageColoring, LoadTracker, Mutate,
+  FormExport, formPostProcess, NoiseForm, ReactionForm, BackdropPanel, BackdropForm, FormRender, Fullscreen, ImageColoring, LoadTracker, Mutate,
   Options, Save, SavePreset, SplashForm, Template, Curves;
 
 begin
@@ -33,7 +33,12 @@ begin
   end;
 
   Application.Initialize;
+{$ifdef MSWINDOWS}
+  // a change of the Windows settings must not bring back the decimal comma; the property only works there
+  {$warn SYMBOL_PLATFORM off}
   Application.UpdateFormatSettings := False;
+  {$warn SYMBOL_PLATFORM on}
+{$endif}
   Application.Title := APP_NAME + ' ' + APP_VERSION;
   ReadLanguageSetting;
   LoadLanguage(LanguageFile);

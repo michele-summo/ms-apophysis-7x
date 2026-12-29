@@ -54,3 +54,13 @@ int PluginVarCalc(Variation* vp)
 
     return TRUE;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    // only where the polygons close in the hyperbolic plane: 1/p + 1/q < 1/2
+    VAR(hypertile1_p) = RND_INT(3, 8); VAR(hypertile1_q) = 2 * VAR(hypertile1_p) / (VAR(hypertile1_p) - 2) + 1 + RND_INT(0, 4);
+    return TRUE;
+}
+#endif

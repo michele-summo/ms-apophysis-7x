@@ -64,3 +64,12 @@ int PluginVarCalc(Variation* vp)
 
     return TRUE;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(xheart_angle) = RND(-1.5, 1.5); VAR(xheart_ratio) = RND(-1.5, 2);
+    return TRUE;
+}
+#endif

@@ -73,7 +73,7 @@ type
     function Number(const name: string): double;
     // rows of a section that has "total" of them
     procedure ReadRows(section: TPartialSection; const planes: TRowPlanes; first, total, width: integer; threads: integer = 1);
-    procedure ReadPixels(const colors, alpha: TByteRows; width: integer);
+    procedure ReadPixels(const colors, alpha, rules: TByteRows; width: integer);
     // "like" says which planes there are
     procedure CopyTo(target: TPartialWriter; section: TPartialSection; const like: TRowPlanes; total, width: integer);
     property Text[const name: string]: string read GetText; default;
@@ -91,7 +91,7 @@ type
   public
     constructor Create(const fileName, flame: string; header: TStringList; const sizes: array of int64);
     procedure WriteRows(section: TPartialSection; const planes: TRowPlanes; width, threads: integer);
-    procedure WritePixels(const colors, alpha: TByteRows; width: integer);
+    procedure WritePixels(const colors, alpha, rules: TByteRows; width: integer);
     procedure Finish;
     destructor Destroy; override;
   end;
@@ -513,9 +513,9 @@ begin
   if problem <> '' then Damaged;
 end;
 
-procedure TPartialRender.ReadPixels(const colors, alpha: TByteRows; width: integer);
+procedure TPartialRender.ReadPixels(const colors, alpha, rules: TByteRows; width: integer);
 var
-  y, rows, i: integer;
+  y, rows, i, step: integer;
 begin
   if FSize[psPixels] <> int64(Length(colors)) * width * 4 then raise EPartialRender.Create(TextByKey('partial-other'));
   if not FPacked then begin
@@ -528,9 +528,12 @@ begin
   end;
   rows := FBlocks[psPixels].Rows;
   if rows < 1 then Damaged;
+  // blocks for each piece: the third one is there if the pixels have different rules (see BackdropFilter)
+  step := 2 + Ord(rules <> nil);
   for i := 0 to (Length(colors) - 1) div rows do begin
-    UnpackPixels(ReadBlock(psPixels, 2 * i), Copy(colors, i * rows, rows), width, 3);
-    UnpackPixels(ReadBlock(psPixels, 2 * i + 1), Copy(alpha, i * rows, rows), width, 1);
+    UnpackPixels(ReadBlock(psPixels, step * i), Copy(colors, i * rows, rows), width, 3);
+    UnpackPixels(ReadBlock(psPixels, step * i + 1), Copy(alpha, i * rows, rows), width, 1);
+    if rules <> nil then UnpackPixels(ReadBlock(psPixels, step * i + 2), Copy(rules, i * rows, rows), 4 * width, 1);
   end;
 end;
 
@@ -634,7 +637,7 @@ begin
   if problem <> '' then raise EPartialRender.Create(problem);
 end;
 
-procedure TPartialWriter.WritePixels(const colors, alpha: TByteRows; width: integer);
+procedure TPartialWriter.WritePixels(const colors, alpha, rules: TByteRows; width: integer);
 var
   i, rows: integer;
 begin
@@ -643,6 +646,7 @@ begin
   for i := 0 to (Length(colors) - 1) div rows do begin
     AddBlock(psPixels, PackPixels(Copy(colors, i * rows, rows), width, 3));
     AddBlock(psPixels, PackPixels(Copy(alpha, i * rows, rows), width, 1));
+    if rules <> nil then AddBlock(psPixels, PackPixels(Copy(rules, i * rows, rows), 4 * width, 1));
   end;
 end;
 
@@ -787,6 +791,7 @@ begin
   for m := Low(m) to High(m) do
     for p := Low(p) to High(p) do Result := Result + ',' + IntToStr(noise.Values[m, p]);
   with noise.Zone do Result := Result + Format(',%d,%d,%d,%d', [Left, Top, Right, Bottom]);
+  Result := Result + Format(',%d,%d', [noise.Amount, noise.Rest]);
 end;
 
 function NoiseFromText(const text: string; out noise: TNoiseSettings): boolean;
@@ -811,7 +816,7 @@ begin
     i := 0;
     count := 8 + (Ord(High(TNoiseMethod)) + 1) * (Ord(High(TNoiseParam)) + 1);
     old := list.Count = count - Ord(High(TNoiseMethod)) - 1;       // those of 1.8 had neither the uniformity nor the zone
-    Result := old or (list.Count = count + 4);
+    Result := old or (list.Count = count + 4) or (list.Count = count + 6);     // up to 2.1 there were neither the amount nor the rest
     if not Result then exit;
     noise.Method := TNoiseMethod(EnsureRange(Next, 0, Ord(High(TNoiseMethod))));
     noise.Space := TNoiseSpace(EnsureRange(Next, 0, Ord(High(TNoiseSpace))));
@@ -830,6 +835,10 @@ begin
       noise.Zone.Top := Next;
       noise.Zone.Right := Next;
       noise.Zone.Bottom := Next;
+    end;
+    if i < list.Count then begin
+      noise.Amount := Next;
+      noise.Rest := Next;
     end;
     noise.Limit;
   finally

@@ -17,13 +17,13 @@ type
     FValue, FLow, FHigh: integer;
     FDivisor: integer;
     FDecimals: integer;
+    FStep: integer;
     FOnNumber: TNotifyEvent;
     FTyping, FShowing: boolean;
     function AsText(value: integer): string;
     function Read(out value: integer): boolean;
     procedure SetNumber(value: integer);
     procedure Choose(value: integer);
-    procedure Finish;
   protected
     procedure Change; override;
     procedure DoExit; override;
@@ -31,9 +31,11 @@ type
     procedure KeyPress(var Key: Char); override;
   public
     constructor Create(AOwner: TComponent); override;
-    // divisor and decimals: how the number is shown, 350 as 3.50 with 100 and 2
+    procedure Finish;           // what is written is brought into the range: when the box is left
+    // divisor and decimals: how the number is shown, 350 as 3.50 with 100 and 2; below 0, only the decimals that it has
     procedure SetRange(ALow, AHigh: integer; ADivisor: integer = 1; ADecimals: integer = 0);
     property Number: integer read FValue write SetNumber;       // it does not call OnNumber
+    property Step: integer read FStep write FStep;              // of the arrows
     property OnNumber: TNotifyEvent read FOnNumber write FOnNumber;
   end;
 
@@ -47,6 +49,7 @@ begin
   inherited Create(AOwner);
   FHigh := 100;
   FDivisor := 1;
+  FStep := 1;
   FShowing := true;
   Alignment := taRightJustify;
   Text := '0';
@@ -64,6 +67,7 @@ end;
 function TNumberBox.AsText(value: integer): string;
 begin
   if FDivisor = 1 then Result := IntToStr(value)
+  else if FDecimals < 0 then Result := FloatToStr(value / FDivisor)
   else Result := FloatToStrF(value / FDivisor, ffFixed, 15, FDecimals);
 end;
 
@@ -133,8 +137,8 @@ var
   step: integer;
 begin
   if (Key = VK_UP) or (Key = VK_DOWN) then begin
-    step := 1;
-    if ssShift in Shift then step := 10;
+    step := FStep;
+    if ssShift in Shift then step := 10 * FStep;
     if Key = VK_DOWN then step := -step;
     Choose(EnsureRange(FValue + step, FLow, FHigh));
     FShowing := true;

@@ -34,6 +34,7 @@ type
     FX, FY: double;
     dy, dx, dx2: double;
   public
+    function Randomize: boolean; override;
     constructor Create;
 
     class function GetName: string; override;
@@ -118,6 +119,13 @@ begin
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
+// The values which make sense for this formula
+function TVariationFan2.Randomize: boolean;
+begin
+  Put('fan2_x', Signed(0.2, 1)); Put('fan2_y', Between(-1, 1));
+  Result := true;
+end;
+
 class function TVariationFan2.GetName: string;
 begin
   Result := 'fan2';

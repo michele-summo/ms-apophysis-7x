@@ -90,3 +90,12 @@ int PluginVarCalc(Variation* vp)
 // logged before it is used).
 
 // That's the equation!
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(expo_real) = RND(-2, 2); VAR(expo_imaginary) = RND_PM(0.3, 2); // the base stays away from zero
+    return TRUE;
+}
+#endif

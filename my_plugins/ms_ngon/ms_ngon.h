@@ -62,3 +62,12 @@ int PluginVarCalc(Variation* vp)
 	}
 	return 1;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(ms_ngon_n) = RND_INT(3, 8); VAR(ms_ngon_size) = RND(0.3, 1.5); VAR(ms_ngon_convergence) = RND(0.3, 2.5); VAR(ms_ngon_vertex) = RND(0, 1); VAR(ms_ngon_type) = RND_INT(0, 2);
+    return TRUE;
+}
+#endif

@@ -79,3 +79,11 @@ int PluginVarCalc(Variation* vp)
     return TRUE;
 }
 
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(modulus_x) = RND(0.3, 1.5); VAR(modulus_y) = RND(0.3, 1.5);
+    return TRUE;
+}
+#endif

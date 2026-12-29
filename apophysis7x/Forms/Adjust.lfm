@@ -395,14 +395,13 @@ object AdjustForm: TAdjustForm
         OnKeyPress = txtVibrancyKeyPress
       end
       object chkTransparent: TCheckBox
-        Left = 112
+        Left = 194
         Top = 78
-        Width = 81
+        Width = 126
         Height = 17
         Caption = 'Transparent'
-        Enabled = False
         TabOrder = 7
-        Visible = False
+        OnClick = chkTransparentClick
       end
       object pnlBrightness: TLabel
         Left = 4
@@ -506,9 +505,9 @@ object AdjustForm: TAdjustForm
         Layout = tlCenter
       end
       object chkInvertLuminance: TCheckBox
-        Left = 198
+        Left = 326
         Top = 78
-        Width = 140
+        Width = 196
         Height = 17
         Caption = 'Inv Luminance'
         TabOrder = 14
@@ -905,6 +904,10 @@ object AdjustForm: TAdjustForm
         ShowHint = True
         OnClick = btnReactionsClick
       end
+    end
+    object TabSheet8: TTabSheet
+      Caption = 'Background reaction'
+      ImageIndex = 75
     end
     object TabSheet4: TTabSheet
       Caption = 'Image Size'

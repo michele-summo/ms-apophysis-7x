@@ -79,3 +79,12 @@ int PluginVarCalc(Variation* vp)
     // Report success!
     return TRUE;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(flux_spread) = RND(-1, 1.5);
+    return TRUE;
+}
+#endif

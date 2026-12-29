@@ -86,3 +86,12 @@ int PluginVarCalc(Variation* vp)
 
     return TRUE;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(poincare3D_r) = RND(0.1, 0.8); /* inside the sphere */ VAR(poincare3D_a) = RND(-2, 2); VAR(poincare3D_b) = RND_OR(0.5, 0, RND(-1, 1));
+    return TRUE;
+}
+#endif

@@ -45,6 +45,7 @@ type
     z: integer;
 
   public
+    function Randomize: boolean; override;
     constructor Create;
 
     class function GetName: string; override;
@@ -122,6 +123,14 @@ begin
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
+// The values which make sense for this formula
+function TVariationPostCrop.Randomize: boolean;
+begin
+  Put('post_crop_left', -Between(0.3, 1.2)); Put('post_crop_right', Between(0.3, 1.2)); Put('post_crop_top', -Between(0.3, 1.2)); Put('post_crop_bottom', Between(0.3, 1.2));
+  Put('post_crop_scatter_area', Signed(0.1, 1)); Put('post_crop_zero', Either(0.85, 0, 1));
+  Result := true;
+end;
+
 class function TVariationPostCrop.GetName: string;
 begin
   Result := n;

@@ -64,3 +64,13 @@ int PluginVarCalc(Variation* vp)
 
     return TRUE;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(wavesn_freqx) = RND(1, 6); VAR(wavesn_freqy) = RND(1, 6); VAR(wavesn_scalex) = RND(0.1, 1); VAR(wavesn_scaley) = RND(0.1, 1);
+    VAR(wavesn_incx) = RND_OR(0.5, 0, RND(-0.6, 0.6)); VAR(wavesn_incy) = RND_OR(0.5, 0, RND(-0.6, 0.6)); VAR(wavesn_power) = RND_PM_INT(2, 6);
+    return TRUE;
+}
+#endif

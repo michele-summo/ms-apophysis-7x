@@ -34,6 +34,7 @@ type
     lazysusan_spin, lazysusan_space, lazysusan_twist : double;
     lazysusan_x, lazysusan_y : double;
   public
+    function Randomize: boolean; override;
     constructor Create;
 
     class function GetName: string; override;
@@ -99,6 +100,14 @@ begin
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
+// The values which make sense for this formula
+function TVariationLazysusan.Randomize: boolean;
+begin
+  Put('lazysusan_spin', Between(-pi, pi)); Put('lazysusan_space', Between(0, 0.8)); Put('lazysusan_twist', Between(-2, 2));
+  Put('lazysusan_x', Either(0.5, 0, Between(-0.5, 0.5))); Put('lazysusan_y', Either(0.5, 0, Between(-0.5, 0.5)));
+  Result := true;
+end;
+
 class function TVariationLazysusan.GetName: string;
 begin
   Result := 'lazysusan';

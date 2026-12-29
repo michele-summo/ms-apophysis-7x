@@ -47,6 +47,8 @@ uses
 type
   TPluginVariationClass = class of TPluginVariation;
 
+  TPluginRandom = function: double; cdecl;
+
   TPluginData = record
     Instance: Integer;
     PluginHandle: TLibHandle;   // THandle has only 32 bits on Linux
@@ -66,6 +68,8 @@ type
     PluginVarGetVariable:  function(MyVariation: Pointer; const Name: PAnsiChar; var value: double): LongBool; cdecl;
     PluginVarSetVariable:  function(MyVariation: Pointer; const Name: PAnsiChar; var value: double): LongBool; cdecl;
     PluginVarResetVariable:function(MyVariation: Pointer; const Name: PAnsiChar) : LongBool; cdecl;
+    // optional: sensible random values for the parameters
+    PluginVarRandomize:    function(MyVariation: Pointer; Random: TPluginRandom): LongBool; cdecl;
   end;
   PPluginData = ^TPluginData;
 
@@ -93,6 +97,7 @@ type
     function SetVariable(const Name: string; var value: double): boolean; override;
     function GetVariable(const Name: string; var value: double): boolean; override;
     function ResetVariable(const Name: string): boolean; override;
+    function Randomize: boolean; override;
 
     procedure Prepare; override;
     procedure CalcFunction; override;
@@ -110,6 +115,8 @@ type
     function GetNrVariables: integer; override;
     function GetVariableNameAt(const Index: integer): string; override;
 
+    function CanRandomize: boolean; override;
+
     function Load: boolean;   // thread safe; false if the file cannot be used
     function Loaded: boolean;
     function IndexOfVariable(const AName: string): integer;
@@ -119,7 +126,7 @@ type
   private
     PluginData : TPluginData;
     FileName, Key, Name: string;
-    Has3D, HasDC, Ready, Failed: boolean;
+    Has3D, HasDC, HasRandom, Ready, Failed: boolean;
     VarNames: array of string;
     Defaults: array of double;
     function Open(out problem: string): boolean;
@@ -165,7 +172,7 @@ var
   CatalogFormat: TFormatSettings;
 
 const
-  CatalogVersion = 'ApophysisMS plugins 1';
+  CatalogVersion = 'ApophysisMS plugins 2';
 
 { TVariationPluginLoader }
 
@@ -202,6 +209,11 @@ begin
   Result := -1;
 end;
 
+function TVariationPluginLoader.CanRandomize: boolean;
+begin
+  Result := HasRandom and (Length(VarNames) > 0);
+end;
+
 function TVariationPluginLoader.Loaded: boolean;
 begin
   Result := Ready;
@@ -232,6 +244,7 @@ begin
     @PluginVarGetVariable       := GetProcAddress(PluginHandle,'PluginVarGetVariable');
     @PluginVarSetVariable       := GetProcAddress(PluginHandle,'PluginVarSetVariable');
     @PluginVarResetVariable     := GetProcAddress(PluginHandle,'PluginVarResetVariable');
+    @PluginVarRandomize         := GetProcAddress(PluginHandle,'PluginVarRandomize');
     if (@PluginVarGetName = nil) or (@PluginVarGetNrVariables = nil) or (@PluginVarGetVariableNameAt = nil)
       or (@PluginVarCreate = nil) or (@PluginVarDestroy = nil) or (@PluginVarPrepare = nil) or (@PluginVarCalc = nil)
       or (@PluginVarGetVariable = nil) or (@PluginVarSetVariable = nil)
@@ -255,6 +268,7 @@ begin
     Name := String(PluginVarGetName);
     Has3D := @PluginVarInit3D <> nil;
     HasDC := @PluginVarInitDC <> nil;
+    HasRandom := @PluginVarRandomize <> nil;
     SetLength(VarNames, PluginVarGetNrVariables);
     SetLength(Defaults, Length(VarNames));
     v := PluginVarCreate;
@@ -314,7 +328,7 @@ function TVariationPluginLoader.ToCatalog: string;
 var
   i: integer;
 begin
-  Result := ExtractFileName(FileName) + #9 + Key + #9 + Name + #9 + IfThen(Has3D, '3') + IfThen(HasDC, 'C');
+  Result := ExtractFileName(FileName) + #9 + Key + #9 + Name + #9 + IfThen(Has3D, '3') + IfThen(HasDC, 'C') + IfThen(HasRandom, 'R');
   for i := 0 to High(VarNames) do
     Result := Result + #9 + VarNames[i] + '=' + FloatToStrF(Defaults[i], ffGeneral, 17, 0, CatalogFormat);
 end;
@@ -336,6 +350,7 @@ begin
     Name := p[2];
     Has3D := Pos('3', p[3]) > 0;
     HasDC := Pos('C', p[3]) > 0;
+    HasRandom := Pos('R', p[3]) > 0;
     SetLength(VarNames, p.Count - 4);
     SetLength(Defaults, p.Count - 4);
     for i := 0 to High(VarNames) do begin
@@ -463,6 +478,17 @@ begin
     dummy := 0;
     Result := Loader.PluginData.PluginVarSetVariable(MyVariation, PAnsiChar(AnsiString(Name)), dummy);
   end;
+end;
+
+function NextRandom: double; cdecl;
+begin
+  Result := Random;
+end;
+
+function TPluginVariation.Randomize: boolean;
+begin
+  Result := Loader.CanRandomize and Activate and (@Loader.PluginData.PluginVarRandomize <> nil)
+    and Loader.PluginData.PluginVarRandomize(MyVariation, @NextRandom);
 end;
 
 // Riconosce le plugin native: ELF per x86-64 su Linux, PE su Windows

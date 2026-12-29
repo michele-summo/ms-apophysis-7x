@@ -51,3 +51,12 @@ int PluginVarCalc(Variation* vp)
 	}
 	return 1;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(ms_hole_size) = RND(0.3, 1.5); VAR(ms_hole_convergence) = RND(0.3, 2.5); VAR(ms_hole_type) = RND_INT(0, 2);
+    return TRUE;
+}
+#endif

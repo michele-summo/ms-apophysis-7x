@@ -49,6 +49,7 @@ type
     procedure CalcPowerMinus2;
 
   public
+    function Randomize: boolean; override;
     constructor Create;
 
     class function GetName: string; override;
@@ -175,6 +176,13 @@ begin
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
+// The values which make sense for this formula
+function TVariationJuliaScope.Randomize: boolean;
+begin
+  Put('juliascope_power', SignedWhole(2, 6)); Put('juliascope_dist', Either(0.5, 1, Between(0.4, 1.8)));
+  Result := true;
+end;
+
 class function TVariationJuliaScope.GetName: string;
 begin
   Result := variation_name;

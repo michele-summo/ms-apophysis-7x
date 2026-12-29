@@ -73,3 +73,13 @@ int PluginVarCalc(Variation* vp)
     FPy = -1.0 + VAR(vv2) * flerp(flerp(y, fosc(y, 4.0, VAR(py)), oscnapy), fosc(by, 4.0, VAR(py)), oscnapy);
     return TRUE;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(coswrap_repeat) = RND_INT(1, 5); VAR(coswrap_amount_x) = RND(-1, 1); VAR(coswrap_amount_y) = RND(-1, 1);
+    VAR(coswrap_phase_x) = RND(-1, 1); VAR(coswrap_phase_y) = RND(-1, 1);
+    return TRUE;
+}
+#endif

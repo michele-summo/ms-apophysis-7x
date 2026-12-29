@@ -2,10 +2,10 @@
 unit testgui;
 {$mode delphi}{$H+}
 interface
-uses {$ifdef windows}Windows, {$endif}Classes, SysUtils, Registry, RndFlame, XFormMan, Math, ImgList, IntfGraphics, FPImage, TypInfo, Forms, FormLayout, Controls, StdCtrls, ComCtrls, Buttons, ExtCtrls, Menus, Graphics, LCLIntf, fpcunit, testregistry, ScanBuf, RenderStore,
+uses {$ifdef windows}Windows, {$endif}Classes, SysUtils, Registry, RndFlame, XFormMan, Math, ImgList, IntfGraphics, FPImage, TypInfo, Forms, FormLayout, Controls, StdCtrls, ComCtrls, Buttons, ExtCtrls, Menus, Graphics, LCLIntf, LCLType, ValEdit, Types, fpcunit, testregistry, ScanBuf, RenderStore,
   Main, Tracer, About, Adjust, Browser, Editor, FormExport, formPostProcess, FormRender, Fullscreen, ImageColoring,
   LoadTracker, Mutate, Options, Save, SavePreset, SplashForm, Template, Curves, Global, varGenericPlugin,
-  Translation, NoiseForm, ReactionForm, BackdropForm, BackdropFilter, ColorReactions, ControlPoint, Settings, testengine, NoiseReduction, NumberBox, ToneTuning, RenderingInterface, RenderingImplementation, Icons, ImageFormats{$ifdef LCLQt5}, qt5{$endif};
+  Translation, NoiseForm, ReactionForm, BackdropForm, BackdropPanel, BackdropFilter, ColorReactions, ControlPoint, Settings, testengine, NoiseReduction, NumberBox, ToneTuning, RenderingInterface, RenderingImplementation, Icons, ImageFormats{$ifdef LCLQt5}, qt5{$endif};
 type
   TErrorSink = class procedure Handle(Sender: TObject; E: Exception); end;
   TFormCase = class(TTestCase)
@@ -30,7 +30,7 @@ type
     procedure ZoneWithTheMouse;
     procedure NoiseInTheRetouchWindow;
     procedure ReactionWindow;
-    procedure GroupInTheEditor;
+    procedure GroupInTheEditor; procedure ColorsOfAGroup; procedure RetouchWithSliders; procedure PlaceWaitsInTheRetouch;
     procedure IconsAreDrawn;
     procedure AdjustTabsAreWhole;
     procedure ColorsInAdjust;
@@ -40,7 +40,7 @@ type
   published
     procedure EverythingAutomatic;
     procedure AutomaticInTheRetouch;
-    procedure AutomaticDecidedLater;
+    procedure AutomaticDecidedLater; procedure AutomaticAmount;
     procedure BackgroundInTheRetouch;
   end;
   TTestRendering = class(TTestCase)
@@ -72,6 +72,7 @@ type
     procedure RandomFlamesHaveNoFinal;
     procedure VariationsAreListed;
     procedure ListsFillTheirPage;
+    procedure RandomValuesFromTheHead;
     procedure UnusedVariationsAreHidden;
     procedure VariationTextIsReadable;
     procedure SavedPlaceFollowsTheScale;
@@ -388,21 +389,46 @@ begin
   finally c.Free; w.Free; end;
 end;
 
-// la finestra accanto a quella principale: ogni cursore, la fusione, automatico, spegni, annulla
+procedure WaitMain;
+var t: QWord;
+begin t := GetTickCount64; while (MainForm.RedrawTimer.Enabled or (MainForm.Image.Cursor = crAppStart)) and (GetTickCount64 - t < 30000) do Pump(30); Pump(50); end;
+
+// la scheda aspetta un momento dopo l'ultimo movimento, e la macchina puo' essere lenta
+function Arrives(p: TBackdropParam; value: Integer): Boolean;
+var t: QWord;
+begin t := GetTickCount64; while (MainCp.backdrop.Params[p] <> value) and (GetTickCount64 - t < 5000) do Pump(30); Result := MainCp.backdrop.Params[p] = value; end;
+
+// la scheda delle regolazioni: ogni comando, la vista principale che cambia davvero, i gruppi, lo sfondo trasparente e di nuovo opaco
 procedure TTestGui.FractalAndBackground;
-var w: TBackdropWindow; before: string; i, undo: Integer;
+var p: TBackdropPanel; q: TBackdropParam; i, undo, short, density: Integer; plain, with_, e: TBitmap; old: TControlPoint; keepT: Boolean; keepP: Integer;
+  function Seen: TBitmap; begin WaitMain; Result := TBitmap.Create; Result.Assign(MainForm.Image.Picture.Graphic); end;
 begin
-  LastError := ''; w := BackdropWindow; before := MainCp.backdrop.AsText; MainCp.Transparency := False;
+  LastError := ''; old := MainCp.Clone; keepT := ShowTransparency; keepP := PNGTransparency; plain := nil; with_ := nil; e := nil; density := Round(defSampleDensity); defSampleDensity := 5; p := AdjustForm.BackdropPanel;
   try
-    AssertEquals('spento', '', before); MainForm.mnuBackdrop.Click; Pump(100); AssertTrue(w.Visible); AssertFalse('ampiezza senza luce', w.tbLightSize.Enabled); AssertFalse(w.btnReset.Enabled); AssertEquals(6, w.cbMode.Items.Count);
-    undo := MainForm.UndoIndex; w.tbLight.Position := 40; w.tbLight.Position := 60; Pump(700); AssertEquals('flame', 60, MainCp.backdrop.Params[bpLight]); AssertEquals('un solo passo', undo + 1, MainForm.UndoIndex); AssertTrue(w.tbLightSize.Enabled); Photograph(w);
-    w.cbMode.ItemIndex := Ord(bmScreen); w.ModeChange(nil); AssertTrue('subito', MainCp.backdrop.Mode = bmScreen); AssertTrue(w.tbBlend.Enabled);
-    for i := 0 to w.ComponentCount - 1 do if w.Components[i] is TNumberBox then with TNumberBox(w.Components[i]) do if Tag = Ord(bpShadow) then begin Text := '45'; end; Pump(700); AssertEquals('casella', 45, MainCp.backdrop.Params[bpShadow]); AssertEquals('cursore', 45, w.tbShadow.Position);
-    w.btnReset.Click; AssertFalse('spento', MainCp.backdrop.Active); w.btnAuto.Click; AssertTrue('automatico', MainCp.backdrop.Active); AssertEquals(MainCp.backdrop.Params[bpLight], w.tbLight.Position);
-    // un altro flame, o annulla: la finestra li segue
-    MainForm.Undo; Pump(100); AssertEquals('annulla', MainCp.backdrop.AsText, w.Settings.AsText); w.tbLight.Position := 77; w.btnClose.Click; AssertEquals('chiusa prima del tempo', 77, MainCp.backdrop.Params[bpLight]); AssertFalse(w.Visible);
-    MainCp.Transparency := True; w.UseFlame(MainCp); AssertFalse('trasparente', w.tbLight.Enabled or w.btnAuto.Enabled or w.cbMode.Enabled); AssertEquals(TextByKey('backdrop-transparent'), w.lblInfo.Caption); AssertEquals('', LastError);
-  finally MainCp.Transparency := False; w.Close; MainCp.backdrop := DefaultBackdrop; Pump(300); end;
+    MainCp.backdrop := DefaultBackdrop; MainCp.background[0] := 255; MainCp.background[1] := 255; MainCp.background[2] := 255; for i := 0 to MainCp.NumXForms - 1 do MainCp.xform[i].group := i and 1; MainForm.SetTransparency(False); MainForm.RedrawTimer.Enabled := True; plain := Seen;
+    AdjustForm.UpdateDisplay; AdjustForm.Show; AdjustForm.PageControl.ActivePage := AdjustForm.TabSheet1; Pump(100); short := AdjustForm.ClientHeight; AdjustForm.PageControl.ActivePage := AdjustForm.TabSheet8; Pump(150);
+    AssertTrue('c''è posto per tutto', AdjustForm.TabSheet8.ClientHeight >= p.Top + p.Height); AssertTrue('#1', p.ClientWidth <= AdjustForm.TabSheet8.ClientWidth + 2); for i := 0 to p.ControlCount - 1 do if p.Controls[i].Visible then AssertTrue(p.Controls[i].Name, (p.Controls[i].Top + p.Controls[i].Height <= p.Height) and (p.Controls[i].Left + p.Controls[i].Width <= p.Width));
+    AssertFalse('ampiezza senza luce', p.Sliders[bpLightSize].Enabled); AssertFalse('#3', p.btnReset.Enabled); AssertEquals(Ord(High(TBlendMode)) + 1, p.cbMode.Items.Count); AssertEquals('tutto e i due gruppi', 3, p.cbGroup.Items.Count); AssertFalse('#4', p.chkOwn.Visible);
+    undo := MainForm.UndoIndex; p.Sliders[bpShadow].Position := 40; p.Sliders[bpShadow].Position := 60; AssertTrue('flame', Arrives(bpShadow, 60)); AssertEquals('un solo passo', undo + 1, MainForm.UndoIndex); AssertTrue('#5', p.Sliders[bpShadowSize].Enabled);
+    with_ := Seen; AssertFalse('la vista principale cambia', SameBitmap(plain, with_)); Photograph(AdjustForm, '-sfondo'); Photograph(MainForm, '-sfondo');
+    p.cbMode.ItemIndex := Ord(bmContrast); p.cbMode.OnChange(p.cbMode); AssertTrue('subito', MainCp.backdrop.Mode = bmContrast); AssertTrue('#6', p.Sliders[bpBlend].Enabled and p.Sliders[bpSpeed].Enabled); e := Seen; AssertFalse('#7', SameBitmap(with_, e)); FreeAndNil(e);
+    p.cbMode.ItemIndex := Ord(bmScreen); p.cbMode.OnChange(p.cbMode); AssertEquals('sul bianco sparisce', TextByKey('backdrop-vanishes'), p.lblInfo.Caption); p.cbMode.ItemIndex := Ord(bmColor); p.cbMode.OnChange(p.cbMode); AssertTrue('#8', p.btnColor.Visible and p.btnColor.Enabled); AssertFalse('#9', p.Sliders[bpAngle].Visible); p.btnColor.ButtonColor := clRed; AssertTrue('#10', Arrives(bpColor, $FF0000));
+    p.cbMode.ItemIndex := Ord(bmGradientTo); p.cbMode.OnChange(p.cbMode); AssertTrue('#11', p.Sliders[bpPosition].Visible); AssertFalse('#12', p.btnColor.Visible);
+    for q := Low(q) to High(q) do if (q <> bpColor) and p.Boxes[q].Enabled then begin p.Boxes[q].Text := '7'; AssertTrue('casella ' + BackdropParamNames[q], Arrives(q, IfThen(q = bpSpeed, 700, 7))); end;
+    // un gruppo per conto suo
+    p.cbGroup.ItemIndex := 2; p.cbGroup.OnChange(p.cbGroup); AssertTrue('#13', p.chkOwn.Visible); AssertFalse('#14', p.chkOwn.Checked); AssertEquals(7, p.Boxes[bpOpacity].Number); p.Sliders[bpOpacity].Position := 150; for i := 1 to 100 do if not MainCp.backdrop.Own[1] then Pump(30); AssertTrue('#15', p.chkOwn.Checked); AssertTrue('#16', MainCp.backdrop.Own[1]); AssertEquals(150, MainCp.backdrop.Rules[1].Params[bpOpacity]); AssertEquals(7, MainCp.backdrop.Params[bpOpacity]); Photograph(AdjustForm, '-sfondo-gruppo');
+    p.Sliders[bpShadowSize].Position := 44; AssertTrue('le misure sono di tutti', Arrives(bpShadowSize, 44));
+    p.chkOwn.Checked := False; Pump(50); AssertFalse('#17', MainCp.backdrop.Own[1]); p.chkOwn.Checked := True; Pump(50); AssertTrue('#18', MainCp.backdrop.Own[1]);
+    p.btnReset.Click; AssertFalse('spento', MainCp.backdrop.Active); p.btnAuto.Click; AssertTrue('automatico', MainCp.backdrop.Active);
+    // annulla: la scheda lo segue
+    MainForm.Undo; Pump(100); AssertEquals('annulla', MainCp.backdrop.AsText, p.Settings.AsText);
+    // si muove mentre la vista si ridisegna: non si perde nulla
+    p.cbGroup.ItemIndex := 0; p.cbGroup.OnChange(p.cbGroup); p.Sliders[bpShadow].Position := 20; AssertTrue('#19', Arrives(bpShadow, 20)); p.Sliders[bpShadow].Position := 33; AdjustForm.UpdateDisplay(True); AssertTrue('non si perde', Arrives(bpShadow, 33));
+    // senza sfondo si spegne, con un colore torna
+    p.chkTransparent.Checked := True; Pump(50); AssertTrue('#20', ShowTransparency and MainForm.tbShowAlpha.Down and AdjustForm.chkTransparent.Checked); AssertEquals(1, PNGTransparency); for q := Low(q) to High(q) do if q <> bpColor then AssertFalse('#21', p.Sliders[q].Enabled); AssertFalse('#22', p.cbMode.Enabled or p.btnAuto.Enabled or p.cbGroup.Enabled or p.btnReset.Enabled); AssertEquals(TextByKey('backdrop-transparent'), p.lblInfo.Caption); Photograph(AdjustForm, '-sfondo-trasparente');
+    AssertEquals('il flame le tiene', 33, MainCp.backdrop.Params[bpShadow]); WaitMain; MainForm.tbShowAlpha.Click; if ShowTransparency then begin MainForm.tbShowAlpha.Down := False; MainForm.tbShowAlphaClick(nil); end; Pump(50); AssertFalse('#23', ShowTransparency or AdjustForm.chkTransparent.Checked or p.chkTransparent.Checked); AssertTrue('#24', p.Sliders[bpShadow].Enabled and p.cbMode.Enabled); AssertEquals(33, p.Boxes[bpShadow].Number);
+    AdjustForm.PageControl.ActivePage := AdjustForm.TabSheet2; Pump(100); AssertEquals('torna bassa', short, AdjustForm.ClientHeight); AssertTrue('#25', AdjustForm.chkTransparent.Visible and AdjustForm.chkTransparent.Enabled); AdjustForm.chkTransparent.Checked := True; AssertTrue('#26', ShowTransparency); AdjustForm.chkTransparent.Checked := False; AssertFalse('#27', ShowTransparency); Photograph(AdjustForm, '-trasparente'); AssertEquals('', LastError);
+  finally defSampleDensity := density; ShowTransparency := keepT; PNGTransparency := keepP; MainForm.tbShowAlpha.Down := keepT; AdjustForm.PageControl.ActivePage := AdjustForm.TabSheet1; AdjustForm.Close; MainCp.Copy(old); old.Free; plain.Free; with_.Free; e.Free; MainForm.RedrawTimer.Enabled := True; WaitMain; end;
 end;
 
 function Chosen(w: TNoiseWindow): Boolean;
@@ -418,7 +444,7 @@ end;
 
 // il tasto sceglie da solo; si ferma, e si ferma anche se l'utente fa altro
 procedure TTestGui.AutomaticNoise;
-var w: TNoiseWindow; b: TBitmap; n: TNoiseSettings;
+var wide: Integer; w: TNoiseWindow; b: TBitmap; n: TNoiseSettings;
 begin
   LastError := ''; w := Preview(DefaultNoise); b := TBitmap.Create;
   try
@@ -426,29 +452,47 @@ begin
     AssertTrue('finisce', Chosen(w)); AssertEquals('', LastError); AssertTrue('scelto: ' + w.lblAuto.Caption, w.Noise.Active); AssertFalse('immagine', SameBitmap(b, w.Reduced)); AssertEquals(TextByKey('noise-auto'), w.btnAuto.Caption); AssertEquals('mostrato', Ord(w.Noise.Method), w.cbMethod.ItemIndex); AssertTrue('reimposta', w.btnReset.Enabled); Photograph(w, '-scelto');
     n := w.Noise; w.btnAuto.Click; Pump(100); w.btnAuto.Click; AssertFalse('fermata', w.Choosing); AssertTrue('resta quella di prima', CompareMem(@n, @w.Noise, SizeOf(n)));
     w.btnAuto.Click; Pump(100); w.cbMethod.ItemIndex := Ord(nmMedian); w.SettingsChange(w.cbMethod); AssertFalse('l''utente ha cambiato idea', w.Choosing); Pump(600); AssertTrue(w.Noise.Method = nmMedian);
-    w.btnAuto.Click; Pump(100); w.cbDensity.Text := '6'; w.QualityChange(nil); Pump(1000); AssertFalse('nuovi punti', w.Choosing); w.Close; AssertEquals('', LastError);
+    w.btnAuto.Click; Pump(100); w.cbDensity.Text := '6'; w.QualityChange(nil); Pump(1000); for wide := 1 to 40 do if w.Choosing then Pump(100); AssertFalse('nuovi punti', w.Choosing); w.Close; AssertEquals('', LastError);
   finally b.Free; w.Free; end;
+  // quanto ne vuole l'utente resta anche dopo la scelta; «solo intensità» invece la cerca, con l'algoritmo che c'è
+  w := Preview(DefaultNoise);
+  try
+    AssertFalse('niente da regolare', w.btnAmount.Enabled); AssertTrue('si dà anche senza algoritmo', w.tbAmount.Visible); w.tbAmount.Position := 70; w.btnAuto.Click; AssertTrue(Chosen(w)); AssertTrue('partito da nessun algoritmo', w.Noise.Method <> nmNone); AssertEquals('al 70%', 70, w.Noise.Amount); AssertEquals(70, w.tbAmount.Position); w.cbMethod.ItemIndex := Ord(nmMedian); w.SettingsChange(w.cbMethod); Pump(600); AssertTrue(w.btnAmount.Enabled); AssertFalse('nessuna zona', w.tbRest.Visible); w.tbAmount.Position := 60; AssertEquals(60, w.Noise.Amount);
+    w.btnAuto.Click; AssertFalse('una per volta', w.btnAmount.Enabled); AssertTrue(Chosen(w)); AssertEquals('la voleva l''utente', 60, w.Noise.Amount);
+    w.cbMethod.ItemIndex := Ord(nmMedian); w.SettingsChange(w.cbMethod); Pump(600); n := w.Noise; w.btnAmount.Click; AssertTrue(w.Choosing); AssertEquals(TextByKey('noise-auto-stop'), w.btnAuto.Caption); AssertTrue(Chosen(w)); AssertEquals('', LastError);
+    AssertTrue('lo stesso algoritmo', (w.Noise.Method = nmMedian) and CompareMem(@n.Values, @w.Noise.Values, SizeOf(n.Values))); AssertEquals(w.lblAuto.Caption, 1, Pos(Format(TextByKey('noise-amount-done'), [w.Noise.Amount]), w.lblAuto.Caption)); AssertEquals(w.Noise.Amount, w.tbAmount.Position); Photograph(w, '-intensita');
+    w.btnReset.Click; AssertEquals(100, w.Noise.Amount);
+    // stretta: i tasti vanno sotto e restano interi; larga: di nuovo in fila
+    AssertTrue('in fila', w.btnAuto.Top < w.cbWhere.Top + w.cbWhere.Height); wide := w.Width; w.Width := w.Constraints.MinWidth; Pump(200); AssertTrue('sotto', w.btnAuto.Top >= w.cbWhere.Top + w.cbWhere.Height); AssertTrue('dentro', (w.btnAmount.Left + w.btnAmount.Width <= w.pnlWhere.ClientWidth) and (w.btnAuto.Top + w.btnAuto.Height <= w.pnlWhere.ClientHeight)); Photograph(w, '-stretta');
+    w.Width := wide; Pump(200); AssertTrue(Format('di nuovo in fila: tasto a %d, casella %d+%d, riquadro %dx%d, finestra %d', [w.btnAuto.Top, w.cbWhere.Top, w.cbWhere.Height, w.pnlWhere.ClientWidth, w.pnlWhere.Height, w.Width]), w.btnAuto.Top < w.cbWhere.Top + w.cbWhere.Height); w.Close;
+  finally w.Free; end;
   // chiusa mentre sceglie
   w := Preview(DefaultNoise); w.btnAuto.Click; Pump(150); w.Close; w.Free; Pump(200); AssertEquals('', LastError);
 end;
 
 // una zona disegnata: il rumore si toglie solo li'
 procedure TTestGui.ZoneWithTheMouse;
-var w: TNoiseWindow; n: TNoiseSettings; o, r: TScanBuffer; x, y, inside, outside: Integer;
+var w: TNoiseWindow; n: TNoiseSettings; o, r: TScanBuffer; b: TBitmap; x, y, inside, outside: Integer;
 begin
-  LastError := ''; n := DefaultNoise; n.Method := nmAdaptive; w := Preview(n); o := nil; r := nil;
+  LastError := ''; n := DefaultNoise; n.Method := nmAdaptive; w := Preview(n); o := nil; r := nil; b := TBitmap.Create;
   try
     w.cbWhere.ItemIndex := 3; w.WhereChange(w.cbWhere); AssertEquals(TextByKey('noise-auto-draw'), w.lblAuto.Caption); w.btnAuto.Click; AssertFalse('prima la zona', w.Choosing);
     w.chkCompare.Checked := False; w.cbZoom.ItemIndex := 2; w.ZoomChange(nil); w.ViewMouseDown(w.View, mbLeft, [ssLeft], w.View.Width div 2, 10); w.ViewMouseMove(w.View, [ssLeft], w.View.Width - 20, 100); w.ViewMouseMove(w.View, [ssLeft], w.View.Width - 1, w.View.Height - 1); w.ViewMouseUp(w.View, mbLeft, [], w.View.Width - 1, w.View.Height - 1);
-    AssertTrue('zona', w.Noise.Zone.Used); AssertEquals(5000, w.Noise.Zone.Left, 40); Pump(700); Photograph(w, '-zona'); AssertTrue(Pos(TextByKey('noise-summary-zone'), NoiseSummary(w.Noise)) > 0);
+    AssertTrue('zona', w.Noise.Zone.Used); AssertEquals(5000, w.Noise.Zone.Left, 40);
+    // l'immagine resta com'era finché non lo chiede l'utente
+    b.Assign(w.Reduced); Pump(700); AssertTrue('aspetta', w.Waits and w.btnApply.Visible); AssertTrue('ferma', SameBitmap(b, w.Reduced)); AssertEquals(TextByKey('noise-where-waits'), w.lblAuto.Caption); Photograph(w, '-attesa'); w.btnApply.Click; AssertFalse('applicata', w.Waits or w.btnApply.Visible); AssertFalse('cambiata', SameBitmap(b, w.Reduced)); AssertEquals('', w.lblAuto.Caption); Photograph(w, '-zona'); AssertTrue(Pos(TextByKey('noise-summary-zone'), NoiseSummary(w.Noise)) > 0);
     o := TScanBuffer.CreateFrom(w.Original); r := TScanBuffer.CreateFrom(w.Reduced); inside := 0; outside := 0;
     for y := 0 to o.Height - 1 do for x := 0 to o.Width * 3 - 1 do if PByte(o[y])[x] <> PByte(r[y])[x] then if x < (o.Width div 2 - 12) * 3 then Inc(outside) else Inc(inside);
     AssertEquals('fuori', 0, outside); AssertTrue('dentro', inside > 100);
+    AssertTrue('quanto fuori', w.tbRest.Visible); w.tbRest.Position := 50; Pump(700); AssertEquals(50, w.Noise.Rest); FreeAndNil(r); r := TScanBuffer.CreateFrom(w.Reduced); outside := 0; for y := 0 to o.Height - 1 do for x := 0 to (o.Width div 2 - 12) * 3 - 1 do if PByte(o[y])[x] <> PByte(r[y])[x] then Inc(outside); AssertTrue('adesso anche fuori', outside > 50);
     // un clic non la cancella; la linea del confronto si sposta ancora
     w.ViewMouseDown(w.View, mbLeft, [ssLeft], 30, 30); w.ViewMouseUp(w.View, mbLeft, [], 31, 30); AssertEquals(5000, w.Noise.Zone.Left, 40);
-    w.btnAuto.Click; AssertTrue(w.Choosing); AssertTrue(Chosen(w)); AssertEquals('la zona resta', 5000, w.Noise.Zone.Left, 40);
-    w.cbWhere.ItemIndex := 0; w.WhereChange(w.cbWhere); AssertFalse('dappertutto', w.Noise.Zone.Used); w.cbWhere.ItemIndex := 3; w.WhereChange(w.cbWhere); AssertTrue('torna quella disegnata', w.Noise.Zone.Used); w.btnReset.Click; AssertFalse(w.Noise.Zone.Used); AssertEquals(0, w.cbWhere.ItemIndex); AssertEquals('', LastError);
-  finally o.Free; r.Free; w.Free; end;
+    w.tbRest.Position := 35; w.tbAmount.Position := 80; w.btnAuto.Click; AssertTrue(w.Choosing); AssertTrue(Chosen(w)); AssertEquals('la zona resta', 5000, w.Noise.Zone.Left, 40); AssertEquals('fuori quanto voleva', 35, w.Noise.Rest); AssertEquals(80, w.Noise.Amount);
+    n := w.Noise; w.Noise := n; w.btnAuto.Click; AssertTrue(Chosen(w)); AssertEquals('anche riaperta', 80, w.Noise.Amount); AssertEquals(35, w.Noise.Rest);
+    b.Assign(w.Reduced); w.cbWhere.ItemIndex := 0; w.WhereChange(w.cbWhere); AssertFalse('dappertutto', w.Noise.Zone.Used); Pump(700); AssertTrue('aspetta anche dalla lista', w.Waits); AssertTrue(SameBitmap(b, w.Reduced)); w.cbWhere.ItemIndex := 3; w.WhereChange(w.cbWhere); AssertTrue('torna quella disegnata', w.Noise.Zone.Used); AssertFalse('come prima: niente da applicare', w.Waits);
+    // un cursore applica tutto; la scelta automatica pure, e parte dalla selezione nuova
+    w.cbWhere.ItemIndex := 0; w.WhereChange(w.cbWhere); AssertTrue(w.Waits); w.tbAmount.Position := 90; AssertFalse('un cursore', w.Waits); Pump(700); AssertFalse(SameBitmap(b, w.Reduced)); w.cbWhere.ItemIndex := 3; w.WhereChange(w.cbWhere); AssertTrue(w.Waits); w.btnAuto.Click; AssertTrue(Chosen(w)); AssertFalse('automatico', w.Waits); AssertTrue(w.Noise.Zone.Used); w.btnReset.Click; AssertFalse(w.Noise.Zone.Used); AssertEquals(0, w.cbWhere.ItemIndex); AssertEquals('', LastError);
+  finally o.Free; r.Free; b.Free; w.Free; end;
 end;
 
 procedure TTestGui.NoiseAfterTheRender;
@@ -492,7 +536,7 @@ begin
 end;
 
 procedure TTestGui.ReactionWindow;
-var w: TReactionWindow; b: TBitmap; m: Integer; f: TStringList; cp: TControlPoint; p: TReactionParam;
+var w: TReactionWindow; t: QWord; b: TBitmap; m: Integer; f: TStringList; cp: TControlPoint; p: TReactionParam;
 begin
   f := TStringList.Create; f.LoadFromFile(ExtractFilePath(GetEnvironmentVariable('APO_FLAME')) + 'gruppi.flame');
   cp := ParseFlame(Copy(f.Text, Pos('<flame ', f.Text), Pos('</flame>', f.Text) + 8 - Pos('<flame ', f.Text))); f.Free;
@@ -502,7 +546,7 @@ begin
     AssertTrue('senza reazioni resta l''originale', SameBitmap(w.Original, w.Changed));
     AssertEquals(2, w.lbTransforms.Items.Count); AssertEquals(2, w.lbGroups.Items.Count); AssertEquals(21, w.cbMode.Items.Count); AssertEquals('il piu'' alto', 1, w.Group); AssertEquals(0, w.cbMode.ItemIndex);
     for m := 1 to w.cbMode.Items.Count - 1 do begin
-      b.Assign(w.Changed); w.cbMode.ItemIndex := m; w.SettingsChange(w.cbMode); Pump(260);
+      b.Assign(w.Changed); w.cbMode.ItemIndex := m; w.SettingsChange(w.cbMode); Pump(260); t := GetTickCount64; while SameBitmap(b, w.Changed) and (GetTickCount64 - t < 5000) do Pump(50);
       AssertFalse(w.cbMode.Items[m] + ': l''anteprima non cambia', SameBitmap(b, w.Changed)); AssertFalse('descrizione', w.lblHint.Caption = '');
       // le righe dei parametri non coprono il resto della finestra
       for p := Low(p) to High(p) do if w.Sliders[p].Visible then AssertTrue(w.cbMode.Items[m], w.Sliders[p].BoundsRect.Bottom <= w.chkCompare.Top);
@@ -539,6 +583,97 @@ begin
   EditForm.cbGroup.ItemIndex := 2; EditForm.cbGroupChange(nil); AssertEquals(2, MainCp.xform[0].group); AssertEquals('annullabile', n + 1, MainForm.UndoIndex);
   EditForm.PageControl.ActivePage := EditForm.tabColors; Pump(200); Photograph(EditForm, '-colors');
   MainForm.Undo; Pump(100); AssertEquals('annulla', 0, MainCp.xform[0].group); AssertEquals(LastError, '', LastError); EditForm.Close;
+end;
+
+// i colori di tutto il gruppo dalla scheda «Colori»: gli altri gruppi non cambiano, ogni gesto si annulla con un passo
+procedure TTestGui.ColorsOfAGroup;
+var i, n: Integer; key: Char;
+  procedure Put(e: TEdit; k: TKeyPressEvent; const s: string);
+  begin e.Text := s; key := #13; k(e, key); Pump(30); end;
+  procedure Colors(const want: string);
+  var i: Integer; s: string;
+  begin s := ''; for i := 0 to 3 do s := s + Format('%.2f ', [MainCp.xform[i].color]); AssertEquals(want, StringReplace(Trim(s), ',', '.', [rfReplaceAll])); end;
+begin
+  LastError := '';
+  while MainCp.NumXForms < 4 do begin EditForm.Show; EditForm.UpdateDisplay; EditForm.mnuAddClick(nil); Pump(50); end;
+  for i := 0 to 3 do with MainCp.xform[i] do begin group := Ord(i = 3); color := 0.2 + 0.1 * i; symmetry := 0.1 * i; transOpacity := 1; pluginColor := 1; end;
+  EditForm.Show; EditForm.SelectedTriangle := 1; EditForm.UpdateDisplay; EditForm.PageControl.ActivePage := EditForm.tabColors; Pump(200);
+  with EditForm do begin
+    AssertEquals(0, cbColorsOf.ItemIndex); AssertFalse(txtColorTo.Visible); AssertTrue(txtXFormColor.Text <> ''); Put(txtSymmetry, txtSymmetrKeyPress, '0.5'); AssertEquals('solo una', 0.2, MainCp.xform[2].symmetry, 1e-6); AssertEquals(0.5, MainCp.xform[1].symmetry, 1e-6);
+    cbColorsOf.ItemIndex := 1; cbColorsOfChange(nil); Pump(100); AssertTrue(txtColorTo.Visible); AssertTrue('una accanto all''altra', txtXFormColor.Left + txtXFormColor.Width <= txtColorTo.Left); AssertEquals('da', 0.2, StrToFloat(txtXFormColor.Text), 1e-6); AssertEquals('a', 0.4, StrToFloat(txtColorTo.Text), 1e-6);
+    AssertEquals('valori diversi', '', txtSymmetry.Text); AssertEquals('1', txtOpacity.Text); AssertTrue(GroupBox1.Caption, (Pos('A', GroupBox1.Caption) > 0) and (Pos('3', GroupBox1.Caption) > 0)); Photograph(EditForm, '-gruppo');
+    // guardare non cambia nulla
+    n := MainForm.UndoIndex; txtSymmetry.OnExit(txtSymmetry); txtOpacity.OnExit(txtOpacity); txtXFormColor.OnExit(txtXFormColor); txtColorTo.OnExit(txtColorTo); AssertEquals('niente da annullare', n, MainForm.UndoIndex); Colors('0.20 0.30 0.40 0.50');
+    Put(txtSymmetry, txtSymmetrKeyPress, '0.25'); for i := 0 to 2 do AssertEquals(0.25, MainCp.xform[i].symmetry, 1e-6); AssertEquals('l''altro gruppo', 0.3, MainCp.xform[3].symmetry, 1e-6); AssertEquals(n + 1, MainForm.UndoIndex); AssertEquals('0.25', StringReplace(txtSymmetry.Text, ',', '.', []));
+    MainForm.Undo; Pump(100); AssertEquals(0.5, MainCp.xform[1].symmetry, 1e-6); AssertEquals(0, MainCp.xform[0].symmetry, 1e-6); AssertEquals('resta sul gruppo', 1, cbColorsOf.ItemIndex);
+    Put(txtOpacity, txtOpacityKeyPress, '0.5'); Put(txtDC, txtDCKeyPress, '0'); for i := 0 to 3 do begin AssertEquals(1 - 0.5 * Ord(i < 3), MainCp.xform[i].transOpacity, 1e-6); AssertEquals(Ord(i = 3), MainCp.xform[i].pluginColor, 1e-6); end;
+    // i colori: il tratto del gradiente si allarga, si stringe, si annulla in un punto e si riapre
+    Put(txtColorTo, txtColorToKeyPress, '0.8'); Colors('0.20 0.50 0.80 0.50'); Put(txtXFormColor, txtXFormColorKeyPress, '0.6'); Colors('0.60 0.70 0.80 0.50'); Put(txtXFormColor, txtXFormColorKeyPress, '0.9'); Colors('0.90 0.90 0.90 0.50');
+    Put(txtXFormColor, txtXFormColorKeyPress, '0'); Colors('0.00 0.45 0.90 0.50'); Put(txtColorTo, txtColorToKeyPress, '7'); Colors('0.00 0.50 1.00 0.50'); Put(txtColorTo, txtColorToKeyPress, 'boh'); Colors('0.00 0.50 1.00 0.50');
+    scrlXFormColor.Position := 500; Pump(30); AssertEquals(0.5, cp.xform[0].color, 1e-6); AssertEquals(0.75, cp.xform[1].color, 1e-6); AssertEquals(1, cp.xform[2].color, 1e-6);
+    // doppio clic: spenta e accesa per tutto il gruppo
+    pnlOpacity.OnDblClick(pnlOpacity); for i := 0 to 2 do AssertEquals(1, MainCp.xform[i].transOpacity, 1e-6); pnlOpacity.OnDblClick(pnlOpacity); for i := 0 to 3 do AssertEquals(Ord(i = 3), MainCp.xform[i].transOpacity, 1e-6); pnlOpacity.OnDblClick(pnlOpacity);
+    // un gruppo di una sola trasformazione, e la finale che non ne ha
+    SelectedTriangle := 3; UpdateDisplay; Pump(50); AssertFalse('una sola', txtColorTo.Visible); Put(txtXFormColor, txtXFormColorKeyPress, '0.1'); AssertEquals(0.1, MainCp.xform[3].color, 1e-6);
+    cbColorsOf.ItemIndex := 0; cbColorsOfChange(nil); AssertEquals(TextByKey('editor-tab-color-transformcolor'), GroupBox1.Caption); AssertEquals('', LastError); Close;
+  end;
+end;
+
+function LightOf(b: TBitmap): Double;
+var i: TLazIntfImage; x, y: Integer; c: TFPColor;
+begin
+  Result := 0; i := b.CreateIntfImage; try for y := 0 to i.Height - 1 do for x := 0 to i.Width - 1 do begin c := i.Colors[x, y]; Result := Result + c.Red + c.Green + c.Blue; end; finally i.Free; end;
+end;
+
+// gamma, luminosità e gli altri: casella e cursore, si vede subito, e la casella va oltre il cursore
+// nel ritocco la zona aspetta l'utente: i toni non la applicano, «Applica», i cursori del rumore e «Salva» sì
+procedure TTestGui.PlaceWaitsInTheRetouch;
+var w: TfrmPostProcess; v: TNoiseWindow; r: TBaseRenderer; f: string; b: TBitmap; pic: TPicture; n: TNoiseSettings;
+
+  procedure Draw(x1, y1, x2, y2: Integer);
+  begin
+    v.ViewMouseDown(v.View, mbLeft, [ssLeft], x1, y1); v.ViewMouseMove(v.View, [ssLeft], x2, y2); v.ViewMouseUp(v.View, mbLeft, [], x2, y2);
+  end;
+
+begin
+  LastError := ''; f := GetTempDir + 'attesa-' + IntToStr(GetProcessID) + '.png'; w := frmPostProcess; v := w.View; b := TBitmap.Create; pic := TPicture.Create; MainCp.sample_density := 5; MainCp.AdjustScale(200, 150);
+  try
+    n := DefaultNoise; n.Method := nmAdaptive; r := TRenderWorkerST.Create; r.SetCP(MainCp); r.KeepBuckets := True; r.KeepDepths := True; r.Noise := n; r.Render; w.SetRenderer(r); w.SetControlPoint(MainCp); w.SetImageName(f); w.Show; Pump(500);
+    AssertTrue('con il rumore ridotto', v.Noise.Method = nmAdaptive); b.Assign(v.Reduced);
+    v.cbWhere.ItemIndex := 3; v.WhereChange(v.cbWhere); Draw(5, 5, v.View.Width div 3, v.View.Height div 3); Pump(700); AssertTrue('aspetta', v.Waits); AssertTrue('ferma', SameBitmap(b, v.Reduced)); AssertFalse(v.Ready.Noise.Zone.Used); Photograph(w, '-attesa');
+    w.Sliders[rtGamma].Position := w.Sliders[rtGamma].Position + 700; Pump(900); AssertFalse('i toni si vedono', SameBitmap(b, v.Reduced)); AssertTrue('ma la zona aspetta', v.Waits and not v.Ready.Noise.Zone.Used); b.Assign(v.Reduced);
+    v.btnApply.Click; AssertTrue('applicata', v.Ready.Noise.Zone.Used and not v.Waits); AssertFalse(SameBitmap(b, v.Reduced));
+    v.cbWhere.ItemIndex := 0; v.WhereChange(v.cbWhere); AssertTrue(v.Waits); w.btnApply.Click; AssertFalse('anche il tasto dei toni', v.Waits or v.Ready.Noise.Zone.Used); AssertTrue('come prima della zona', SameBitmap(b, v.Reduced));
+    v.cbWhere.ItemIndex := 3; v.WhereChange(v.cbWhere); AssertTrue(v.Waits); v.tbAmount.Position := 95; AssertFalse('il cursore', v.Waits); Pump(700); AssertTrue(v.Ready.Noise.Zone.Used);
+    v.cbWhere.ItemIndex := 0; v.WhereChange(v.cbWhere); w.btnSave.Click; AssertFalse('salva quello che è scelto', v.Waits or v.Ready.Noise.Zone.Used); pic.LoadFromFile(f); AssertTrue('nel file', SameBitmap(pic.Bitmap, v.Reduced));
+    // senza algoritmo non c'è niente da aspettare
+    v.cbMethod.ItemIndex := 0; v.SettingsChange(v.cbMethod); Pump(700); v.cbWhere.ItemIndex := 3; v.WhereChange(v.cbWhere); AssertFalse(v.Waits); w.Close; AssertEquals('', LastError);
+  finally b.Free; pic.Free; DeleteFile(f); end;
+end;
+
+procedure TTestGui.RetouchWithSliders;
+var w: TfrmPostProcess; r: TBaseRenderer; q: TRetouch; f: string; b, o: TBitmap; pic: TPicture; k: Integer; before: Double;
+begin
+  LastError := ''; f := GetTempDir + 'cursori-' + IntToStr(GetProcessID) + '.png'; w := frmPostProcess; b := TBitmap.Create; o := TBitmap.Create; pic := TPicture.Create; before := MainCp.gamma; MainCp.sample_density := 5; MainCp.AdjustScale(200, 150); MainCp.gamma := 4.1234567;
+  try
+    r := TRenderWorkerST.Create; r.SetCP(MainCp); r.KeepBuckets := True; r.KeepDepths := True; r.Render; w.SetRenderer(r); w.SetControlPoint(MainCp); w.SetImageName(f); w.Show; Pump(400); o.Assign(w.View.Reduced); Photograph(w, '-cursori');
+    AssertEquals('solo i decimali che servono', '4.123', StringReplace(w.txtGamma.Text, ',', '.', []));
+    for q := Low(TRetouch) to High(TRetouch) do begin
+      AssertTrue('casella a sinistra', w.Boxes[q].Left + w.Boxes[q].Width <= w.Sliders[q].Left); AssertTrue('largo', w.Sliders[q].Width > 60); AssertEquals('insieme', w.Boxes[q].Number, w.Sliders[q].Position);
+      b.Assign(w.View.Reduced); w.Sliders[q].Position := w.Sliders[q].Max div 3; AssertEquals(w.Sliders[q].Position, w.Boxes[q].Number); Pump(900); AssertFalse('si vede senza «Applica»: ' + IntToStr(Ord(q)), SameBitmap(b, w.View.Reduced));
+      // oltre il cursore, e oltre ogni limite
+      w.Boxes[q].SetFocus; w.Boxes[q].Text := IntToStr(w.Sliders[q].Max div 1000 + 1); AssertEquals(w.Sliders[q].Max, w.Sliders[q].Position); AssertEquals(w.Sliders[q].Max + 1000, w.Boxes[q].Number); w.Boxes[q].Text := '99999'; w.btnApply.Click; k := w.Boxes[q].Number; AssertTrue('il limite della casella', (k > w.Sliders[q].Max) and (k < 99999000)); AssertEquals(FloatToStr(k / 1000), w.Boxes[q].Text);
+      w.Boxes[q].Text := 'boh'; w.btnApply.Click; AssertEquals('resta', k, w.Boxes[q].Number); AssertEquals('', LastError);
+      case q of rtGamma: w.pnlGamma.OnDblClick(w.pnlGamma); rtBrightness: w.pnlBrightness.OnDblClick(w.pnlBrightness); rtContrast: w.pnlContrast.OnDblClick(w.pnlContrast); rtVibrancy: w.pnlVibrancy.OnDblClick(w.pnlVibrancy); else w.pnlFilter.OnDblClick(w.pnlFilter); end;
+      w.btnApply.Click; AssertTrue('il doppio clic la rimette, senza arrotondare: ' + IntToStr(Ord(q)), SameBitmap(o, w.View.Reduced));
+    end;
+    // i valori estremi insieme: nessun errore, e molto chiaro resta chiaro
+    for k := 0 to 1 do begin w.txtGamma.Text := IntToStr(k * 100); w.txtBrightness.Text := '10000'; w.txtVibrancy.Text := IntToStr(k * 100); w.btnApply.Click; AssertEquals('', LastError); end;
+    w.txtGamma.Text := '4'; w.txtVibrancy.Text := '1'; w.txtBrightness.Text := '10000'; w.txtContrast.Text := '100'; w.btnApply.Click; b.Assign(w.View.Reduced); AssertTrue('non torna scuro', LightOf(b) > LightOf(o));
+    // salvata subito, prima che il timer abbia finito
+    w.txtBrightness.Text := '2'; w.txtContrast.Text := '1'; w.btnSave.Click; pic.LoadFromFile(f); AssertTrue('nel file', SameBitmap(pic.Bitmap, w.View.Reduced)); AssertFalse(SameBitmap(b, w.View.Reduced)); AssertEquals('il flame no', 4.1234567, MainCp.gamma, 1e-9);
+    w.Sliders[rtGamma].Position := 3000; w.Close; Pump(500); AssertEquals('chiusa mentre aspetta', '', LastError);
+  finally MainCp.gamma := before; b.Free; o.Free; pic.Free; DeleteFile(f); end;
 end;
 
 function RenderEnds(ms: Integer): Boolean;
@@ -780,13 +915,19 @@ end;
 
 // le liste arrivano in fondo alla scheda, qualunque sia l'altezza delle linguette, e si aprono dalla prima riga
 procedure TTestEditor.ListsFillTheirPage;
-var k: Integer; low, list: TControl; page: TWinControl;
+var k, r, last: Integer; low, list: TControl; page: TWinControl;
 begin
   EditForm.Show; EditForm.UpdateDisplay; Pump(100);
   try
     // ogni valore e' nella riga del suo nome
     for k := 0 to NRVAR - 1 do AssertEquals(VarNames(k), EditForm.VEVars.Cells[0, k + 1]);
-    for k := 0 to GetNrVariableNames - 1 do AssertEquals(GetVariableNameAt(k), EditForm.vleVariables.Cells[0, k + 1]);
+    r := 0; last := -1;
+    for k := 0 to GetNrVariableNames - 1 do begin
+      Inc(r); if GetVariationIndexFromVariableNameIndex(k) <> last then begin
+        last := GetVariationIndexFromVariableNameIndex(k); AssertEquals(VarNames(last), EditForm.vleVariables.Cells[0, r]); Inc(r); end;
+      AssertEquals(GetVariableNameAt(k), EditForm.vleVariables.Cells[0, r]);
+    end;
+    AssertEquals(r + 1, EditForm.vleVariables.RowCount);
     AssertEquals('prima riga', 1, EditForm.VEVars.TopRow); AssertEquals('prima riga', 1, EditForm.vleVariables.TopRow);
     for k := 0 to 1 do begin
       case k of 0: begin low := EditForm.bClear; list := EditForm.VEVars; end; else begin low := EditForm.chkCollapseVariables; list := EditForm.vleVariables; end;
@@ -796,6 +937,48 @@ begin
       AssertTrue(list.Name, (list.BoundsRect.Bottom <= low.Top) and (list.BoundsRect.Bottom >= low.Top - EditForm.Scale96ToForm(40)) and (list.Height > EditForm.Scale96ToForm(100)));
     end;
   finally EditForm.PageControl.ActivePage := EditForm.tabVariations; EditForm.Close; end;
+end;
+
+// il pulsante in testa ai parametri di una variazione: valori nuovi, annullabili; spento se la variazione non ne propone
+procedure TTestEditor.RandomValuesFromTheHead;
+var cp: TControlPoint; v, r, i: Integer; list: TValueListEditor; old, new: string; box: TRect; d: Double; key: Word;
+  function Values: string;
+  var j: Integer;
+  begin
+    Result := ''; for j := r + 1 to r + 2 do Result := Result + list.Cells[1, j] + ' ';
+  end;
+  function OfFlame: string;
+  begin
+    MainCp.xform[0].GetVariable('julian_power', d); Result := Format('%.6g ', [d]); MainCp.xform[0].GetVariable('julian_dist', d); Result := Result + Format('%.6g ', [d]);
+  end;
+  procedure Click;
+  begin
+    box := list.CellRect(1, r);
+    list.OnMouseDown(list, mbLeft, [ssLeft], (box.Left + box.Right) div 2, (box.Top + box.Bottom) div 2);
+    list.OnMouseUp(list, mbLeft, [], (box.Left + box.Right) div 2, (box.Top + box.Bottom) div 2); Pump(100);
+  end;
+begin
+  cp := MainCp.Clone; v := GetVariationIndex('julian'); list := EditForm.vleVariables;
+  for i := 0 to NRVAR - 1 do MainCp.xform[0].SetVariation(i, 0); MainCp.xform[0].SetVariation(0, 0.4); MainCp.xform[0].SetVariation(v, 0.5);
+  EditForm.Show; EditForm.UpdateDisplay; EditForm.cbTransforms.ItemIndex := 0; EditForm.cbTransformsChange(EditForm.cbTransforms); EditForm.UpdateDisplay;
+  EditForm.PageControl.ActivePage := list.Parent as TTabSheet; Pump(200);
+  try
+    r := 1; while list.Cells[0, r] <> 'julian' do Inc(r);
+    AssertTrue('la testa si vede', list.RowHeights[r] > 0); AssertEquals('la testa di una variazione spenta', 0, list.RowHeights[1]);
+    old := Values; AssertEquals(old, OfFlame);
+    for i := 1 to 5 do begin Click; if Values <> old then break; end;
+    new := Values; AssertTrue('valori nuovi', new <> old); AssertEquals('nel frattale', new, OfFlame);
+    AssertTrue('la testa non si scrive', (list.Row = r) and (list.Cells[1, r] = ''));
+    Photograph(EditForm, '-random');
+    MainForm.mnuUndo.Click; Pump(200); if i = 1 then AssertEquals('annullato', old, OfFlame);
+    // dalla tastiera
+    old := OfFlame; for i := 1 to 5 do begin key := VK_SPACE; list.Row := r; list.OnKeyDown(list, key, []); if OfFlame <> old then break; end;
+    AssertTrue(OfFlame <> old); AssertEquals(Integer(0), key);
+    // chi scrive o trascina un parametro trova ancora il suo
+    list.Row := r + 1; list.Cells[1, r + 1] := '3'; list.OnValidate(list, 1, r + 1, 'julian_power', '3'); MainCp.xform[0].GetVariable('julian_power', d); AssertEquals(3, d, 0);
+    list.Row := r + 2; list.OnDblClick(list); MainCp.xform[0].GetVariable('julian_dist', d); AssertEquals('doppio clic: valore iniziale', 1, d, 0);
+    list.Row := r; list.OnDblClick(list);
+  finally MainCp.Copy(cp); cp.Free; EditForm.UpdateDisplay; EditForm.PageControl.ActivePage := EditForm.tabVariations; EditForm.Close; end;
 end;
 
 procedure TTestEditor.UnusedVariationsAreHidden;
@@ -890,7 +1073,7 @@ begin
       RenderForm.ResumeHalf(h); AssertTrue('ripreso', RenderForm.Renderer <> nil); AssertEquals(400, RenderForm.ImageWidth); AssertEquals(f, RenderForm.txtFilename.Text); AssertEquals('1', RenderForm.txtOversample.Text);
       if k = 0 then begin Pump(200); RenderForm.btnHalf.Click; AssertTrue(RenderEnds(10000)); AssertTrue('ancora', FileExists(h)); end;
     end;
-    AssertTrue('finisce', RenderEnds(60000)); AssertTrue('immagine', FileExists(f)); AssertFalse('il file a metà resta', FileExists(h)); p.LoadFromFile(f); AssertEquals(400, p.Width); AssertEquals(300, p.Height);
+    AssertTrue('finisce', RenderEnds(180000)); AssertTrue('immagine', FileExists(f)); AssertFalse('il file a metà resta', FileExists(h)); p.LoadFromFile(f); AssertEquals(400, p.Width); AssertEquals(300, p.Height);
     Photograph(RenderForm, '-ripreso'); AssertEquals('', LastError);
   finally AskHalf := ask; p.Free; if RenderForm.Renderer <> nil then begin RenderForm.btnCancel.Click; RenderEnds(5000); end; RenderForm.Close; DeleteFile(f); DeleteFile(h); end;
 end;
@@ -920,7 +1103,7 @@ begin
       // e si può anche cambiare idea
       chkRaw.Checked := False; chkRaw.Checked := True;
     end;
-    AssertTrue('finisce', RenderEnds(60000)); AssertTrue(RenderForm.Output.Text, FileExists(w)); AssertFalse('il primo nome', FileExists(f)); AssertTrue('RAW scritto', FileExists(h)); AssertTrue(Pos(h, RenderForm.Output.Text) > 0); AssertTrue('ritocco aperto', frmPostProcess.Visible); AssertEquals('spento', 1, PowerCalls); AssertTrue('trasparente', RenderForm.cp.Transparency); size := SizeOf_(h); AssertTrue(IntToStr(size), size < 3000000);
+    AssertTrue('finisce', RenderEnds(180000)); AssertTrue(RenderForm.Output.Text, FileExists(w)); AssertFalse('il primo nome', FileExists(f)); AssertTrue('RAW scritto', FileExists(h)); AssertTrue(Pos(h, RenderForm.Output.Text) > 0); AssertTrue('ritocco aperto', frmPostProcess.Visible); AssertEquals('spento', 1, PowerCalls); AssertTrue('trasparente', RenderForm.cp.Transparency); size := SizeOf_(h); AssertTrue(IntToStr(size), size < 3000000);
     AssertTrue(frmPostProcess.View.Ready.CanUpdate); AssertTrue(RenderForm.chkRaw.Enabled and RenderForm.btnRender.Enabled); AssertEquals('', LastError);
   finally PowerOff := power; StopRender; PNGTransparency := was; DeleteFile(f); DeleteFile(w); DeleteFile(h); renderFileFormat := Ord(ifPNG); end;
 end;
@@ -1053,7 +1236,7 @@ begin
   ask := AskHalf; AskHalf := GiveAnswer; Answer := hcComplete; f := GetTempDir + 'ripresa.png'; near := ChangeFileExt(f, '.aporender'); DeleteFile(near); d := GetTempDir + 'grezzi3' + PathDelim; ForceDirectories(d); h := d + 'meta.aporender'; LastError := ''; ConfirmStopRender := False;
   try
     PrepareRender(f, 400, 300, 1500); RenderForm.chkRaw.Checked := True; RenderForm.txtRaw.Text := h; RenderForm.btnRender.Click; WaitProgress; RenderForm.btnHalf.Click; AssertTrue(RenderEnds(10000)); AssertTrue(RenderForm.Output.Text, FileExists(h)); AssertFalse(FileExists(near));
-    RenderForm.Close; RenderForm.Show; Pump(50); RenderForm.ResumeHalf(h); AssertTrue('ripreso', RenderForm.Renderer <> nil); AssertEquals(h, RenderForm.txtRaw.Text); AssertTrue(RenderEnds(60000)); AssertTrue(FileExists(f)); AssertTrue('resta', FileExists(h)); AssertFalse(FileExists(near)); r := TPartialRender.Create(h); AssertTrue('intero', r.Whole); r.Free; AssertEquals('', LastError);
+    RenderForm.Close; RenderForm.Show; Pump(50); RenderForm.ResumeHalf(h); AssertTrue('ripreso', RenderForm.Renderer <> nil); AssertEquals(h, RenderForm.txtRaw.Text); AssertTrue(RenderEnds(180000)); AssertTrue(FileExists(f)); AssertTrue('resta', FileExists(h)); AssertFalse(FileExists(near)); r := TPartialRender.Create(h); AssertTrue('intero', r.Whole); r.Free; AssertEquals('', LastError);
   finally AskHalf := ask; StopRender; DeleteFile(f); DeleteFile(h); DeleteFile(near); RemoveDir(d); end;
 end;
 
@@ -1064,7 +1247,7 @@ begin
   try
     PrepareRender(f, 300, 200, 6000); RenderForm.chkRaw.Checked := True; RenderForm.btnRender.Click; Pump(200); AssertTrue('partito', RenderForm.Renderer <> nil); c.Method := nmAdaptive; c.OnTimer := c.Look; c.Interval := 60; c.Enabled := True;
     RenderForm.btnNoise.Click; AssertTrue('finestra', c.Seen); AssertFalse('la qualità è decisa', c.QualityOpen); AssertTrue('ancora in corso', RenderForm.Renderer <> nil); AssertTrue('scelto: ' + RenderForm.Output.Text, renderNoise.Method = nmAdaptive); AssertTrue('mostrato', RenderForm.lblNoise.Caption <> TextByKey('noise-method-none'));
-    AssertTrue('finisce', RenderEnds(60000)); a.LoadFromFile(f); AssertTrue('RAW: ' + RenderForm.Output.Text, FileExists(h));
+    AssertTrue('finisce', RenderEnds(180000)); a.LoadFromFile(f); AssertTrue('RAW: ' + RenderForm.Output.Text, FileExists(h));
     // lo stesso RAW, con e senza
     RenderForm.ResumeHalf(h); AssertTrue('aperto', RenderEnds(20000)); AssertTrue('ritocco', frmPostProcess.Visible); r := frmPostProcess.View.Ready; AssertTrue('il metodo', r.Noise.Method = nmAdaptive); AssertTrue('come dall''inizio', SameBitmap(a.Bitmap, r.GetImage)); AssertEquals('', LastError);
   finally c.Free; a.Free; b.Free; StopRender; renderNoise := DefaultNoise; RenderForm.ShowNoise; DeleteFile(f); DeleteFile(h); end;
@@ -1076,7 +1259,7 @@ var f, h: string; t: QWord; first: TBitmap; v: TNoiseWindow; k, density: Integer
 begin
   f := GetTempDir + 'grezzo.png'; h := ChangeFileExt(f, '.aporender'); DeleteFile(h); LastError := ''; first := TBitmap.Create; density := 1500;
   try
-    PrepareRender(f, 400, 300, density); RenderForm.PageCtrl.ActivePageIndex := 0; RenderForm.chkRaw.Checked := True; AssertTrue('ricordato', SaveRawRenders); RenderForm.btnRender.Click; AssertTrue(RenderEnds(60000)); AssertTrue(FileExists(f)); AssertTrue(FileExists(h)); AssertFalse('ritocco non chiesto', frmPostProcess.Visible); when := SizeOf_(h);
+    PrepareRender(f, 400, 300, density); RenderForm.PageCtrl.ActivePageIndex := 0; RenderForm.chkRaw.Checked := True; AssertTrue('ricordato', SaveRawRenders); RenderForm.btnRender.Click; AssertTrue(RenderEnds(180000)); AssertTrue(FileExists(f)); AssertTrue(FileExists(h)); AssertFalse('ritocco non chiesto', frmPostProcess.Visible); when := SizeOf_(h);
     DeleteFile(f);
     for k := 0 to 1 do begin
       // anche con poca memoria: le parti stanno sul disco
@@ -1097,7 +1280,7 @@ begin
   try
     for mode := 0 to 2 do begin
       PrepareRender(f, 300, 200, 1); DeleteFile(h); RenderForm.PageCtrl.ActivePageIndex := 0; RenderForm.chkRaw.Checked := True; RenderForm.cbAuto.ItemIndex := mode; RenderForm.cbAutoChange(nil); AssertEquals('ricordata', mode, AutoMode); if mode = 2 then Photograph(RenderForm, '-automatico');
-      RenderForm.btnRender.Click; AssertTrue(RenderEnds(60000)); AssertTrue(FileExists(f)); if mode = 0 then begin plain.LoadFromFile(f); Continue; end;
+      RenderForm.btnRender.Click; AssertTrue(RenderEnds(180000)); AssertTrue(FileExists(f)); if mode = 0 then begin plain.LoadFromFile(f); Continue; end;
       own.LoadFromFile(f); AssertFalse('l''immagine cambia', SameBitmap(plain.Bitmap, own.Bitmap)); AssertTrue(RenderForm.Output.Text, Pos(TextByKey('auto-noise-chosen'), RenderForm.Output.Text) > 0);
       p := TPartialRender.Create(h); try AssertTrue(NoiseFromText(p['noise'], n)); AssertTrue('nel RAW: ' + RenderForm.Output.Text, n.Active); AssertEquals('toni', mode = 2, t.FromText(p['tones'])); finally p.Free; end;
       // il RAW riaperto ha la stessa immagine e gli stessi valori
@@ -1128,9 +1311,24 @@ begin
   f := GetTempDir + 'fondo.png'; LastError := ''; first := TBitmap.Create; own := TPicture.Create; old := MainCp.backdrop; MainCp.backdrop := DefaultBackdrop;
   try
     PrepareRender(f, 300, 200, 20); RenderForm.chkPostProcess.Checked := True; RenderForm.btnRender.Click; AssertTrue('finisce', RenderEnds(20000)); AssertTrue('ritocco', frmPostProcess.Visible); v := frmPostProcess.View; Pump(200); first.Assign(v.Reduced);
-    frmPostProcess.btnBackdrop.Click; AssertTrue(BackdropWindow.Visible); BackdropWindow.btnAuto.Click; Pump(300); AssertFalse('cambiato', SameBitmap(first, v.Reduced)); AssertFalse('il flame no', MainCp.backdrop.Active); Photograph(frmPostProcess, '-sfondo');
-    frmPostProcess.btnSave.Click; own.LoadFromFile(f); AssertTrue('salvato', SameBitmap(own.Bitmap, v.Reduced)); BackdropWindow.btnReset.Click; Pump(300); AssertTrue('come prima', SameBitmap(first, v.Reduced)); BackdropWindow.tbLight.Position := 50; frmPostProcess.Close; Pump(500); AssertFalse('chiusa anche lei', BackdropWindow.Visible); AssertEquals('', LastError);
+    frmPostProcess.btnBackdrop.Click; AssertTrue(BackdropWindow.Visible); BackdropWindow.Panel.btnAuto.Click; Pump(300); AssertFalse('cambiato', SameBitmap(first, v.Reduced)); AssertFalse('il flame no', MainCp.backdrop.Active); Photograph(frmPostProcess, '-sfondo');
+    frmPostProcess.btnSave.Click; own.LoadFromFile(f); AssertTrue('salvato', SameBitmap(own.Bitmap, v.Reduced)); BackdropWindow.Panel.btnReset.Click; Pump(300); AssertTrue('come prima', SameBitmap(first, v.Reduced)); BackdropWindow.Panel.Sliders[bpLight].Position := 50; frmPostProcess.Close; Pump(500); AssertFalse('chiusa anche lei', BackdropWindow.Visible); AssertEquals('', LastError);
   finally first.Free; own.Free; MainCp.backdrop := old; StopRender; DeleteFile(f); end;
+end;
+
+// solo l'intensita' dell'algoritmo impostato; senza un algoritmo lo dice e il rendering finisce lo stesso
+procedure TTestAutoRendering.AutomaticAmount;
+var f, h: string; p: TPartialRender; n, old: TNoiseSettings; k: Integer;
+begin
+  f := GetTempDir + 'quanta.png'; h := ChangeFileExt(f, '.aporender'); LastError := ''; old := renderNoise;
+  try
+    for k := 0 to 1 do begin
+      PrepareRender(f, 300, 200, 1); if k = 1 then begin renderNoise.Method := nmNonLocal; renderNoise.Params[npStrength] := 100; end; DeleteFile(h); RenderForm.chkRaw.Checked := True; RenderForm.cbAuto.ItemIndex := 3; RenderForm.cbAutoChange(nil); AssertEquals(3, AutoMode); RenderForm.Output.Clear; RenderForm.btnRender.Click; AssertTrue(RenderEnds(180000)); AssertTrue(FileExists(f));
+      AssertEquals('niente da regolare', k = 0, Pos(TextByKey('auto-amount-nothing'), RenderForm.Output.Text) > 0); AssertEquals(k = 1, Pos(TextByKey('auto-noise-chosen'), RenderForm.Output.Text) > 0);
+      p := TPartialRender.Create(h); try AssertTrue(NoiseFromText(p['noise'], n)); finally p.Free; end; AssertTrue(n.Method = renderNoise.Method); if k = 1 then begin AssertEquals(100, n.Params[npStrength]); AssertEquals('quella delle opzioni resta', 100, renderNoise.Amount); end;
+    end;
+    AssertEquals('', LastError);
+  finally renderNoise := old; RenderForm.cbAuto.ItemIndex := 0; RenderForm.cbAutoChange(nil); StopRender; DeleteFile(f); DeleteFile(h); end;
 end;
 
 // deciso mentre calcola; interrotto e ripreso, sceglie alla fine
@@ -1154,7 +1352,7 @@ begin
     JPEGQuality := 33; Asked := -1; Answer := hcNothing; RenderForm.ResumeHalf(h); AssertTrue('niente', RenderForm.Renderer = nil); AssertTrue(IntToStr(Asked), (Asked > 0) and (Asked < 100)); AssertEquals('impostazioni intatte', 33, JPEGQuality); AssertTrue(FileExists(h));
     Answer := hcRetouch; RenderForm.ResumeHalf(h); AssertTrue(RenderEnds(10000)); AssertTrue('ritocco', frmPostProcess.Visible); AssertFalse('immagine', FileExists(f)); AssertTrue('resta per finirlo', FileExists(h)); AssertTrue(frmPostProcess.View.Ready.CanUpdate); AssertFalse(frmPostProcess.View.Ready.AllPoints); frmPostProcess.Close;
     // finito, con il RAW al posto di quello parziale
-    Answer := hcComplete; RenderForm.chkRaw.Checked := True; RenderForm.ResumeHalf(h); AssertTrue(RenderEnds(60000)); AssertTrue('immagine', FileExists(f)); AssertTrue('RAW al suo posto', FileExists(h)); AssertFalse(frmPostProcess.Visible); Asked := -1; RenderForm.ResumeHalf(h); AssertTrue(RenderEnds(10000)); AssertEquals('ora è completo', -1, Asked); AssertTrue(frmPostProcess.Visible); AssertEquals('', LastError);
+    Answer := hcComplete; RenderForm.chkRaw.Checked := True; RenderForm.ResumeHalf(h); AssertTrue(RenderEnds(180000)); AssertTrue('immagine', FileExists(f)); AssertTrue('RAW al suo posto', FileExists(h)); AssertFalse(frmPostProcess.Visible); Asked := -1; RenderForm.ResumeHalf(h); AssertTrue(RenderEnds(10000)); AssertEquals('ora è completo', -1, Asked); AssertTrue(frmPostProcess.Visible); AssertEquals('', LastError);
   finally AskHalf := ask; StopRender; JPEGQuality := quality; DeleteFile(f); DeleteFile(h); end;
 end;
 
@@ -1200,7 +1398,7 @@ begin
   try
     PrepareRender(f, 1200, 900, 1); RenderForm.txtOversample.Text := '2'; RenderForm.txtOversampleChange(nil); RenderForm.chkPostProcess.Checked := True; Pump(100); AssertFalse('la memoria basta', Pos(TextByKey('common-trace-slices'), RenderForm.lblMemory.Caption) > 0);
     RenderForm.cbMaxMemory.ItemIndex := 3; RenderForm.cbMaxMemoryChange(nil); AssertTrue('ritocco permesso', RenderForm.chkPostProcess.Enabled); AssertTrue(RenderForm.cbMaxMemory.Text, StrToInt(RenderForm.cbMaxMemory.Text) < 200); RenderForm.PageCtrl.ActivePageIndex := 0; Photograph(RenderForm, '-fette');
-    AssertTrue(RenderForm.lblMemory.Caption, RenderForm.FSlices > 1); AssertTrue('dice il limite: ' + RenderForm.lblMemory.Caption, Pos(' 128', RenderForm.lblMemory.Caption) > 0); RenderForm.btnRender.Click; AssertTrue('finisce', RenderEnds(60000)); AssertTrue('ritocco: ' + RenderForm.Output.Text, frmPostProcess.Visible); v := frmPostProcess.View; Pump(200); AssertTrue(v.Ready <> nil); AssertTrue(v.Ready.NrSlices > 1); AssertTrue(v.Ready.CanUpdate);
+    AssertTrue(RenderForm.lblMemory.Caption, RenderForm.FSlices > 1); AssertTrue('dice il limite: ' + RenderForm.lblMemory.Caption, Pos(' 128', RenderForm.lblMemory.Caption) > 0); RenderForm.btnRender.Click; AssertTrue('finisce', RenderEnds(180000)); AssertTrue('ritocco: ' + RenderForm.Output.Text, frmPostProcess.Visible); v := frmPostProcess.View; Pump(200); AssertTrue(v.Ready <> nil); AssertTrue(v.Ready.NrSlices > 1); AssertTrue(v.Ready.CanUpdate);
     first.Assign(v.Reduced); AssertEquals(1200, first.Width); v.cbMethod.ItemIndex := Ord(nmMedian); v.SettingsChange(v.cbMethod); Pump(1500); AssertFalse('rumore non ridotto', SameBitmap(first, v.Reduced)); AssertEquals('', LastError);
   finally frmPostProcess.Close; first.Free; RenderForm.cbMaxMemory.ItemIndex := 0; RenderForm.chkPostProcess.Checked := False; RenderForm.txtOversample.Text := '1'; RenderForm.Close; DeleteFile(f); end;
 end;

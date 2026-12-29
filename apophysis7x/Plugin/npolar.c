@@ -63,3 +63,12 @@ int PluginVarCalc(Variation* vp)
 
     return TRUE;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(npolar_parity) = RND_INT(0, 1); VAR(npolar_n) = RND_PM_INT(2, 8);
+    return TRUE;
+}
+#endif

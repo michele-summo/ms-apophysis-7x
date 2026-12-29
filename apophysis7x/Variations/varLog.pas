@@ -33,6 +33,7 @@ type
   private
     base, denom: double;
   public
+    function Randomize: boolean; override;
     constructor Create;
 
     class function GetName: string; override;
@@ -82,6 +83,13 @@ begin
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
+// The values which make sense for this formula
+function TVariationLog.Randomize: boolean;
+begin
+  Put('log_base', Exp(Between(0.3, 2.2)));   // its logarithm is what counts
+  Result := true;
+end;
+
 class function TVariationLog.GetName: string;
 begin
   Result := 'log';

@@ -35,6 +35,7 @@ type
     waves2_scalex, waves2_scaley, waves2_scalez: double;
 
   public
+    function Randomize: boolean; override;
     constructor Create;
 
     class function GetName: string; override;
@@ -83,6 +84,14 @@ begin
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
+// The values which make sense for this formula
+function TVariationWaves2.Randomize: boolean;
+begin
+  Put('waves2_freqx', Between(1, 6)); Put('waves2_freqy', Between(1, 6)); Put('waves2_freqz', Between(0, 4));
+  Put('waves2_scalex', Signed(0.1, 0.9)); Put('waves2_scaley', Signed(0.1, 0.9)); Put('waves2_scalez', Between(-0.4, 0.4));
+  Result := true;
+end;
+
 class function TVariationWaves2.GetName: string;
 begin
   Result := 'waves2';

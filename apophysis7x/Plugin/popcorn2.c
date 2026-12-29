@@ -53,3 +53,12 @@ int PluginVarCalc(Variation* vp)
 
     return TRUE;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(popcorn2_x) = RND_PM(0.05, 0.8); VAR(popcorn2_y) = RND_PM(0.05, 0.8); VAR(popcorn2_c) = RND(0.5, 5);
+    return TRUE;
+}
+#endif

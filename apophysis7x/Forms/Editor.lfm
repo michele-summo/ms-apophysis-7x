@@ -1219,7 +1219,7 @@ object EditForm: TEditForm
                 Left = 6
                 Top = 2
                 Width = 281
-                Height = 233
+                Height = 263
                 Anchors = [akLeft, akTop, akRight]
                 Caption = 'Transform color'
                 TabOrder = 0
@@ -1271,6 +1271,8 @@ object EditForm: TEditForm
                   Width = 192
                   Height = 21
                   Anchors = [akLeft, akTop, akRight]
+                  ParentShowHint = False
+                  ShowHint = True
                   TabOrder = 0
                   OnExit = txtXFormColorExit
                   OnKeyPress = txtXFormColorKeyPress
@@ -1403,6 +1405,39 @@ object EditForm: TEditForm
                   TabOrder = 12
                   OnClick = btnReactionsClick
                 end
+                object lblColorsOf: TLabel
+                  Left = 10
+                  Top = 217
+                  Width = 94
+                  Height = 15
+                  AutoSize = False
+                  Caption = 'Change:'
+                end
+                object cbColorsOf: TComboBox
+                  Left = 104
+                  Top = 213
+                  Width = 168
+                  Height = 21
+                  Anchors = [akLeft, akTop, akRight]
+                  ParentShowHint = False
+                  ShowHint = True
+                  Style = csDropDownList
+                  TabOrder = 13
+                  OnChange = cbColorsOfChange
+                end
+                object txtColorTo: TEdit
+                  Left = 180
+                  Top = 1
+                  Width = 92
+                  Height = 21
+                  Anchors = [akTop, akRight]
+                  ParentShowHint = False
+                  ShowHint = True
+                  TabOrder = 1
+                  Visible = False
+                  OnExit = txtColorToExit
+                  OnKeyPress = txtColorToKeyPress
+                end
                 object txtDC: TEdit
                   Left = 104
                   Top = 125
@@ -1417,7 +1452,7 @@ object EditForm: TEditForm
               end
               object GroupBox2: TGroupBox
                 Left = 6
-                Top = 241
+                Top = 271
                 Width = 281
                 Height = 121
                 Anchors = [akLeft, akTop, akRight]

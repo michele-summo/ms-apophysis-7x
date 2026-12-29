@@ -97,3 +97,14 @@ int PluginVarCalc(Variation* vp)
   
 	return 1;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(gdoffs_delta_x) = RND(0.5, 9.5); VAR(gdoffs_delta_y) = RND(0.5, 9.5); // a whole wave is 10
+    VAR(gdoffs_area_x) = RND(0.5, 3); VAR(gdoffs_area_y) = RND(0.5, 3); VAR(gdoffs_center_x) = RND(-0.5, 0.5); VAR(gdoffs_center_y) = RND(-0.5, 0.5);
+    VAR(gdoffs_gamma) = RND_INT(1, 6); VAR(gdoffs_square) = RND_INT(0, 1);
+    return TRUE;
+}
+#endif

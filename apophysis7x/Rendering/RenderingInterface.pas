@@ -119,6 +119,7 @@ type
     function MiddleDensity: double;
     procedure PrepareGuide;
     procedure PrepareLayers;
+    procedure SetPictureScale(value: double);
     procedure ReduceNoise(work: TBucketArray; const layers: TReactionLayers);
     procedure AllocateBuckets;
     procedure ClearBuckets;
@@ -305,6 +306,9 @@ type
     // the points of each group too, if they are more than one: the reactions can then be changed
     property KeepLayers: boolean
        write FKeepLayers;
+    // the size of the picture that will be seen, if this one is larger: the lights and shadows are as long as in it
+    property PictureScale: double
+       write SetPictureScale;
     // false if they were not kept, or if the flame is flat
     property DepthsKnown: boolean
         read HasDepths;
@@ -454,28 +458,30 @@ const
 // others leave of the total
 procedure TBaseRenderer.PrepareLayers;
 var
-  i, n: integer;
+  i, n, counters, positions: integer;
   groups: TIntegerArray;
-  positions: boolean;
 begin
   if FRenderOver then exit;    // more points on the same ones
   FLayers.Clear;
   for i := 0 to High(FLayerOf) do FLayerOf[i] := -1;
-  if not (FKeepLayers or fcp.HasReactions) then exit;
-  positions := FKeepLayers or fcp.ReactionsUseGradient;
+  fcp.LayersNeeded(FKeepLayers, counters, positions);
+  if counters + positions = 0 then exit;
+  if counters = 0 then begin
+    // only the positions of all the points
+    SetLength(FLayers.Index, 1, BucketHeight, BucketWidth);
+    exit;
+  end;
   groups := fcp.ReactionLayers(FLayerOf);
-  n := Length(groups);
+  n := counters + 1;
   for i := 0 to High(FLayerOf) do
     if FLayerOf[i] >= 0 then dec(FLayerOf[i]);
-  if n < 2 then exit;
   FLayers.Rest := groups[0];
   SetLength(FLayers.Groups, n - 1);
   for i := 1 to n - 1 do FLayers.Groups[i - 1] := groups[i];
   SetLength(FLayers.Buckets, n - 1);
   for i := 0 to n - 2 do SetLength(FLayers.Buckets[i], BucketHeight, BucketWidth);
-  if not positions then exit;
-  SetLength(FLayers.Index, n);
-  for i := 0 to n - 1 do SetLength(FLayers.Index[i], BucketHeight, BucketWidth);
+  SetLength(FLayers.Index, positions);
+  for i := 0 to positions - 1 do SetLength(FLayers.Index[i], BucketHeight, BucketWidth);
 end;
 
 procedure TBaseRenderer.AllocateBuckets;
@@ -941,6 +947,11 @@ begin
   FImageMaker.Finish;
 end;
 
+procedure TBaseRenderer.SetPictureScale(value: double);
+begin
+  FImageMaker.PictureScale := value;
+end;
+
 function TBaseRenderer.LookAtBackdrop(const settings: TBackdrop): TBackdropLook;
 begin
   Result := FImageMaker.LookAtBackdrop(settings);
@@ -1037,28 +1048,18 @@ end;
 ///////////////////////////////////////////////////////////////////////////////
 function TBaseRenderer.MemoryFor(rows: integer): int64;
 var
-  layerOf: TLayerOfXForm;
-  n: integer;
+  counters, positions: integer;
   buckets, pixels, own, work: int64;
 begin
   buckets := (int64(oversample) * rows + 2 * max_gutter_width + 2 * FMargin) * BucketWidth;
   pixels := buckets div Sqr(oversample);
-  own := SizeOf(TBucket);
-  n := 0;
-  if FKeepLayers or fcp.HasReactions then begin
-    n := Length(fcp.ReactionLayers(layerOf));
-    if n < 2 then n := 0
-    else begin
-      inc(own, (n - 1) * SizeOf(TBucket));
-      if not (FKeepLayers or fcp.ReactionsUseGradient) then n := 0;
-      inc(own, n * SizeOf(double));
-    end;
-  end;
+  fcp.LayersNeeded(FKeepLayers, counters, positions);
+  own := (1 + counters) * SizeOf(TBucket) + positions * SizeOf(double);
   if FKeepDepths or FNoise.InDepth then inc(own, SizeOf(single));
   // what the noise reduction needs besides them: copies, tables, positions as colours
   work := 0;
   if FNoise.OnBuckets then begin
-    inc(work, 16 + n * SizeOf(TBucket));
+    inc(work, 16 + positions * SizeOf(TBucket));
     if FKeepBuckets then inc(work, own);
   end;
   Result := buckets * (own + work);
@@ -1505,7 +1506,7 @@ begin
   end;
   if FNoise.Local and FNoise.Zone.Used then begin
     FDepthGuide.Cell := oversample;
-    FDepthGuide.SetZone(FNoise.Zone, (BucketWidth + oversample - 1) div oversample, (BucketHeight + oversample - 1) div oversample,
+    FDepthGuide.SetZone(FNoise.Zone, FNoise.Rest, (BucketWidth + oversample - 1) div oversample, (BucketHeight + oversample - 1) div oversample,
       -(FMargin div oversample), (FFirstRow - FMargin) div oversample, fcp.Width, FFullHeight);
   end;
   if not FNoise.Balanced or (FDepthGuide.Density <> nil) then exit;
@@ -1522,7 +1523,7 @@ begin
   if (Length(Buckets) = 0) or (oversample < 1) then exit;     // a flame without transforms has no points
   work := Buckets;
   layers := FLayers;
-  if not fcp.HasReactions then layers.Clear;    // kept for later
+  if fcp.ReactionMemory = 0 then layers.Clear;    // kept for later
   TakeChanges;
   if FNoise.Active then TimeTrace(TextByKey('common-trace-reducingnoise'));
   FNoise.Fit(FMargin div oversample);    // changed after the points were made
@@ -1548,7 +1549,7 @@ begin
       layers := FLayers;     // all of them: this is done once
     end;
     ReduceNoise(work, layers);
-    if not fcp.HasReactions then layers.Clear;
+    if fcp.ReactionMemory = 0 then layers.Clear;
   end;
   FImageMaker.SetBucketData(work, BucketWidth, BucketHeight, 64, FMargin);
   FImageMaker.Reduced := FBucketsReduced or (work <> Buckets);
@@ -1639,7 +1640,7 @@ procedure TBaseRenderer.Render;
 var
   i, first: integer;
   whole: boolean;
-  colors, alpha: TByteRows;
+  colors, alpha, rules: TByteRows;
 begin
   if fcp.NumXForms <= 0 then
   begin
@@ -1668,8 +1669,9 @@ begin
     first := EnsureRange(FPartial.Int('slice'), 0, FNumSlices);
     if (FNumSlices > 1) and (FPartial.Int('slices') = 1) and FPartial.Has(psWindow) then FPartial.UseAsRest(psWindow, FPartial.Int('batch'));
     if FPartial.Has(psPixels) then begin
-      FImageMaker.PixelRows(false, colors, alpha);
-      FPartial.ReadPixels(colors, alpha, fcp.Width);
+      FImageMaker.Ruled := FPartial.Int('rules') = 1;
+      FImageMaker.PixelRows(false, colors, alpha, rules);
+      FPartial.ReadPixels(colors, alpha, rules, fcp.Width);
       FImageMaker.ShowPixels;         // they are saved again, if it is stopped before the next slice is ready
       TakeChanges;         // the slices that are ready have the settings they had
     end;
@@ -1783,7 +1785,7 @@ end;
 // "complete": no more points will be calculated. The file can hold fewer than were wanted, if it was interrupted
 procedure TBaseRenderer.WritePartial(const fileName: string; complete: boolean);
 var
-  colors, alpha: TByteRows;
+  colors, alpha, rules: TByteRows;
   window: boolean;
   settings: TNoiseSettings;
   slice: integer;
@@ -1791,7 +1793,7 @@ var
   writer: TPartialWriter;
   sizes: array[0..3] of int64;
   now_: TRowPlanes;
-  rest: boolean;
+  rest, ruled: boolean;
   done: double;
 begin
   slice := FSlice;
@@ -1803,10 +1805,12 @@ begin
   now_ := Planes;
   rest := (FPartial <> nil) and FPartial.Has(psRest);
   FillChar(sizes, SizeOf(sizes), 0);
+  ruled := false;
   if FDisk <> nil then sizes[Ord(psStore)] := FStored.RowSize(BucketWidth) * FWholeRows
   else if FNumSlices > 1 then begin
     // those of the slices that are ready
     if slice > 0 then sizes[Ord(psPixels)] := FImageMaker.PixelSize;
+    ruled := (slice > 0) and FImageMaker.Ruled;
   end;
   if window then sizes[Ord(psWindow)] := now_.RowSize(BucketWidth) * BucketHeight;
   if rest then sizes[Ord(psRest)] := now_.RowSize(BucketWidth) * FWholeRows;
@@ -1825,6 +1829,7 @@ begin
       FChanges.Leave;
     end;
     header.Values['size'] := SizeText;
+    header.Values['rules'] := IntToStr(Ord(ruled));
     header.Values['slices'] := IntToStr(FNumSlices);
     header.Values['slice-rows'] := IntToStr(FSliceRows);
     header.Values['slice'] := IntToStr(slice);
@@ -1843,8 +1848,8 @@ begin
     header.Values['keep'] := IntToStr(Ord(FKeepBuckets) + 2 * Ord(FKeepDepths) + 4 * Ord(FKeepLayers));
     writer := TPartialWriter.Create(fileName, FFlameText, header, sizes);
     if sizes[Ord(psPixels)] > 0 then begin
-      FImageMaker.PixelRows(true, colors, alpha);
-      writer.WritePixels(colors, alpha, fcp.Width);
+      FImageMaker.PixelRows(true, colors, alpha, rules);
+      writer.WritePixels(colors, alpha, rules, fcp.Width);
     end;
     if FDisk <> nil then writer.WriteRows(psStore, FStored, BucketWidth, FNumThreads);
     if window then writer.WriteRows(psWindow, now_, BucketWidth, FNumThreads);
@@ -1915,6 +1920,8 @@ end;
 
 ///////////////////////////////////////////////////////////////////////////////
 procedure TRenderer.Render;
+var
+  backdrop: TBackdrop;
 begin
   if assigned(FRenderer) then
     FRenderer.Free;
@@ -1931,7 +1938,14 @@ begin
   FRenderer.SetCP(FCP);
   FRenderer.OnProgress := FOnProgress;
   FRenderer.OnOperation := FOnOperation;
-  FRenderer.Render;
+  // these are the previews: as in the main view, without a background there is nothing to act on
+  backdrop := FCP.backdrop;
+  if ShowTransparency then FCP.backdrop := DefaultBackdrop;
+  try
+    FRenderer.Render;
+  finally
+    FCP.backdrop := backdrop;
+  end;
 end;
 
 ///////////////////////////////////////////////////////////////////////////////

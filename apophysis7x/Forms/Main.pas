@@ -232,7 +232,6 @@ type
     tbReactions: TToolButton;
     mnuCurves: TMenuItem;
     mnuReactions: TMenuItem;
-    mnuBackdrop: TMenuItem;
     N17: TMenuItem;
     procedure mnuManualClick(Sender: TObject);
     procedure mnuReportFlameClick(Sender: TObject);
@@ -350,8 +349,6 @@ type
     procedure tbGuidesClick(Sender: TObject);
     procedure ToolButton19Click(Sender: TObject);
     procedure mnuReactionsClick(Sender: TObject);
-    procedure mnuBackdropClick(Sender: TObject);
-    procedure BackdropChanged(Sender: TObject);
     procedure mnuTraceClick(Sender: TObject);
 
   private
@@ -437,6 +434,7 @@ type
     function SaveGradient(Gradient, Title, FileName: string): boolean;
     function GradientFromPalette(const pal: TColorMap; const title: string): string;
     procedure StopThread;
+    procedure SetTransparency(value: boolean);
     procedure UpdateWindows;
     procedure ResetLocation;
     procedure RandomBatch;
@@ -488,7 +486,7 @@ uses
   Editor, Options, Settings, Template,
   Fullscreen, FormRender, Mutate, Adjust, Browser, Save, About, cmapdata,
   {$ifdef LCLqt5}qt5, qtwidgets,{$endif}
-  FormExport, RndFlame, Tracer, Types, SplashForm, varGenericPlugin, ConsoleArgs, ColorReactions, ReactionForm, BackdropForm, Icons, ImageFormats, RenderStore;
+  FormExport, RndFlame, Tracer, Types, SplashForm, varGenericPlugin, ConsoleArgs, ColorReactions, ReactionForm, BackdropFilter, Icons, ImageFormats, RenderStore;
 
 {$R *.lfm}
 
@@ -705,7 +703,6 @@ begin
   tbReactions.Hint := TextByKey('main-menu-view-reactions');
   mnuCurves.Caption := TextByKey('main-menu-view-curves');
   mnuReactions.Caption := TextByKey('main-menu-view-reactions');
-  mnuBackdrop.Caption := TextByKey('main-menu-view-backdrop');
 	F1.Caption := TextByKey('main-menu-flame-title');
 	mnuResetLocation.Caption := TextByKey('main-menu-flame-reset');
 	mnuPopResetLocation.Caption := TextByKey('main-menu-flame-reset');
@@ -2294,6 +2291,7 @@ var
   RenderCP: TControlPoint;
   Mem, ApproxMem: int64;
   bs: integer;
+  extended: boolean;
 begin
   RedrawTimer.Enabled := False;
   if Assigned(Renderer) then begin
@@ -2326,7 +2324,8 @@ begin
     // oversample and filter are just slowing us down here...
     RenderCP.spatial_oversample := 1; // defOversample;
     RenderCP.spatial_filter_radius := 0.001; {?} //defFilterRadius;
-    RenderCP.Transparency := true; // always generate transparency here
+    // the background is drawn behind it, unless the fractal has to act on it
+    RenderCP.Transparency := ShowTransparency or not RenderCP.backdrop.Active;
 
     GlobalMemoryInfo.dwLength := SizeOf(GlobalMemoryInfo);
     GlobalMemoryStatus(GlobalMemoryInfo);
@@ -2341,11 +2340,13 @@ begin
     ApproxMem := int64(RenderCp.Width) * int64(RenderCp.Height) {* sqr(Oversample)}
                  * (bs + 4 + 4); // +4 for temp image(s)...?
     assert(MainPreviewScale <> 0);
+    extended := false;
     if ApproxMem * sqr(MainPreviewScale) < Mem then begin
       if ExtendMainPreview then begin
         RenderCP.sample_density := RenderCP.sample_density / sqr(MainPreviewScale);
         RenderCP.Width := round(RenderCp.Width * MainPreviewScale);
         RenderCP.Height := round(RenderCp.Height * MainPreviewScale);
+        extended := true;
       end;
     end
     else Trace1('WARNING: Not enough memory for extended preview!');
@@ -2363,6 +2364,7 @@ begin
       Renderer.OnProgress := OnProgress;
       Renderer.SetCP(RenderCP);
       Renderer.NrThreads := PreviewThreads;
+      if extended then Renderer.PictureScale := MainPreviewScale;
 
       Trace2('Starting RenderThread #' + inttostr(Renderer.ThreadID));
       Renderer.Resume;
@@ -3558,7 +3560,6 @@ begin
   if EditForm.visible then EditForm.UpdateDisplay;
   if MutateForm.visible then MutateForm.UpdateDisplay;
   if CurvesForm.Visible then CurvesForm.SetCp(MainCp);
-  if BackdropWindow.Visible then BackdropWindow.UseFlame(MainCp);
   
 end;
 
@@ -5704,8 +5705,21 @@ end;
 procedure TMainForm.tbShowAlphaClick(Sender: TObject);
 begin
   //tbShowAlpha.Down := not tbShowAlpha.Down;
-  ShowTransparency := tbShowAlpha.Down;
+  SetTransparency(tbShowAlpha.Down);
+end;
 
+// With or without the background: here, in the previews and, unless one says otherwise there, in the next render
+procedure TMainForm.SetTransparency(value: boolean);
+begin
+  if ShowTransparency <> value then PNGTransparency := Ord(value);
+  ShowTransparency := value;
+  tbShowAlpha.Down := value;
+  if (AdjustForm <> nil) and AdjustForm.Visible then AdjustForm.ShowTransparent;
+  // the colours of the fractal depend on it
+  if (MainCp <> nil) and MainCp.backdrop.Active then begin
+    StopThread;
+    RedrawTimer.Enabled := true;
+  end;
   DrawImageView;
 end;
 
@@ -5926,23 +5940,6 @@ begin
     EndParsing(ParseCP, sb);
     MainForm.StatusBar.Panels[0].Text := sb;
   end;
-end;
-
-procedure TMainForm.mnuBackdropClick(Sender: TObject);
-begin
-  BackdropWindow.OnChange := BackdropChanged;
-  BackdropWindow.UseFlame(MainCp);
-  BackdropWindow.Show;
-end;
-
-// the window waits a moment after each movement
-procedure TMainForm.BackdropChanged(Sender: TObject);
-begin
-  if MainCp.backdrop.Same(BackdropWindow.Settings) then exit;
-  UpdateUndo;
-  StopThread;
-  MainCp.backdrop := BackdropWindow.Settings;
-  RedrawTimer.Enabled := True;
 end;
 
 procedure TMainForm.mnuReactionsClick(Sender: TObject);

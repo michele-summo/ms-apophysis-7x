@@ -292,4 +292,14 @@ int PluginVarCalc(Variation* vp)
 	FPy += VVAR * Y;
 
 	return TRUE;
-} 
+}
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(xtrb_power) = RND_PM_INT(2, 6); VAR(xtrb_radius) = RND(0.3, 1.5); VAR(xtrb_width) = RND(0.1, 0.9); VAR(xtrb_dist) = RND_OR(0.5, 1, RND(0.5, 1.6));
+    VAR(xtrb_a) = RND(0.5, 1.4); VAR(xtrb_b) = RND(0.5, 1.4); // two angles of a triangle: less than half a turn together
+    return TRUE;
+}
+#endif

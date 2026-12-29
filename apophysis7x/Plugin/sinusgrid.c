@@ -64,3 +64,11 @@ int PluginVarCalc(Variation* vp)
     return TRUE;
 }
 
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(sinusgrid_ampx) = RND(0.2, 1); VAR(sinusgrid_ampy) = RND(0.2, 1); VAR(sinusgrid_freqx) = RND(0.3, 2); VAR(sinusgrid_freqy) = RND(0.3, 2);
+    return TRUE;
+}
+#endif

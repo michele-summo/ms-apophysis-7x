@@ -61,3 +61,13 @@ int PluginVarCalc(Variation* vp)
     FPx += x * VAR(dc_cube_x); FPy += y * VAR(dc_cube_y); FPz += z * VAR(dc_cube_z);
     return TRUE;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(dc_cube_c1) = RND(0, 1); VAR(dc_cube_c2) = RND(0, 1); VAR(dc_cube_c3) = RND(0, 1); VAR(dc_cube_c4) = RND(0, 1); VAR(dc_cube_c5) = RND(0, 1); VAR(dc_cube_c6) = RND(0, 1);
+    VAR(dc_cube_x) = RND(0.5, 1.3); VAR(dc_cube_y) = RND(0.5, 1.3); VAR(dc_cube_z) = RND(0.5, 1.3);
+    return TRUE;
+}
+#endif

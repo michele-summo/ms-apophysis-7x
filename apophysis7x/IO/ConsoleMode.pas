@@ -39,7 +39,7 @@ type
     // the parameters depend on the method, which can come after them
     FNoiseValues: array[TNoiseParam] of string;
     FNoiseOption: string;
-    FToleranceGiven, FNoiseMethodGiven, FNoiseAuto, FWhereGiven, FTonesAuto, FTonesGiven: boolean;
+    FToleranceGiven, FNoiseMethodGiven, FNoiseAuto, FAmountAuto, FAmountGiven, FRestGiven, FWhereGiven, FTonesAuto, FTonesGiven: boolean;
     FTones: TTones;
     FBackdrop: TBackdrop;
     FBackdropGiven, FBackdropAuto: boolean;
@@ -248,6 +248,16 @@ begin
       FNoiseOption := key;
       FToleranceGiven := true;
     end
+    else if key = '--noise-amount' then begin
+      value := Next;
+      FAmountGiven := true;
+      FAmountAuto := SameText(value, 'auto');
+      if not FAmountAuto then FNoise.Amount := ToInt(key, value, 0, MAX_AMOUNT);
+    end
+    else if key = '--noise-rest' then begin
+      FNoise.Rest := ToInt(key, Next, 0, 100);
+      FRestGiven := true;
+    end
     else if key = '--noise-detail' then begin FNoise.Detail := ToInt(key, Next, 0, 100); FNoiseOption := key; end
     else if key = '--noise-balance' then begin FNoise.Balance := ToInt(key, Next, -MAX_BALANCE, MAX_BALANCE); FNoiseOption := key; end
     else if key = '--spots' then FNoise.Spots := ToInt(key, Next, 0, 100)
@@ -315,7 +325,7 @@ begin
   if FResume <> '' then begin
     // the picture is what it was: only how it is calculated can change
     if (FInput <> '') or FInfo or FAll or (FIndex > 0) or (FName <> '') or (FWidth > 0) or (FHeight > 0) or (FDensity > 0) or (FOversample > 0)
-      or (FFilter > 0) or FReactionsGiven or FTransparent or FNoise.Active or FNoiseAuto or FWhereGiven or FTonesGiven or (FNoiseOption <> '') then
+      or (FFilter > 0) or FReactionsGiven or FTransparent or FNoise.Active or FNoiseAuto or FAmountGiven or FWhereGiven or FTonesGiven or (FNoiseOption <> '') then
       raise TUsageError.Create('with --resume the flame and its settings are those of the file: only -o, -j, --memory, --partial, --raw, ' +
         '--save-every, --stop-after, --image-quality, --lossless and --quiet can be given');
     if FPartial = '' then FPartial := FResume;
@@ -341,11 +351,14 @@ var
   param: TNoiseParam;
   key: string;
 begin
-  FNoiseGiven := FNoise.Active or FNoiseMethodGiven;
+  if FAmountAuto and FNoiseAuto then raise TUsageError.Create('--noise auto and --noise-amount auto: only one of them can choose');
+  if FAmountGiven and not FNoiseAuto and not (FNoise.OnBuckets or FNoise.OnPixels) then raise TUsageError.Create('--noise-amount needs --noise');
+  if FRestGiven and not FNoise.Zone.Used then raise TUsageError.Create('--noise-rest needs a zone in --noise-where');
+  FNoiseGiven := FNoise.Active or FNoiseMethodGiven or FAmountGiven;
   if FNoiseAuto and (FNoiseOption <> '') then raise TUsageError.Create('--noise auto chooses the values by itself: ' + FNoiseOption + ' cannot be given');
-  if FWhereGiven and not FNoiseAuto and (FNoiseWhere in [twSparse, twDense]) then
-    raise TUsageError.Create('--noise-where ' + TuneWhereNames[FNoiseWhere] + ' needs --noise auto: with the other methods there is --noise-balance');
-  if FWhereGiven and not FNoiseAuto and not FNoise.Active then raise TUsageError.Create('--noise-where needs --noise');
+  if FWhereGiven and not FNoiseAuto and not FAmountAuto and (FNoiseWhere in [twSparse, twDense]) then
+    raise TUsageError.Create('--noise-where ' + TuneWhereNames[FNoiseWhere] + ' needs --noise auto or --noise-amount auto: with the other methods there is --noise-balance');
+  if FWhereGiven and not FNoiseAuto and not (FNoise.OnBuckets or FNoise.OnPixels) then raise TUsageError.Create('--noise-where needs --noise');
   if (FNoiseOption <> '') and (FNoise.Method = nmNone) then raise TUsageError.Create(FNoiseOption + ' needs --noise');
   for param := Low(TNoiseParam) to High(TNoiseParam) do begin
     if FNoiseValues[param] = '' then continue;
@@ -432,6 +445,9 @@ begin
   Say('      --noise auto       the method and its values are chosen by trial for this flame, when the points are ready');
   Say('      --noise-where W    where the noise has to go away: whole, sparse or dense parts (with --noise auto), or a zone,');
   Say('                         LEFT,TOP,RIGHT,BOTTOM in percentages of the picture: 0,50,50,100 is the lower left quarter');
+  Say('      --noise-amount N   how much noise reduction, %: 100 is what the values say, less is weaker, up to 500 stronger; auto:');
+  Say('                         found by trial with the given method. With --noise auto: compared with what is chosen');
+  Say('      --noise-rest N     out of the zone, 0 to 100 % of what is done inside it (default: 0, or chosen when it is automatic)');
   Say('      --noise-points N   points gathered in each disc: more of them, smoother picture');
   Say('      --noise-spread N   widest disc, in pixels');
   Say('      --noise-minimum N  narrowest disc, in tenths of a pixel: it softens the dense parts too');
@@ -453,11 +469,13 @@ begin
   Say(Format('      --spot-size N      the widest one that is removed, 1 to %d pixels (default: %d)', [MAX_SPOT_SIZE, DEFAULT_SPOT_SIZE]));
   Say('');
   Say('Fractal and background, only if the picture is not transparent (by default what is saved in the flame):');
-  Say('      --backdrop LIST    light=80/light-size=25/shadow=40/shadow-size=10/shadow-distance=8/shadow-angle=45/');
-  Say('                         reflection=30/blend=screen/blend-strength=60: what is not written is off, or usual;');
-  Say('                         auto: chosen for the flame, none: nothing');
-  Say('                         blend: normal, add, screen, multiply, overlay, difference; the lengths are in');
-  Say('                         thousandths of the picture');
+  Say('      --backdrop LIST    blend=contrast/blend-strength=100/opacity=100/speed=100/light=80/light-size=25/');
+  Say('                         shadow=40/shadow-size=10/shadow-distance=8/shadow-angle=45/reflection=30:');
+  Say('                         what is not written is off, or usual; auto: chosen for the flame, none: nothing');
+  Say('                         blend: normal, contrast, gradient and hue (angle=120), gradient-to (position=800),');
+  Say('                         color (color=FF8000), opposite, exclude, saturate, gray, overlay, multiply, screen,');
+  Say('                         add, difference; the lengths are in thousandths of the picture');
+  Say('                         a group on its own: blend=contrast/B:opacity=50:blend=hue:angle=90');
   Say('');
   Say('Colour reactions between the groups of transforms (by default those saved in the flame):');
   Say('      --reactions LIST   the groups from the lowest, each with what it does where it overlaps those below:');
@@ -738,13 +756,14 @@ begin
     FRenderer := renderer;
     renderer.MaxMem := FMemory;
     renderer.Noise := FNoise;
-    if FNoiseAuto then begin
+    if FNoiseAuto or FAmountAuto then begin
       renderer.ReserveMargin := MAX_NOISE_MARGIN;
       renderer.KeepDepths := true;
     end;
     if FRaw <> '' then begin
       renderer.RawFile := rawName;
       renderer.SaveRaw := true;
+      renderer.KeepLayers := true;
       // for the noise settings that will be chosen later
       renderer.ReserveMargin := MAX_NOISE_MARGIN;
       renderer.KeepDepths := true;
@@ -755,7 +774,9 @@ begin
     if partial <> nil then begin
       whole := partial.Whole;
       if not FDevelop and not whole and TuneWhereFromName(partial['noise-auto'], FNoiseWhere) then begin
-        FNoiseAuto := true;
+        FAmountAuto := partial.Int('amount-auto') = 1;
+        FNoiseAuto := not FAmountAuto;
+        FRestGiven := partial.Int('rest-given') = 1;
         NoiseFromText(partial['noise'], FNoise);
       end;
       if not FDevelop and not whole and (partial.Int('tones-auto') = 1) then FTonesAuto := true;
@@ -764,9 +785,11 @@ begin
       renderer.AsItIs := FDevelop;
       if FDevelop and FNoiseGiven then renderer.Noise := FNoise;
     end;
-    if FNoiseAuto or FTonesAuto then begin
+    if FNoiseAuto or FAmountAuto or FTonesAuto then begin
       FAuto := TAutoFinish.Create;
       if FNoiseAuto then FAuto.Mode := amNoise;
+      if FAmountAuto then FAuto.Mode := amAmount;
+      FAuto.KeepRest := FRestGiven;
       FAuto.Tones := FTonesAuto;
       FAuto.Where := FNoiseWhere;
       FAuto.Threads := FThreads;
@@ -799,7 +822,9 @@ begin
       renderer.FlameText := MainForm.RetrieveXML(cp);
       DescribeHalf(cp, fileName, false, renderer.Extra);
       // whoever completes it has to choose
-      if FNoiseAuto then renderer.Extra.Values['noise-auto'] := TuneWhereNames[FNoiseWhere];
+      if FNoiseAuto or FAmountAuto then renderer.Extra.Values['noise-auto'] := TuneWhereNames[FNoiseWhere];
+      if FAmountAuto then renderer.Extra.Values['amount-auto'] := '1';
+      if FRestGiven then renderer.Extra.Values['rest-given'] := '1';
       if FTonesAuto then renderer.Extra.Values['tones-auto'] := '1';
     end;
     if FPartial <> '' then begin

@@ -46,6 +46,7 @@ type
     procedure CalcSpin;
 
   public
+    function Randomize: boolean; override;
     constructor Create;
 
     class function GetName: string; override;
@@ -155,6 +156,13 @@ begin
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
+// The values which make sense for this formula
+function TVariationRadialBlur.Randomize: boolean;
+begin
+  Put('radial_blur_angle', Between(-1, 1));
+  Result := true;
+end;
+
 class function TVariationRadialBlur.GetName: string;
 begin
   Result := var_name;

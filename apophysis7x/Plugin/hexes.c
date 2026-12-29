@@ -287,3 +287,12 @@ int PluginVarCalc(Variation* vp)
 
 	return TRUE;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(hexes_cellsize) = RND(0.3, 1.5); VAR(hexes_power) = RND(0.3, 2); VAR(hexes_rotate) = RND(-0.5, 0.5); VAR(hexes_scale) = RND(0.5, 1.1);
+    return TRUE;
+}
+#endif

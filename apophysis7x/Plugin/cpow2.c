@@ -82,3 +82,12 @@ int PluginVarCalc(Variation* vp)
 
     return TRUE;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(cpow2_r) = RND(0.5, 1.6); VAR(cpow2_a) = RND(-0.5, 0.5); VAR(cpow2_divisor) = RND_INT(1, 7); VAR(cpow2_spread) = RND_INT(1, 4);
+    return TRUE;
+}
+#endif

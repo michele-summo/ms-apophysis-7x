@@ -100,3 +100,12 @@ int PluginVarCalc(Variation* vp)
     // done
     return TRUE;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(dc_triangle_scatter_area) = RND(-1, 1); VAR(dc_triangle_zero_edges) = RND_OR(0.85, 0, 1);
+    return TRUE;
+}
+#endif

@@ -9,7 +9,7 @@ type
     procedure ZonesAreWrittenAndRead;
     procedure ZoneInThePictureOnly;
     procedure ZoneInSlices;
-    procedure ZoneInTheRaw;
+    procedure ZoneInTheRaw; procedure AmountOfEachMethod; procedure RestOfThePicture;
     procedure TooFewPoints;
     procedure StoppedAtOnce;
     procedure RendererIsNotTouched;
@@ -21,7 +21,7 @@ type
     procedure ChoiceIsNearTheBest;
     procedure ChoiceWhereThePointsAreFew;
     procedure CleanFlameIsLeftAlone;
-    procedure ChoiceForAZone;
+    procedure ChoiceForAZone; procedure AmountAlone;
     procedure ChoiceWithTheCountersOnTheDisk;
     procedure ChoiceBeforeThePicture;
   end;
@@ -80,6 +80,43 @@ begin
   finally o.Free; r.Free; cp.Free; end;
 end;
 
+// l'intensita': 0 e' l'originale, 100 sono i valori, in mezzo cresce; di piu' e' come alzare i valori
+procedure TTestTuning.AmountOfEachMethod;
+var cp: TControlPoint; r: TBaseRenderer; o, a: TScanBuffer; m: TNoiseMethod; n: TNoiseSettings; k: Integer; d, before: Double;
+begin
+  cp := Flame(3); r := Kept(cp); o := Shown(r, cp, DefaultNoise);
+  try
+    for m := nmNone to nmMedian do begin
+      n := Noise(m); if m = nmNone then n.Speckles := 50; before := 0;
+      for k in [0, 10, 40, 100, 200] do begin
+        n.Amount := k; AssertEquals(k > 0, n.Active); a := Shown(r, cp, n);
+        try
+          d := Diff(o, a); if k = 0 then AssertEquals(NoiseMethodNames[m] + ': niente', 0, d, 0) else AssertTrue(Format('%s al %d%%: %.3f dopo %.3f', [NoiseMethodNames[m], k, d, before]), d > before * 1.02);
+        finally a.Free; end;
+        before := d;
+      end;
+    end;
+    // il limite dei cursori e molto oltre: si calcola lo stesso
+    n := Noise(nmAdaptiveNonLocal); n.Amount := 100000; n.Rest := -5; n.Limit; AssertEquals(500, n.Amount); AssertEquals(0, n.Rest); a := Shown(r, cp, n); a.Free;
+  finally o.Free; r.Free; cp.Free; end;
+end;
+
+// il resto dell'immagine: come con l'intensita' piu' bassa, senza toccare la zona
+procedure TTestTuning.RestOfThePicture;
+var cp: TControlPoint; r: TBaseRenderer; o, all, z, low: TScanBuffer; m: TNoiseMethod; n: TNoiseSettings;
+begin
+  cp := Flame(3); r := Kept(cp); o := Shown(r, cp, DefaultNoise);
+  try
+    for m := nmAdaptive to nmMedian do begin
+      n := Noise(m); all := Shown(r, cp, n); n.Amount := 40; low := Shown(r, cp, n); n.Amount := 100; n.Zone.FromText('0,0,50,100'); n.Rest := 40; z := Shown(r, cp, n);
+      try
+        AssertEquals(NoiseMethodNames[m] + ': dentro', 0, DiffIn(all, z, 0, 0, 80, H), 0); AssertTrue(NoiseMethodNames[m] + ': fuori come al 40%', DiffIn(low, z, 130, 0, W, H) < 0.05); AssertTrue(DiffIn(o, z, 130, 0, W, H) > 0);
+        FreeAndNil(z); n.Rest := 100; z := Shown(r, cp, n); AssertEquals('dappertutto', 0, DiffIn(all, z, 0, 0, W, H), 0);
+      finally all.Free; low.Free; z.Free; end;
+    end;
+  finally o.Free; r.Free; cp.Free; end;
+end;
+
 procedure TTestTuning.ZoneInSlices;
 var cp: TControlPoint; r, s: TBaseRenderer; o, z, i: TScanBuffer; n: TNoiseSettings;
 begin
@@ -93,11 +130,13 @@ end;
 procedure TTestTuning.ZoneInTheRaw;
 var n, m: TNoiseSettings; s: string; k: TNoiseMethod;
 begin
-  n := Noise(nmMedian, '10,20,30,40'); n.Balance := -7; s := NoiseToText(n); AssertTrue(NoiseFromText(s, m)); AssertTrue(CompareMem(@n, @m, SizeOf(n)));
+  n := Noise(nmMedian, '10,20,30,40'); n.Balance := -7; n.Amount := 135; n.Rest := 40; s := NoiseToText(n); AssertTrue(NoiseFromText(s, m)); AssertTrue(CompareMem(@n, @m, SizeOf(n)));
+  // quelli della 2.1: con la zona, senza intensita'
+  AssertEquals(',135,40', Copy(s, Length(s) - 6, 7)); AssertTrue('2.1', NoiseFromText(Copy(s, 1, Length(s) - 7), m)); AssertEquals(100, m.Amount); AssertEquals(0, m.Rest); AssertEquals('10,20,30,40', m.Zone.Text);
   AssertTrue(Pos(',1000,2000,3000,4000', s) > 0); AssertFalse('tronco', NoiseFromText(Copy(s, 1, Pos(',1000,2000', s) - 1), m));
   // quelli della 1.8: senza zona e senza uniformita', che allora non c'era
   s := '1,0,5,10,0,3,0,-7'; for k := nmNone to nmMedian do s := s + ',20,9,3,40,6,2,70,8';
-  AssertTrue('vecchio', NoiseFromText(s, m)); AssertFalse(m.Zone.Used); AssertEquals(-7, m.Balance); AssertEquals(20, m.Values[nmAdaptive, npPoints]); AssertEquals(3, m.Values[nmAdaptive, npMinimum]); AssertEquals('come allora', 0, m.Values[nmAdaptive, npUniform]); AssertEquals(40, m.Values[nmNonLocal, npStrength]); AssertEquals(8, m.Values[nmMedian, npThreshold]);
+  AssertTrue('vecchio', NoiseFromText(s, m)); AssertFalse(m.Zone.Used); AssertEquals('intera', 100, m.Amount); AssertEquals(0, m.Rest); AssertEquals(-7, m.Balance); AssertEquals(20, m.Values[nmAdaptive, npPoints]); AssertEquals(3, m.Values[nmAdaptive, npMinimum]); AssertEquals('come allora', 0, m.Values[nmAdaptive, npUniform]); AssertEquals(40, m.Values[nmNonLocal, npStrength]); AssertEquals(8, m.Values[nmMedian, npThreshold]);
 end;
 
 // quanto dista dal frattale quasi senza rumore: la scelta contro tutti gli algoritmi, con piu' valori
@@ -140,9 +179,32 @@ begin
   cp := Flame(4); r := Kept(cp); o := Shown(r, cp, DefaultNoise); a := nil;
   try
     AssertTrue(Choose(r, twZone, n, '50,30,100,80')); AssertEquals('la zona resta', '50,30,100,80', n.Zone.Text); AssertTrue(n.Active); a := Shown(r, cp, n);
-    AssertEquals('fuori', 0, DiffIn(o, a, 0, 0, 90, H), 0); AssertTrue('dentro', DiffIn(o, a, 100, 46, W, 120) > 0);
+    AssertTrue('fuori meno che dentro: ' + IntToStr(n.Rest), (n.Rest >= 0) and (n.Rest <= 75)); AssertEquals('fuori', n.Rest > 0, DiffIn(o, a, 0, 0, 90, H) > 0); AssertTrue('dentro', DiffIn(o, a, 100, 46, W, 120) > 0); AssertEquals(100, n.Amount);
     AssertTrue('una zona piccolissima si allarga da sola', Choose(r, twZone, n, '50,50,50.5,50.5')); AssertEquals('50,50,50.5,50.5', n.Zone.Text);
   finally o.Free; a.Free; r.Free; cp.Free; end;
+end;
+
+// solo l'intensita': algoritmo e valori restano, l'errore scende o resta quello, e fuori dalla zona meno che dentro
+procedure TTestChoices.AmountAlone;
+var cp: TControlPoint; r: TBaseRenderer; best, a: TScanBuffer; n, m, k: TNoiseSettings; t: TNoiseTuner; where: TTuneWhere; given, own, none: Double; v: Integer;
+begin
+  cp := Flame(800); r := NewRenderer(cp, 3); r.Render; best := Picture(r); r.Free; cp.sample_density := 4; r := Kept(cp);
+  try
+    a := Shown(r, cp, DefaultNoise); none := Diff(best, a); a.Free;
+    // troppo forte, troppo debole
+    for v := 0 to 1 do begin
+      n := Noise(nmAdaptive); if v = 0 then n.Params[npPoints] := 400 else n.Params[npPoints] := 5; if v = 0 then n.Params[npSpread] := 15; k := n; a := Shown(r, cp, n); given := Diff(best, a); a.Free;
+      t := TNoiseTuner.Create(r, twWhole, n.Zone, 3); try AssertTrue(t.RunAmount(n)); AssertEquals('', t.Problem); finally t.Free; end;
+      if v = 0 then AssertTrue('meno: ' + IntToStr(n.Amount), n.Amount < 100) else AssertTrue('di piu'': ' + IntToStr(n.Amount), n.Amount > 100);
+      a := Shown(r, cp, n); own := Diff(best, a); a.Free; AssertTrue(Format('%d%%: %.2f, prima %.2f, senza %.2f', [n.Amount, own, given, none]), (own < given) and (own < none));
+      m := n; m.Amount := 100; AssertTrue('il resto non cambia', CompareMem(@m, @k, SizeOf(m)));
+    end;
+    for where in [twSparse, twDense, twZone] do begin
+      n := Noise(nmNonLocal); if where = twZone then n.Zone.FromText('40,20,80,80'); k := n; t := TNoiseTuner.Create(r, where, n.Zone, 3); try AssertTrue(t.RunAmount(n)); finally t.Free; end;
+      case where of twSparse: AssertTrue(n.Balance > 0); twDense: AssertTrue(n.Balance < 0); else AssertTrue((n.Balance = 0) and (n.Rest <= 75)); end; AssertTrue(CompareMem(@n.Values, @k.Values, SizeOf(n.Values)) and (n.Method = k.Method)); AssertEquals(k.Zone.Text, n.Zone.Text);
+    end;
+    n := Noise(nmNone); t := TNoiseTuner.Create(r, twWhole, n.Zone, 3); try AssertFalse('niente da regolare', t.RunAmount(n)); finally t.Free; end;
+  finally best.Free; r.Free; cp.Free; end;
 end;
 
 procedure TTestChoices.ChoiceWithTheCountersOnTheDisk;

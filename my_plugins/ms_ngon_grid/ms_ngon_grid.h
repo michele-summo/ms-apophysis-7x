@@ -50,3 +50,12 @@ int PluginVarCalc(Variation* vp)
 	}
 	return 1;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(ms_ngon_grid_n) = RND_INT(3, 8); VAR(ms_ngon_grid_size) = RND(0.4, 1.2); VAR(ms_ngon_grid_rot) = RND_OR(0.6, 0, RND(-0.5, 0.5)); VAR(ms_ngon_grid_rotk) = RND_OR(0.6, 0, RND(-0.5, 0.5));
+    return TRUE;
+}
+#endif

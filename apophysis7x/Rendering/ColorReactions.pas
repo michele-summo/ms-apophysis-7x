@@ -89,7 +89,8 @@ type
     Rest: integer;                   // its group
     Groups: array of integer;
     Buckets: array of TBucketArray;
-    Index: array of TIndexArray;     // sum of the positions in the gradient; the last one is of all the points
+    // sum of the positions in the gradient; the last one is of all the points. It can be alone, if there is one group
+    Index: array of TIndexArray;
     function Used: boolean;
     procedure Clear;
   end;
@@ -110,7 +111,6 @@ type
     FMap: TColorMap;
     FGamma: double;
     FWidth, FHeight: integer;
-    function Gradient(t: double): TReactionColor;
   public
     Order: array of integer;
     constructor Create(const reactions: TReactions; const layers: TReactionLayers; const map: TColorMap;
@@ -142,11 +142,26 @@ function GroupName(group: integer): string;
 function GroupFromName(const s: string): integer;     // -1 if there is no such group
 // Where a point of the gradient goes: always forward, starting again from the beginning after the end
 function GradientForward(from, target, part: double): double;
+function GradientColor(const map: TColorMap; t: double): TReactionColor;
+// colours, 0 to 1
+function ColorLight(const c: TReactionColor): double;
+function ColorWithLight(const c: TReactionColor; wanted: double): TReactionColor;
+function ColorVivid(const c: TReactionColor; saturation: double): TReactionColor;
+function ColorTurned(const c: TReactionColor; degrees: double): TReactionColor;
+
+// with a very small gamma, or a very high brightness, the power would not fit in a number
+function PowerOf(x, exponent: double): double;
 
 implementation
 
 uses
   SysUtils, Math;
+
+function PowerOf(x, exponent: double): double;
+begin
+  if (x > 1) and (exponent * Ln(x) > 500) then Result := 1e200
+  else Result := Power(x, exponent);
+end;
 
 function ReactionDefault(m: TReactionMode; p: TReactionParam): integer;
 begin
@@ -370,7 +385,7 @@ end;
 
 function TReactionLayers.Used: boolean;
 begin
-  Result := Length(Groups) > 0;
+  Result := (Length(Groups) > 0) or (Length(Index) > 0);
 end;
 
 procedure TReactionLayers.Clear;
@@ -451,6 +466,26 @@ begin
   Result := WithLight(Result, Light(c));
 end;
 
+function ColorLight(const c: TReactionColor): double;
+begin
+  Result := Light(c);
+end;
+
+function ColorWithLight(const c: TReactionColor; wanted: double): TReactionColor;
+begin
+  Result := WithLight(c, wanted);
+end;
+
+function ColorVivid(const c: TReactionColor; saturation: double): TReactionColor;
+begin
+  Result := Vivid(c, saturation);
+end;
+
+function ColorTurned(const c: TReactionColor; degrees: double): TReactionColor;
+begin
+  Result := TurnHue(c, degrees);
+end;
+
 // The colour of the full intersection. "average" is what it would be without reactions.
 function Blend(const reaction: TReaction; const below, top, average: TReactionColor): TReactionColor;
 var
@@ -492,6 +527,9 @@ begin
   n := 0;
   SetLength(Order, Length(layers.Groups) + 1);
   SetLength(FGroups, Length(Order));
+  // all the points together, when nobody asked to keep them apart
+  Order[0] := -1;
+  FGroups[0] := reactions.Groups[0];
   for i := 0 to MAX_GROUPS - 1 do
     for j := -1 to High(layers.Groups) do
       if ((j < 0) and (layers.Rest = reactions.Order[i])) or ((j >= 0) and (layers.Groups[j] = reactions.Order[i])) then begin
@@ -501,7 +539,7 @@ begin
       end;
 end;
 
-function TReactor.Gradient(t: double): TReactionColor;
+function GradientColor(const map: TColorMap; t: double): TReactionColor;
 var
   i, c: integer;
 begin
@@ -509,7 +547,7 @@ begin
   t := t * 255;
   i := Min(Trunc(t), 254);
   // as the renderer does, the brightest value is 255/256
-  for c := 0 to 2 do Result[c] := (FMap[i][c] + (FMap[i + 1][c] - FMap[i][c]) * (t - i)) / 256;
+  for c := 0 to 2 do Result[c] := (map[i][c] + (map[i + 1][c] - map[i][c]) * (t - i)) / 256;
 end;
 
 procedure TReactor.React(const parts: array of TReactionPart; x, y: integer; var pixel: TDeveloped);
@@ -523,7 +561,7 @@ var
   begin
     if v[3] <= 0 then exit(0);
     if v[3] >= 1 then exit(1);
-    Result := Power(v[3], FGamma);
+    Result := PowerOf(v[3], FGamma);
   end;
 
   function ColorOf(const v: TDeveloped): TReactionColor;
@@ -585,14 +623,14 @@ begin
             // the average position has not the average colour: a short passage hides it
             part := 1 - Power(1 - reached, 5);
             case FGroups[i].Mode of
-              rmGradientTo: target := Gradient(GradientForward(position, FGroups[i].Params[rpPosition] / 1000, reached));
+              rmGradientTo: target := GradientColor(FMap, GradientForward(position, FGroups[i].Params[rpPosition] / 1000, reached));
               rmGradientAround: begin
                 half := Max(1, Min(FWidth, FHeight) / 2);
                 turn := turn * Max(0, 1 - Hypot(x - FGroups[i].Params[rpCenterX] / 100 * FWidth,
                   y - FGroups[i].Params[rpCenterY] / 100 * FHeight) / (half * FGroups[i].Params[rpRadius] / 100));
-                target := Gradient(position + turn);
+                target := GradientColor(FMap, position + turn);
               end;
-              else target := Gradient(position + turn * reached);
+              else target := GradientColor(FMap, position + turn * reached);
             end;
             if FGroups[i].Mode = rmGradientColor then begin
               c := FGroups[i].Params[rpColor];

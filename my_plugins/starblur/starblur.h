@@ -42,3 +42,12 @@ int PluginVarCalc(Variation* vp) {
     FPy += VVAR * z * s;
     return 1;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(starblur_power) = RND_INT(3, 12); VAR(starblur_range) = RND(0.2, 0.9);
+    return TRUE;
+}
+#endif

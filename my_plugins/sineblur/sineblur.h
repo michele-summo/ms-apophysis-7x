@@ -29,3 +29,12 @@ int PluginVarCalc(Variation* vp) {
     FPy += r * s;
     return 1;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(sineblur_power) = RND(0.2, 3);
+    return TRUE;
+}
+#endif

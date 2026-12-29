@@ -2,7 +2,7 @@
 unit testplugins;
 {$mode delphi}{$H+}
 interface
-uses Classes, SysUtils, Math, fpcunit, testregistry, ControlPoint, XForm, XFormMan, BaseVariation, Global, varGenericPlugin;
+uses Classes, SysUtils, Math, Generics.Collections, fpcunit, testregistry, ControlPoint, XForm, XFormMan, BaseVariation, Global, varGenericPlugin;
 type
   TTestPluginSet = class(TTestCase)
   published
@@ -13,6 +13,8 @@ type
     procedure RandomPluginsLoadAtStart;
     procedure CatalogDescribesEveryPlugin;
     procedure UnusableFileIsReportedOnce;
+    procedure RandomValuesMakeSense;
+    procedure RandomValuesAreOptional;
   end;
   TPluginCase = class(TTestCase)
   private
@@ -128,6 +130,68 @@ begin
     AssertEquals('un solo avviso', before + 1, PluginFailures);
     AssertTrue('nessuna spiegazione', PluginMessages <> m);
   finally l.Free; PluginFailures := before; PluginMessages := m; PluginErrorsToConsole := old; end;
+end;
+
+// il tasto dei valori casuali: per ogni variazione con parametri, interna o di un plugin, tante prove. I valori sono
+// accettati cosi' come sono, i punti restano finiti, non enormi e non cadono tutti nello stesso posto
+// (post_mirror manda apposta fuori dal disegno i punti che scarta)
+procedure TTestPluginSet.RandomValuesMakeSense;
+const TRIES = 40;
+var cp: TControlPoint; x: TXForm; v, i, j, k, good, far, few, wide, changed: Integer; p: TCPpoint; q, w: Double; n, bad, said: string;
+  x0, x1, y0, y1, z0, z1: Double; vars: TList<Integer>; before: array of Double; around: Boolean;
+begin
+  bad := ''; RandSeed := 7;
+  for v := NRLOCVAR to NrVar - 1 do begin
+    vars := GetVariables(v); if vars.Count = 0 then begin AssertFalse(VarNames(v), GetRegisteredVariation(v - NRLOCVAR).CanRandomize); continue; end;
+    n := VarNames(v); said := '';
+    if not GetRegisteredVariation(v - NRLOCVAR).CanRandomize then begin bad := bad + n + ': manca' + LineEnding; continue; end;
+    around := (Pos('pre_', n) = 1) or (Pos('post_', n) = 1);
+    cp := TControlPoint.Create;
+    try
+      x := cp.xform[0]; x.Clear; x.density := 1; x.SetVariation(0, 0); if around then x.SetVariation(0, 1);
+      x.SetVariation(v, IfThen(n = 'radial_blur', 0.15, 0.8));
+      SetLength(before, vars.Count); few := 0; wide := 0; changed := 0;
+      for i := 1 to TRIES do begin
+        AssertTrue(n, x.RandomizeVariables(v));
+        for j := 0 to vars.Count - 1 do begin
+          q := NaN; x.GetVariable(GetVariableNameAt(vars[j]), q);
+          if IsNan(q) or IsInfinite(q) then said := said + ' non finito ' + GetVariableNameAt(vars[j]);
+          w := q; x.SetVariable(GetVariableNameAt(vars[j]), w); x.GetVariable(GetVariableNameAt(vars[j]), w);
+          if Abs(q - w) > 1e-9 * Max(1, Abs(q)) then said := said + Format(' %s=%g non accettato (%g)', [GetVariableNameAt(vars[j]), q, w]);
+          if (i > 1) and (q <> before[j]) then Inc(changed);
+          before[j] := q;
+        end;
+        cp.Prepare; x.Prepare; good := 0; far := 0; x0 := 1e30; y0 := 1e30; z0 := 1e30; x1 := -1e30; y1 := -1e30; z1 := -1e30;
+        for k := 1 to 300 do begin
+          p.x := Random * 2 - 1; p.y := Random * 2 - 1; p.z := Random * 0.4 - 0.2; p.c := Random;
+          x.NextPoint(p);
+          if IsNan(p.x) or IsInfinite(p.x) or IsNan(p.y) or IsInfinite(p.y) then continue;
+          Inc(good); if Hypot(p.x, p.y) > 20 then begin Inc(far); continue; end;
+          x0 := Min(x0, p.x); x1 := Max(x1, p.x); y0 := Min(y0, p.y); y1 := Max(y1, p.y); z0 := Min(z0, p.z); z1 := Max(z1, p.z);
+        end;
+        if good < 285 then Inc(few);
+        if (good - far < 150) or (Max(Max(x1 - x0, y1 - y0), z1 - z0) < 0.05) then Inc(wide);
+      end;
+      if few > 0 then said := said + Format(' punti non validi in %d prove', [few]);
+      if (wide > 2) and (n <> 'post_mirror') then said := said + Format(' lontani o schiacciati in %d prove', [wide]);
+      if changed < TRIES div 2 then said := said + Format(' cambiati solo %d valori', [changed]);
+      if said <> '' then bad := bad + n + ':' + Copy(said, 1, 200) + LineEnding;
+    finally cp.Free; end;
+  end;
+  AssertEquals('', bad);
+end;
+
+// un plugin di altri, senza la funzione: il tasto e' spento e la richiesta non cambia nulla
+procedure TTestPluginSet.RandomValuesAreOptional;
+var l: TVariationPluginLoader; v: TBaseVariation; a: Double;
+begin
+  l := TVariationPluginLoader.Create;
+  try
+    AssertTrue(l.FromCatalog('altro.so'#9#9'altro'#9'3C'#9'altro_a=2.5')); AssertFalse(l.CanRandomize);
+    v := l.GetInstance; try AssertFalse(v.Randomize); a := 0; v.GetVariable('altro_a', a); AssertEquals(2.5, a, 0); finally v.Free; end;
+    AssertTrue(l.FromCatalog('altro.so'#9#9'altro'#9'3CR'#9'altro_a=2.5')); AssertTrue(l.CanRandomize);
+    AssertTrue(Pos(#9'3CR'#9, l.ToCatalog) > 0);
+  finally l.Free; end;
 end;
 
 constructor TPluginCase.CreateFor(index: Integer);

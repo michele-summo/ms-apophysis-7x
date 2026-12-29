@@ -72,3 +72,12 @@ int PluginVarCalc(Variation* vp)
 
     return TRUE;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(sigmoid_shiftx) = RND_PM(1, 5); VAR(sigmoid_shifty) = RND_PM(1, 5);
+    return TRUE;
+}
+#endif

@@ -34,6 +34,7 @@ type
     blur_pixelize_size, blur_pixelize_scale: double;
     inv_size, v: double;
   public
+    function Randomize: boolean; override;
     constructor Create;
 
     class function GetName: string; override;
@@ -87,6 +88,13 @@ begin
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
+// The values which make sense for this formula
+function TVariationBlurPixelize.Randomize: boolean;
+begin
+  Put('blur_pixelize_size', Between(0.05, 0.6)); Put('blur_pixelize_scale', Between(0.3, 1));
+  Result := true;
+end;
+
 class function TVariationBlurPixelize.GetName: string;
 begin
   Result := 'blur_pixelize';

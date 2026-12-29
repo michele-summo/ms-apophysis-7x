@@ -54,6 +54,8 @@ type
     FNoise: TNoiseSettings;
     FReserve: integer;
     FKeepBuckets, FKeepDepths, FKeepLayers: boolean;
+    FPictureScale: double;
+    FNumber: PtrInt;
     FAuto: TAutoFinish;
     FOutput: TStrings;
     FExportBuffer: boolean;
@@ -181,6 +183,11 @@ type
         read FAuto;
     function ChangeAuto(mode: TAutoMode): boolean;
     function GetTones(cp: TControlPoint): boolean;       // those that were chosen, if they were
+    // The system gives the number of a thread that has ended to another one: a late message of the previous render
+    // would be taken for one of the next. This one is never used again.
+    property ThreadID: PtrInt read FNumber;
+    property PictureScale: double      // 0: this is the whole picture
+       write FPictureScale;
     property KeepLayers: boolean
        write FKeepLayers;
     // the render that was left half done: to be set before the start; the thread frees it
@@ -230,6 +237,7 @@ begin
   if tones.FromText(FAuto.ToneText) then
     FRenderer.Tell(Format(TextByKey('auto-tones-chosen'), [tones.Brightness, tones.Gamma, tones.Contrast, tones.Vibrancy]));
   if FAuto.NoiseText <> '' then FRenderer.Tell(TextByKey('auto-noise-chosen') + ' ' + FAuto.NoiseText);
+  if FAuto.NoMethod then FRenderer.Tell(TextByKey('auto-amount-nothing'));
   if FAuto.Problem <> '' then FRenderer.Tell(TextByKey('noise-auto-few'));
 end;
 
@@ -315,8 +323,12 @@ begin
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
+var
+  LastNumber: longint = 0;
+
 constructor TRenderThread.Create;
 begin
+  FNumber := InterlockedIncrement(LastNumber);
   MaxMem := 0;
   BitsPerSample := InternalBitsPerSample;
   FreeOnTerminate := false;
@@ -359,6 +371,7 @@ begin
   FRenderer.KeepBuckets := FKeepBuckets;
   FRenderer.KeepDepths := FKeepDepths;
   FRenderer.KeepLayers := FKeepLayers;
+  if FPictureScale > 0 then FRenderer.PictureScale := FPictureScale;
   FRenderer.RawFile := FRawFile;
   FRenderer.SaveRaw := FSaveRaw;
   FAuto.Threads := Max(1, NrThreads);

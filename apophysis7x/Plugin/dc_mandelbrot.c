@@ -299,3 +299,16 @@ int PluginVarCalc(Variation* vp)
 
 	return TRUE;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(dcm_iter) = RND_INT(15, 80); VAR(dcm_miniter) = RND_INT(1, 6);
+    VAR(dcm_mode) = RND_INT(0, 2); VAR(dcm_pow) = RND_OR(0.5, 2, RND_INT(3, 5)); VAR(dcm_color_method) = RND_INT(0, 7); VAR(dcm_invert) = RND_OR(0.7, 0, RND(0.2, 1));
+    VAR(dcm_sx) = RND_OR(0.6, 0, RND(-1, 1)); VAR(dcm_sy) = RND_OR(0.6, 0, RND(-1, 1));
+    // the steps after the escape make the last point huge: only where it does not move the picture
+    VAR(dcm_smooth_iter) = VAR(dcm_sx) || VAR(dcm_sy) ? 0 : RND_INT(0, 3); // the explored area is a choice of the user
+    return TRUE;
+}
+#endif

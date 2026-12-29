@@ -1,13 +1,13 @@
 object NoiseWindow: TNoiseWindow
   Left = 200
   Top = 120
-  Width = 1010
+  Width = 1120
   Height = 682
   Caption = 'Noise reduction'
   ClientHeight = 682
-  ClientWidth = 1010
+  ClientWidth = 1120
   Constraints.MinHeight = 682
-  Constraints.MinWidth = 700
+  Constraints.MinWidth = 920
   OnCloseQuery = FormCloseQuery
   OnCreate = FormCreate
   OnDestroy = FormDestroy
@@ -15,7 +15,7 @@ object NoiseWindow: TNoiseWindow
   OnShow = FormShow
   Position = poMainFormCenter
   object pnlSide: TPanel
-    Left = 652
+    Left = 762
     Top = 0
     Width = 358
     Height = 682
@@ -78,6 +78,46 @@ object NoiseWindow: TNoiseWindow
       Caption = 'Detail'
     end
     object tbDetail: TTrackBar
+      Left = 208
+      Top = 300
+      Width = 142
+      Height = 26
+      Max = 100
+      Min = 0
+      Position = 0
+      TickStyle = tsNone
+      OnChange = SettingsChange
+      TabOrder = 1
+    end
+    object lblAmount: TLabel
+      Left = 12
+      Top = 304
+      Width = 196
+      Height = 15
+      AutoSize = False
+      Caption = 'Detail'
+    end
+    object tbAmount: TTrackBar
+      Left = 208
+      Top = 300
+      Width = 142
+      Height = 26
+      Max = 200
+      Min = 0
+      Position = 0
+      TickStyle = tsNone
+      OnChange = SettingsChange
+      TabOrder = 1
+    end
+    object lblRest: TLabel
+      Left = 12
+      Top = 304
+      Width = 196
+      Height = 15
+      AutoSize = False
+      Caption = 'Detail'
+    end
+    object tbRest: TTrackBar
       Left = 208
       Top = 300
       Width = 142
@@ -335,7 +375,7 @@ object NoiseWindow: TNoiseWindow
   object pnlPicture: TPanel
     Left = 0
     Top = 0
-    Width = 652
+    Width = 762
     Height = 682
     Align = alClient
     BevelOuter = bvNone
@@ -343,7 +383,7 @@ object NoiseWindow: TNoiseWindow
     object pnlWhere: TPanel
       Left = 0
       Top = 0
-      Width = 652
+      Width = 762
       Height = 36
       Align = alTop
       BevelOuter = bvNone
@@ -375,8 +415,28 @@ object NoiseWindow: TNoiseWindow
         TabOrder = 1
         OnClick = btnAutoClick
       end
+      object btnAmount: TButton
+        Left = 446
+        Top = 4
+        Width = 104
+        Height = 27
+        Caption = 'Amount only'
+        Enabled = False
+        TabOrder = 2
+        OnClick = btnAmountClick
+      end
+      object btnApply: TButton
+        Left = 554
+        Top = 4
+        Width = 84
+        Height = 27
+        Caption = 'Apply'
+        TabOrder = 3
+        Visible = False
+        OnClick = btnApplyClick
+      end
       object lblAuto: TLabel
-        Left = 450
+        Left = 558
         Top = 10
         Width = 196
         Height = 15
@@ -388,7 +448,7 @@ object NoiseWindow: TNoiseWindow
     object Scroll: TScrollBox
       Left = 0
       Top = 36
-      Width = 652
+      Width = 762
       Height = 646
       Align = alClient
       Color = 3025447
@@ -397,7 +457,7 @@ object NoiseWindow: TNoiseWindow
       object View: TPaintBox
         Left = 0
         Top = 0
-        Width = 640
+        Width = 750
         Height = 480
         OnMouseDown = ViewMouseDown
         OnMouseMove = ViewMouseMove

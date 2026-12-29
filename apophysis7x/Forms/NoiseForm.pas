@@ -35,6 +35,7 @@ type
     Noise: TNoiseSettings;
     Found: boolean;
     Problem: string;
+    OnlyAmount: boolean;   // the method and its values stay
     Part: integer;         // 0 to 100
     constructor Create(owner: TObject; renderer: TBaseRenderer; where: TTuneWhere; const start: TNoiseSettings);
     destructor Destroy; override;
@@ -51,6 +52,10 @@ type
     tbSpeckles: TTrackBar;
     lblDetail: TLabel;
     tbDetail: TTrackBar;
+    lblAmount: TLabel;
+    tbAmount: TTrackBar;
+    lblRest: TLabel;
+    tbRest: TTrackBar;
     lblBalance: TLabel;
     tbBalance: TTrackBar;
     lblSpots: TLabel;
@@ -80,6 +85,8 @@ type
     lblWhere: TLabel;
     cbWhere: TComboBox;
     btnAuto: TButton;
+    btnAmount: TButton;
+    btnApply: TButton;            // only while a change of the place waits
     lblAuto: TLabel;
     Scroll: TScrollBox;
     View: TPaintBox;
@@ -102,8 +109,12 @@ type
     procedure ViewMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure WhereChange(Sender: TObject);
     procedure btnAutoClick(Sender: TObject);
+    procedure btnAmountClick(Sender: TObject);
+    procedure btnApplyClick(Sender: TObject);
   private
     FChooser: TNoiseChooser;      // nil: nothing is being chosen
+    FWanted: integer;             // amount that the user asked for: an automatic choice starts from it
+    FWantedRest: integer;         // the same out of the zone; below 0 it can be chosen
     FDrawing: boolean;
     FStartPoint: TPoint;
     FZone: TNoiseZone;            // the last one that was drawn
@@ -113,6 +124,8 @@ type
     FCP: TControlPoint;
     FOriginal, FResult: TBitmap;
     FNoise: TNoiseSettings;
+    FSeen: TNoiseSettings;        // those of the picture that is shown
+    FWaits: boolean;              // where to remove it has changed, and nobody asked to apply it yet
     FSplit: double;               // position of the line, 0 to 1
     FLoading: boolean;
     FReserve: integer;            // pixels around the picture that the points of the preview have
@@ -123,7 +136,10 @@ type
     FLabels: array[TNoiseParam] of TLabel;
     FSliders: array[TNoiseParam] of TTrackBar;
     FBoxes: array of TNumberBox;          // the value of each slider: the tag is the slider
+    procedure SetNoise(const value: TNoiseSettings);
+    procedure StartChoice(onlyAmount: boolean);
     procedure PlaceWhere;
+    procedure WhereResize(Sender: TObject);
     procedure ShowWhere;
     procedure ShowChoice(Data: PtrInt);
     procedure TakeChoice(Data: PtrInt);
@@ -134,6 +150,8 @@ type
     function ValueOf(slider: TControl; out most: integer): integer;
     procedure SetValue(slider: TControl; value: integer);
     procedure Later;
+    procedure WaitForUser;
+    procedure Develop;
     procedure Restart;
     function GetSlider(p: TNoiseParam): TTrackBar;
     procedure PlaceLines;
@@ -160,10 +178,13 @@ type
     // as a part of another window
     procedure PutIn(place: TWinControl);
     procedure Apply;
+    // what waits counts from the next development
+    procedure Accept;
+    property Waits: boolean read FWaits;
     procedure StopChoice;
     procedure Choose;             // as with the button
     function Choosing: boolean;
-    property Noise: TNoiseSettings read FNoise write FNoise;
+    property Noise: TNoiseSettings read FNoise write SetNoise;
     property Ready: TBaseRenderer read FRenderer;
     property Original: TBitmap read FOriginal;
     property Reduced: TBitmap read FResult;
@@ -196,6 +217,7 @@ begin
   Result := TextByKey('noise-method-' + MethodKeys[noise.Method]);
   if noise.InDepth then Result := Result + ', 3D';
   if (noise.Method <> nmNone) and noise.Changed then Result := Result + ', ' + TextByKey('noise-summary-changed');
+  if (noise.Amount <> 100) and (noise.OnBuckets or noise.OnPixels) then Result := Result + ', ' + Format(TextByKey('noise-amount-done'), [noise.Amount]);
   if noise.Zone.Used and noise.Active then Result := Result + ', ' + TextByKey('noise-summary-zone');
   if noise.Speckles > 0 then
     Result := Result + ', ' + Format(TextByKey('noise-summary-speckles'), [noise.Speckles]);
@@ -221,6 +243,12 @@ begin
   finally
     window.Free;
   end;
+end;
+
+function AmountText(const noise: TNoiseSettings): string;
+begin
+  Result := Format(TextByKey('noise-amount-done'), [noise.Amount]);
+  if noise.Zone.Used then Result := Result + ', ' + Format(TextByKey('noise-rest-done'), [noise.Rest]);
 end;
 
 { TNoiseChooser }
@@ -261,7 +289,8 @@ end;
 procedure TNoiseChooser.Execute;
 begin
   try
-    Found := FTuner.Run(Noise);
+    if OnlyAmount then Found := FTuner.RunAmount(Noise)
+    else Found := FTuner.Run(Noise);
     Problem := FTuner.Problem;
   except
     on E: Exception do Problem := E.Message;
@@ -290,6 +319,21 @@ end;
 
 procedure TNoiseWindow.btnAutoClick(Sender: TObject);
 begin
+  StartChoice(false);
+end;
+
+procedure TNoiseWindow.btnAmountClick(Sender: TObject);
+begin
+  StartChoice(true);
+end;
+
+procedure TNoiseWindow.btnApplyClick(Sender: TObject);
+begin
+  Apply;
+end;
+
+procedure TNoiseWindow.StartChoice(onlyAmount: boolean);
+begin
   if Choosing then begin
     StopChoice;
     exit;
@@ -301,6 +345,7 @@ begin
   end;
   Timer.Enabled := false;
   FChooser := TNoiseChooser.Create(self, FRenderer, TTuneWhere(Max(0, cbWhere.ItemIndex)), FNoise);
+  FChooser.OnlyAmount := onlyAmount;
   lblAuto.Caption := TextByKey('noise-auto-working');
   ShowWhere;
   FChooser.Start;
@@ -326,7 +371,16 @@ begin
   found := FChooser.Found;
   if found then begin
     FNoise := FChooser.Noise;
-    if FNoise.Active then text := Format(TextByKey('noise-auto-done'), [FChooser.Tuner.Tried])
+    if FChooser.OnlyAmount then begin
+      FWanted := 100;
+      FWantedRest := -1;
+    end
+    else begin
+      FNoise.Amount := EnsureRange(Round(FNoise.Amount * FWanted / 100), 0, MAX_AMOUNT);
+      if (FWantedRest >= 0) and FNoise.Zone.Used then FNoise.Rest := FWantedRest;
+    end;
+    if FChooser.OnlyAmount then text := AmountText(FNoise)
+    else if FNoise.OnBuckets or FNoise.OnPixels then text := Format(TextByKey('noise-auto-done'), [FChooser.Tuner.Tried])
     else text := TextByKey('noise-auto-nothing');
   end
   else if FChooser.Problem <> '' then text := FChooser.Problem
@@ -342,25 +396,53 @@ begin
   ShowWhere;
 end;
 
-// one after the other, however long their texts are
+// one after the other, however long their texts are; in a narrow window the buttons go below
 procedure TNoiseWindow.PlaceWhere;
+var
+  narrow: boolean;
+  needed: integer;
 
-  procedure After(c, previous: TControl; gap: integer);
+  procedure After(c, previous, row: TControl; gap: integer);
   begin
     c.AnchorSideLeft.Control := previous;
-    c.AnchorSideLeft.Side := asrRight;
+    if previous = pnlWhere then c.AnchorSideLeft.Side := asrLeft else c.AnchorSideLeft.Side := asrRight;
     c.BorderSpacing.Left := Scale96ToForm(gap);
-    c.AnchorSideTop.Control := pnlWhere;
-    c.AnchorSideTop.Side := asrCenter;
+    if row <> nil then begin
+      c.AnchorSideTop.Control := row;
+      c.AnchorSideTop.Side := asrCenter;
+      c.BorderSpacing.Top := 0;
+    end
+    else begin
+      c.AnchorSideTop.Control := cbWhere;
+      c.AnchorSideTop.Side := asrBottom;
+      c.BorderSpacing.Top := Scale96ToForm(5);
+    end;
     c.Anchors := c.Anchors + [akLeft, akTop];
   end;
 
 begin
-  lblWhere.AnchorSideTop.Control := pnlWhere;
+  // always with the place of the third button: the picture must not move when it appears
+  needed := lblWhere.Width + cbWhere.Width + btnAuto.Width + btnAmount.Width + btnApply.Width + Scale96ToForm(8 + 8 + 8 + 6 + 6 + 8 + 90);
+  narrow := needed > pnlWhere.ClientWidth;
+  if narrow then pnlWhere.Height := Scale96ToForm(68) else pnlWhere.Height := Scale96ToForm(36);
+  cbWhere.AnchorSideTop.Control := pnlWhere;
+  cbWhere.AnchorSideTop.Side := asrTop;
+  cbWhere.BorderSpacing.Top := Max(0, (Scale96ToForm(36) - cbWhere.Height) div 2);
+  cbWhere.AnchorSideLeft.Control := lblWhere;
+  cbWhere.AnchorSideLeft.Side := asrRight;
+  cbWhere.BorderSpacing.Left := Scale96ToForm(8);
+  cbWhere.Anchors := cbWhere.Anchors + [akLeft, akTop];
+  lblWhere.AnchorSideTop.Control := cbWhere;
   lblWhere.AnchorSideTop.Side := asrCenter;
-  After(cbWhere, lblWhere, 8);
-  After(btnAuto, cbWhere, 8);
-  After(lblAuto, btnAuto, 8);
+  if narrow then After(btnAuto, pnlWhere, nil, 8) else After(btnAuto, cbWhere, cbWhere, 8);
+  After(btnAmount, btnAuto, btnAuto, 6);
+  After(btnApply, btnAmount, btnAuto, 6);
+  if btnApply.Visible then After(lblAuto, btnApply, btnAuto, 8) else After(lblAuto, btnAmount, btnAuto, 8);
+end;
+
+procedure TNoiseWindow.WhereResize(Sender: TObject);
+begin
+  PlaceWhere;
 end;
 
 procedure TNoiseWindow.ShowWhere;
@@ -368,27 +450,50 @@ begin
   if Choosing then btnAuto.Caption := TextByKey('noise-auto-stop')
   else btnAuto.Caption := TextByKey('noise-auto');
   btnAuto.Enabled := FRenderer <> nil;
+  // one button stops both; without a method there is nothing to have more or less of
+  btnAmount.Enabled := (FRenderer <> nil) and not Choosing and (FNoise.OnBuckets or FNoise.OnPixels);
   if FNoise.Zone.Used then begin
     FZone := FNoise.Zone;
     cbWhere.ItemIndex := Ord(twZone);
   end
   else if (cbWhere.ItemIndex < 0) then cbWhere.ItemIndex := 0;
   if cbWhere.ItemIndex = Ord(twZone) then View.Cursor := crCross else View.Cursor := crDefault;
+  if btnApply.Visible <> FWaits then begin
+    btnApply.Visible := FWaits;
+    PlaceWhere;
+  end;
+end;
+
+// Drawing an area, or looking for the right place, needs the picture as it is: it changes when the user asks for it
+procedure TNoiseWindow.WaitForUser;
+begin
+  StopChoice;
+  Timer.Enabled := false;
+  FWaits := (FNoise.Active or FSeen.Active) and not CompareMem(@FNoise, @FSeen, SizeOf(FNoise));
+  lblAuto.Caption := '';
+  if (cbWhere.ItemIndex = Ord(twZone)) and not FNoise.Zone.Used then lblAuto.Caption := TextByKey('noise-auto-draw')
+  else if FWaits then lblAuto.Caption := TextByKey('noise-where-waits');
+  lblAuto.Hint := lblAuto.Caption;
+end;
+
+procedure TNoiseWindow.Accept;
+begin
+  if FWaits then lblAuto.Caption := '';
+  FWaits := false;
+  FSeen := FNoise;
+  ShowWhere;
 end;
 
 procedure TNoiseWindow.WhereChange(Sender: TObject);
 var
-  before: boolean;
+  chosen: integer;
 begin
   if FLoading then exit;
-  StopChoice;
-  before := FNoise.Zone.Used;
+  chosen := cbWhere.ItemIndex;
   FNoise.Everywhere;
-  if cbWhere.ItemIndex = Ord(twZone) then FNoise.Zone := FZone;
-  lblAuto.Caption := '';
-  if (cbWhere.ItemIndex = Ord(twZone)) and not FZone.Used then lblAuto.Caption := TextByKey('noise-auto-draw');
+  if chosen = Ord(twZone) then FNoise.Zone := FZone;
+  WaitForUser;
   ShowSettings;
-  if FNoise.Active and (before <> FNoise.Zone.Used) then Later;
   View.Invalidate;
 end;
 
@@ -409,7 +514,7 @@ var
   m: TNoiseMethod;
   p: TNoiseParam;
 begin
-  FNoise := DefaultNoise;
+  Noise := DefaultNoise;
   FSplit := 0.5;
   FOriginal := TBitmap.Create;
   FResult := TBitmap.Create;
@@ -431,6 +536,8 @@ begin
     FSliders[p].OnChange := SettingsChange;
   end;
   for p := Low(TNoiseParam) to High(TNoiseParam) do AddBox(FSliders[p], FLabels[p]);
+  AddBox(tbAmount, lblAmount);
+  AddBox(tbRest, lblRest);
   AddBox(tbDetail, lblDetail);
   AddBox(tbBalance, lblBalance);
   AddBox(tbTolerance, lblTolerance);
@@ -444,6 +551,12 @@ begin
   cbSpace.Hint := lblSpace.Hint;
   lblTolerance.Hint := TextByKey('noise-tolerance-tip');
   tbTolerance.Hint := lblTolerance.Hint;
+  lblAmount.Hint := TextByKey('noise-amount-tip');
+  tbAmount.Hint := lblAmount.Hint;
+  lblRest.Hint := TextByKey('noise-rest-tip');
+  tbRest.Hint := lblRest.Hint;
+  btnAmount.Caption := TextByKey('noise-amount-auto');
+  btnAmount.Hint := TextByKey('noise-amount-auto-tip');
   lblBalance.Hint := TextByKey('noise-balance-tip');
   tbBalance.Hint := lblBalance.Hint;
   lblSpots.Hint := TextByKey('noise-spots-tip');
@@ -467,7 +580,10 @@ begin
   cbWhere.ItemIndex := 0;
   cbWhere.Hint := TextByKey('noise-where-tip');
   btnAuto.Hint := TextByKey('noise-auto-tip');
+  btnApply.Caption := TextByKey('common-apply');
+  btnApply.Hint := TextByKey('noise-where-apply-tip');
   PlaceWhere;
+  pnlWhere.OnResize := WhereResize;
   ShowWhere;
 end;
 
@@ -513,6 +629,11 @@ begin
     end;
   if slider = tbSpeckles then Result := FNoise.Speckles
   else if slider = tbDetail then Result := FNoise.Detail
+  else if slider = tbRest then Result := FNoise.Rest
+  else if slider = tbAmount then begin
+    Result := FNoise.Amount;
+    most := MAX_AMOUNT;
+  end
   else if slider = tbSpots then Result := FNoise.Spots
   else if slider = tbBalance then begin
     Result := FNoise.Balance;
@@ -528,6 +649,17 @@ begin
   end;
 end;
 
+// what is seen in the window is what the user wants
+procedure TNoiseWindow.SetNoise(const value: TNoiseSettings);
+begin
+  FNoise := value;
+  FSeen := value;
+  FWaits := false;
+  FWanted := value.Amount;
+  FWantedRest := -1;
+  if value.Rest > 0 then FWantedRest := value.Rest;
+end;
+
 procedure TNoiseWindow.SetValue(slider: TControl; value: integer);
 var
   p: TNoiseParam;
@@ -536,6 +668,14 @@ begin
     if (slider = FSliders[p]) and FNoise.Has(p) then FNoise.Params[p] := value;
   if slider = tbSpeckles then FNoise.Speckles := value
   else if slider = tbDetail then FNoise.Detail := value
+  else if slider = tbRest then begin
+    FNoise.Rest := value;
+    FWantedRest := value;
+  end
+  else if slider = tbAmount then begin
+    FNoise.Amount := value;
+    FWanted := value;
+  end
   else if slider = tbSpots then FNoise.Spots := value
   else if slider = tbBalance then FNoise.Balance := value
   else if slider = tbTolerance then FNoise.Tolerance := value
@@ -614,7 +754,7 @@ begin
   FThread.OnFinished := ThreadFinished;
   FThread.OnProgress := ShowProgress;
   FThread.NrThreads := PreviewThreads;
-  FReserve := Max(MAX_NOISE_MARGIN, FNoise.Margin(1));
+  FReserve := Max(MAX_NOISE_MARGIN, Max(FNoise.Margin(1), FSeen.Margin(1)));
   FThread.ReserveMargin := FReserve;
   FThread.KeepBuckets := true;
   FThread.KeepDepths := true;
@@ -631,6 +771,7 @@ begin
   FCP := cp.Clone;
   FRenderer := renderer;
   FRenderer.OnProgress := ShowProgress;
+  FSeen := FRenderer.Noise;
   // it is already developed: with large pictures it would take time
   FResult.Assign(FRenderer.GetImage);
   FCurrent := true;
@@ -665,12 +806,12 @@ begin
   ShowQuality(false);
   FHasOriginal := false;
   NeedOriginal;
-  Apply;
+  if FWaits then Develop else Apply;
 end;
 
 procedure TNoiseWindow.Finish;
 begin
-  if (FRenderer <> nil) and (Timer.Enabled or not FCurrent) then Apply;
+  if (FRenderer <> nil) and (Timer.Enabled or FWaits or not FCurrent) then Apply;
 end;
 
 procedure TNoiseWindow.PutIn(place: TWinControl);
@@ -745,6 +886,7 @@ begin
   FOwned := false;
   Progress.Position := 0;
   btnAuto.Enabled := false;
+  btnAmount.Enabled := false;
   StartThread;          // the old picture stays until the new one is ready
 end;
 
@@ -776,7 +918,7 @@ begin
   FResult.Assign(FOriginal);
   ZoomChange(nil);
   ShowWhere;
-  Apply;
+  if FWaits then Develop else Apply;
 end;
 
 procedure TNoiseWindow.ShowProgress(prog: double);
@@ -818,24 +960,34 @@ end;
 
 procedure TNoiseWindow.Apply;
 begin
+  Accept;
+  Develop;
+end;
+
+// the picture with the settings that were applied, whatever waits
+procedure TNoiseWindow.Develop;
+begin
   Timer.Enabled := false;
   if FRenderer = nil then exit;       // the points are still being calculated
   StopChoice;
-  if FOwned and (FNoise.Margin(1) > FReserve) then begin
+  if FOwned and (FSeen.Margin(1) > FReserve) then begin
     // wider than usual: it needs points farther from the picture than those there are
     Restart;
     exit;
   end;
   Screen.Cursor := crHourGlass;
   try
-    FRenderer.Noise := FNoise;
+    FRenderer.Noise := FSeen;
     FRenderer.UpdateImage(FCP);
     FResult.Assign(FRenderer.GetImage);
     FCurrent := true;
-    if not FOwned and (FRenderer.Noise.Margin(1) < FNoise.Margin(1)) then begin
+    if not FOwned and (FRenderer.Noise.Margin(1) < FSeen.Margin(1)) then begin
       // a finished render has the points it has: the widest that they allow
-      FNoise := FRenderer.Noise;
-      ShowSettings;
+      FSeen := FRenderer.Noise;
+      if not FWaits then begin
+        FNoise := FSeen;
+        ShowSettings;
+      end;
     end;
   finally
     Screen.Cursor := crDefault;
@@ -878,6 +1030,9 @@ var
 begin
   step := Scale96ToForm(24);
   y := lblHint.Top + lblHint.Height + step div 6;
+  // also without an algorithm: they are what the automatic choice starts from
+  Place(lblAmount, tbAmount, true);
+  Place(lblRest, tbRest, cbWhere.ItemIndex = Ord(twZone));
   for p := Low(TNoiseParam) to High(TNoiseParam) do Place(FLabels[p], FSliders[p], FNoise.Has(p));
   Place(lblDetail, tbDetail, FNoise.Method <> nmNone);
   Place(lblBalance, tbBalance, FNoise.Method <> nmNone);
@@ -905,6 +1060,8 @@ begin
       FSliders[p].Max := NoiseRanges[FNoise.Method, p].High;
     end;
   tbSpeckles.Position := FNoise.Speckles;
+  tbAmount.Position := FNoise.Amount;
+  tbRest.Position := FNoise.Rest;
   tbDetail.Position := FNoise.Detail;
   tbBalance.Position := FNoise.Balance;
   tbSpots.Position := FNoise.Spots;
@@ -927,6 +1084,8 @@ begin
   for p := Low(TNoiseParam) to High(TNoiseParam) do
     FLabels[p].Caption := TextByKey('noise-param-' + NoiseParamNames[p]);
   lblSpeckles.Caption := TextByKey('noise-speckles');
+  lblAmount.Caption := TextByKey('noise-amount');
+  lblRest.Caption := TextByKey('noise-rest');
   lblDetail.Caption := TextByKey('noise-detail');
   lblBalance.Caption := TextByKey('noise-balance');
   lblSpots.Caption := TextByKey('noise-spots');
@@ -959,6 +1118,7 @@ end;
 procedure TNoiseWindow.Later;
 begin
   StopChoice;
+  Accept;
   Timer.Enabled := false;
   Timer.Enabled := true;
 end;
@@ -967,13 +1127,14 @@ procedure TNoiseWindow.btnResetClick(Sender: TObject);
 begin
   StopChoice;
   FNoise.Reset;
+  FWanted := 100;
+  FWantedRest := -1;
   FNoise.Everywhere;
   cbWhere.ItemIndex := 0;
   lblAuto.Caption := '';
   View.Invalidate;
   ShowSettings;
-  Timer.Enabled := false;
-  Timer.Enabled := true;
+  Later;
 end;
 
 procedure TNoiseWindow.ZoomChange(Sender: TObject);
@@ -1060,10 +1221,8 @@ begin
   if not FDrawing then exit;
   FDrawing := false;
   if (Abs(X - FStartPoint.X) >= 4) and (Abs(Y - FStartPoint.Y) >= 4) then begin
-    StopChoice;
     FNoise.Zone := Drawn(X, Y);
-    lblAuto.Caption := '';
-    if FNoise.Active then Later;
+    WaitForUser;
   end;
   // a click changes nothing
   FZone := FNoise.Zone;

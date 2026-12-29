@@ -50,3 +50,12 @@ int PluginVarCalc(Variation* vp)
     
     return TRUE;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(dc_linear_offset) = RND(-1, 1); VAR(dc_linear_angle) = RND(-M_PI, M_PI); VAR(dc_linear_scale) = RND(0.4, 2.5);
+    return TRUE;
+}
+#endif

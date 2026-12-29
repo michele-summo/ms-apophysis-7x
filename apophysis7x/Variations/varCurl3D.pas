@@ -49,6 +49,7 @@ type
     procedure CalcLinear;
 
   public
+    function Randomize: boolean; override;
     constructor Create;
 
     class function GetName: string; override;
@@ -213,6 +214,13 @@ begin
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
+// The values which make sense for this formula
+function TVariationCurl3D.Randomize: boolean;
+begin
+  Put('curl3D_cx', Between(-0.6, 0.6)); Put('curl3D_cy', Between(-0.6, 0.6)); Put('curl3D_cz', Either(0.5, 0, Between(-0.6, 0.6)));
+  Result := true;
+end;
+
 class function TVariationCurl3D.GetName: string;
 begin
   Result := variation_name;

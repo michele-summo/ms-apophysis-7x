@@ -5,7 +5,7 @@ If you are interested in Fractals, please visit https://www.michelesummo.it
 
 Fork of: https://github.com/xyrus02/apophysis-7x and https://github.com/xyrus02/apophysis-plugins
 
-Version 2.1. Adds pre-linked transforms, xaos between groups, more plugins, noise reduction with automatic settings, compressed RAW renders, filters between fractal and background, color reactions, WebP images, a new look that follows the scale of the screen, seven languages, a command line and builds for Windows and Linux.
+Version 2.2. Adds pre-linked transforms, xaos between groups, more plugins, noise reduction with automatic settings, compressed RAW renders, filters between fractal and background, color reactions, WebP images, a new look that follows the scale of the screen, seven languages, a command line and builds for Windows and Linux.
 
 ## Command line
 
@@ -67,24 +67,43 @@ missing from a language appears in English. The `.xml` files of Apophysis 7X sti
 
 ## Fractal and background
 
-*View > Fractal and background...*, or *Background...* in the retouch, makes the two act on each other. Everything is off until it is asked for, and
-nothing happens if the picture is transparent: there would be no background. *Automatic* chooses all the values from the light and the colours
-of the picture: light on dark backgrounds, a shadow on bright ones. Then each of them can be changed.
+The *Background reaction* tab of *Adjust*, or *Background...* in the retouch, makes the two act on each other. Everything is off until it is asked
+for. With a transparent background there would be nothing to react with: the settings wait, and work again as soon as the background is opaque.
+The *Transparent* tick is in the same tab. *Automatic* chooses all the values from the light and the colours of the picture.
 
 | `--backdrop` | Range (default) | What it does |
 |---|---|---|
-| `light` | 0-200 % (0) | the fractal lights up the background around it, with its colours |
-| `light-size` | 1-200 (25) | how far the light arrives |
+| `blend` | (`normal`) | what the background does to the colours of the fractal, see below |
+| `blend-strength` | 0-100 % (100) | how far the colours can go |
+| `opacity` | 0-300 % (100) | how much the fractal covers the background: under 100 it fades into it, over 100 its thin parts become fuller |
+| `speed` | 5-10000 % (100) | the denser the fractal, the more it reacts; very high, even the thinnest parts react completely, at once |
+| `angle` | -360-360 (120) | how far the gradient or the hue turns |
+| `position`, `color` | 0-1000 (800), `RRGGBB` | the point of the gradient, or the colour, where the colours arrive |
+| `light`, `light-size` | 0-200 % (0), 1-200 (25) | the fractal lights up the background around it, with its colours, and how far |
 | `shadow` | 0-100 % (0) | the fractal casts a shadow on the background |
 | `shadow-size`, `shadow-distance` | 1-200 (10), 0-100 (8) | how soft it is, and how far the background is |
 | `shadow-angle` | 0-359 (45) | direction: 0 right, 90 down, 180 left, 270 up |
 | `reflection` | 0-100 % (0) | the thinnest parts of the fractal take the colour of the background, with the same light |
-| `blend`, `blend-strength` | (`normal`), 0-100 % (100) | how the colours are put together: `normal`, `add`, `screen`, `multiply`, `overlay`, `difference` |
 
-The lengths are in thousandths of the picture, so a preview looks like the final render. The flame saves them, as `backdrop="light=60/light-size=30"`.
+The ranges are those of the sliders: a typed number can go beyond them. The reactions:
+
+| `blend` | |
+|---|---|
+| `contrast` | darker and more colourful on a bright background, brighter on a dark one: it is always seen |
+| `gradient`, `gradient-to` | the denser the fractal, the further its colours move along the gradient, or the nearer they come to `position` |
+| `color`, `hue`, `opposite` | towards `color`; the hue turns by `angle`; the hue opposite to that of the background |
+| `exclude` | where the fractal is dense the background is seen |
+| `saturate`, `gray` | stronger colours, or none |
+| `overlay`, `multiply`, `screen`, `add`, `difference` | the two pictures put together as in a paint program |
+
+**Groups.** Each group of transforms (*Group* in the tab, *Colors* in the editor) can have its own reaction, opacity, speed, angle, position, colour, light,
+shadow and reflection. The other groups follow the settings of the whole fractal. In the text the letter of the group comes first and its values follow with `:`.
+
+The lengths are in thousandths of the picture, so a preview looks like the final render. The flame saves them, as `backdrop="light=60/B:opacity=50:blend=gradient:angle=90"`.
 
     ApophysisMS flame.flame -o image.png --backdrop auto
     ApophysisMS flame.flame -o image.png --backdrop light=80/light-size=40/blend=screen/blend-strength=50
+    ApophysisMS flame.flame -o image.png --backdrop blend=contrast/speed=300/B:opacity=50:blend=hue:angle=90
 
 ## Color reactions
 
@@ -124,6 +143,12 @@ Groups and reactions are saved in the flame. The command line can replace them, 
 
 Each group after the first takes 32 bytes more for each point of the picture multiplied by the square of the oversample; with
 the gradient reactions 8 more for each group.
+
+## Colors of a whole group
+
+In the *Colors* tab of the editor, *Change: the whole group* gives color speed, opacity and direct color to all the transforms of the group of the
+selected one. An empty box means that they have different values. The color becomes a piece of the gradient, from - to: the transforms are spread in it
+at the same distances as before, and the same number twice gives them all one color. Each change is undone with one step.
 
 ## Xaos between groups
 
@@ -176,19 +201,33 @@ cloud, with points at every distance in the same place, and in flat flames, the 
 **Automatic choice.** *Automatic*, in the noise window and in the retouch, tries the algorithms and their parameters on the flame and takes the best ones:
 it calculates some more points in a few areas, and looks at which settings foresee them best. It usually takes less than half a minute, and can be stopped.
 The values that it finds can then be changed; a picture that has almost no noise is left as it is. *Remove the noise from* says where: the whole picture, the parts with few points, the
-dense ones, or an area drawn with the mouse on the picture; outside the area nothing changes. From the command line:
+dense ones, or an area drawn with the mouse on the picture. Changing it, or drawing another area, leaves the picture as it is: the choice is applied by *Apply*, *Automatic*, *Amount only*
+or by moving a slider, and in any case when the window is confirmed or the picture is saved. From the command line:
 
     ApophysisMS flame.flame -o image.png --noise auto --noise-where sparse
     ApophysisMS flame.flame -o image.png --noise adaptive --noise-where 0,0,50,100    # left, top, right, bottom, in percent
 
+**How much.** *Amount* is the noise reduction as a whole: 100 % is what the values below it say, less is weaker everywhere, 0 leaves the picture as it is, more
+(the slider ends at 200, the box takes up to 500) raises the values themselves. *Amount only* finds it by trial, and leaves the algorithm and its values as they are.
+Both are also what *Automatic* starts from: with an amount of 60 % its result is applied at 60 %, and what is set out of the zone stays. In the command line:
+`--noise auto --noise-amount 60`.
+
+With an area, *Out of the zone* is the amount for the rest of the picture, compared with that of the area: 0 % leaves it as it is, 100 % treats it in the same way.
+The automatic choices look at the rest on its own and never give it more than 75 %, because it matters less. With *parts with few points* and
+*parts with many points* the same is done by `--noise-balance`.
+
+    ApophysisMS flame.flame -o image.png --noise adaptive --noise-amount 60 --noise-where 0,0,50,100 --noise-rest 25
+    ApophysisMS flame.flame -o image.png --noise nlm --noise-amount auto                # only the amount is chosen
+
 **Everything automatic.** The retouch has *Automatic tones*, which chooses brightness, gamma, contrast and vibrancy, and *All automatic*, which goes on with the noise.
-The render window can do it alone at the end of each render (*Automatic*, under *At the end*): noise, or tones and noise. The flame is not changed.
+The render window can do it alone at the end of each render (*Automatic*, under *At the end*): noise, tones and noise, or only the amount of the noise reduction that is set. The flame is not changed.
 From the command line it is `--tones auto`, or `--tones 4,4,1,1` to give them. The program writes the options that it has
 chosen, to use them again. The filter radius is always up to the user.
 
 In the render window, *Settings and preview...* calculates a small picture with the quality of the final one, so the grain is
 the same, and shows it next to the original while the parameters change. With *Post-process after completion*, all these
-options are also beside the finished picture, together with gamma, brightness and the others: they can be changed as many times as needed,
+options are also beside the finished picture, together with gamma, brightness, contrast, vibrancy and filter radius, each with a box and a slider
+(the box takes numbers beyond the end of the slider, up to 100 for gamma and 10000 for brightness): they can be changed as many times as needed,
 compared with the original and saved, without calculating the points again. If detail is missing, a higher quality is still
 the only way to get it.
 
@@ -235,6 +274,20 @@ In the command line it is `--threads`.
 Plugins go in the `Plugins` folder next to the program. A plugin file is loaded the first time a flame uses it, once;
 those enabled for random flames in the options are loaded at start. Names and parameters are remembered in
 `ApophysisMS.plugins`, in the settings folder, which is updated when the files change.
+
+**Random values.** In the *Variables* tab of the editor each variation has its name above its parameters, with a *Random* button which gives them values that suit
+its formula. A plugin says which ones with an optional function; without it the button is off. With `plugin_build/include/apoplugin.h`, after the variables:
+
+    APO_RANDOMIZE
+    {
+        VAR(my_power) = RND_INT(2, 6);                    /* a whole number */
+        VAR(my_dist) = RND_OR(0.5, 1, RND(0.5, 2));       /* 1 half of the times, otherwise from 0.5 to 2 */
+        VAR(my_angle) = RND_PM(0.1, 1);                   /* from 0.1 to 1, positive or negative */
+        return TRUE;
+    }
+
+Without that header, export `int PluginVarRandomize(void* variation, double (*rnd)(void))`: `rnd` gives numbers from 0 to 1. The variations inside the program
+have a method `Randomize` instead (`Core/BaseVariation.pas`).
 
 ## Building
 

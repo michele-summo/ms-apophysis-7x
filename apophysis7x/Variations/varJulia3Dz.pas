@@ -47,6 +47,7 @@ type
     procedure CalcPowerMinus2;
 
   public
+    function Randomize: boolean; override;
     constructor Create;
 
     class function GetName: string; override;
@@ -165,6 +166,13 @@ begin
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
+// The values which make sense for this formula
+function TVariationJulia3D.Randomize: boolean;
+begin
+  Put('julia3Dz_power', SignedWhole(2, 6));
+  Result := true;
+end;
+
 class function TVariationJulia3D.GetName: string;
 begin
   Result := var_name;

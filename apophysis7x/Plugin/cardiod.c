@@ -50,3 +50,12 @@ int PluginVarCalc(Variation* vp)
 	FPy += r * s;
     return TRUE;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(cardioid_a) = RND_OR(0.7, RND_INT(1, 8), RND(0.5, 6));
+    return TRUE;
+}
+#endif

@@ -72,3 +72,12 @@ int PluginVarCalc(Variation* vp)
 	FPy += VVAR * (FTx*s + FTy*c);
     return 1;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(ms_parchment_n) = RND_INT(2, 10); VAR(ms_parchment_weight) = RND(0.3, 4); VAR(ms_parchment_dec_weight) = RND(0.2, 3); VAR(ms_parchment_dec_radius) = RND_OR(0.5, 0, RND(0.2, 1.5));
+    return TRUE;
+}
+#endif

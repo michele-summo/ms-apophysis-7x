@@ -66,3 +66,11 @@ int PluginVarCalc(Variation* vp)
     return TRUE;
 }
 
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(whorl_inside) = RND_PM(0.3, 4); VAR(whorl_outside) = RND_PM(0.3, 4);
+    return TRUE;
+}
+#endif

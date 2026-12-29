@@ -13,6 +13,7 @@ type
    n, thickness, holes : double;
 
   public
+    function Randomize: boolean; override;
     constructor Create;
 
     class function GetName: string; override;
@@ -78,6 +79,13 @@ begin
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
+// The values which make sense for this formula
+function TVariationEpispiral.Randomize: boolean;
+begin
+  Put('epispiral_n', Whole(2, 10)); Put('epispiral_thickness', Between(0.2, 1.2)); Put('epispiral_holes', Between(0, 1));
+  Result := true;
+end;
+
 class function TVariationEpispiral.GetName: string;
 begin
   Result := 'epispiral';

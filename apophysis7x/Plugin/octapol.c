@@ -145,3 +145,12 @@ int PluginVarCalc(Variation* vp)
 	FPz += VVAR * z;
     return TRUE;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(octapol_polarweight) = RND(0, 1); VAR(octapol_radius) = RND(0.5, 1.5); VAR(octapol_s) = RND(0.2, 0.8); VAR(octapol_t) = RND(0.2, 0.8);
+    return TRUE;
+}
+#endif

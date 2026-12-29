@@ -33,6 +33,7 @@ type
   private
     escher_beta, c, d: double;
   public
+    function Randomize: boolean; override;
     constructor Create;
 
     class function GetName: string; override;
@@ -91,6 +92,13 @@ begin
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
+// The values which make sense for this formula
+function TVariationEscher.Randomize: boolean;
+begin
+  Put('escher_beta', Signed(0.15, 2.4));
+  Result := true;
+end;
+
 class function TVariationEscher.GetName: string;
 begin
   Result := 'escher';

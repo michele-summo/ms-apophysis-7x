@@ -28,18 +28,16 @@ interface
 uses
   LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Variants, Classes, Graphics, Controls, Forms, FormLayout,
   Dialogs, ExtCtrls, RenderingInterface, ControlPoint, StdCtrls, ComCtrls,
-  NoiseForm, Translation;
+  NoiseForm, NumberBox, Translation;
 
 type
+  // what can be changed of the finished picture
+  TRetouch = (rtGamma, rtBrightness, rtContrast, rtVibrancy, rtFilter);
+
   TfrmPostProcess = class(TForm)
     Panel1: TPanel;
     pnlBackColor: TPanel;
     ColorDialog: TColorDialog;
-    txtFilterRadius: TEdit;
-    txtGamma: TEdit;
-    txtVibrancy: TEdit;
-    txtContrast: TEdit;
-    txtBrightness: TEdit;
     pnlGamma: TLabel;
     pnlBrightness: TLabel;
     pnlContrast: TLabel;
@@ -52,6 +50,9 @@ type
     btnTones: TButton;
     btnAll: TButton;
     btnBackdrop: TButton;
+    Timer: TTimer;
+    procedure TimerTimer(Sender: TObject);
+    procedure Panel1Resize(Sender: TObject);
     procedure btnBackdropClick(Sender: TObject);
     procedure BackdropChanged(Sender: TObject);
     procedure btnTonesClick(Sender: TObject);
@@ -86,10 +87,23 @@ type
     mousepos: TPoint;
 
     BkgColor: TColor;
-    Filter,
-    Gamma, Brightness,
-    Contrast, Vibrancy: double;
+    FBoxes: array[TRetouch] of TNumberBox;
+    FSliders: array[TRetouch] of TTrackBar;
+    FFirst: array[TRetouch] of double;      // of the flame: a double click on the name puts it back
+    FShowing: boolean;
 
+    function GetBox(r: TRetouch): TNumberBox;
+    function GetSlider(r: TRetouch): TTrackBar;
+    function GetValue(r: TRetouch): double;
+    procedure SetValue(r: TRetouch; value: double);
+    function NameOf(r: TRetouch): TLabel;
+    function OfLabel(Sender: TObject; out r: TRetouch): boolean;
+    procedure MakeLines;
+    procedure ShowValue(r: TRetouch);
+    procedure ShowValues;
+    procedure Change(r: TRetouch; value: double);
+    procedure BoxChange(Sender: TObject);
+    procedure SliderChange(Sender: TObject);
     procedure UpdateFlame;
     procedure SetDefaultValues;
 
@@ -101,6 +115,13 @@ type
     procedure SetImageName(imagename: string);
     function ScrollingPart: TWinControl; override;
     property View: TNoiseWindow read FView;
+    property txtGamma: TNumberBox read FBoxes[rtGamma];
+    property txtBrightness: TNumberBox read FBoxes[rtBrightness];
+    property txtContrast: TNumberBox read FBoxes[rtContrast];
+    property txtVibrancy: TNumberBox read FBoxes[rtVibrancy];
+    property txtFilterRadius: TNumberBox read FBoxes[rtFilter];
+    property Boxes[r: TRetouch]: TNumberBox read GetBox;
+    property Sliders[r: TRetouch]: TTrackBar read GetSlider;
   end;
 
 var
@@ -109,9 +130,16 @@ var
 implementation
 
 uses
-  Registry, Global, Main, ToneTuning, BackdropForm;
+  Math, Registry, Global, Main, ToneTuning, BackdropForm;
 
 {$R *.lfm}
+
+const
+  UNITS = 1000;        // the boxes and the sliders count thousandths
+  // the ends of the sliders, and those of the boxes
+  LOWEST: array[TRetouch] of double = (0.01, 0.01, 0.01, 0, 0.01);
+  USUAL: array[TRetouch] of double = (10, 100, 5, 5, 2);
+  HIGHEST: array[TRetouch] of double = (100, 10000, 100, 100, 10);
 
 { TfrmPostProcess }
 
@@ -159,6 +187,7 @@ begin
     Registry.Free;
   end;
 
+  Timer.Enabled := false;
   // that window is about this picture
   if TMethod(BackdropWindow.OnChange).Data = pointer(self) then begin
     BackdropWindow.OnChange := nil;
@@ -172,20 +201,157 @@ end;
 
 ///////////////////////////////////////////////////////////////////////////////
 procedure TfrmPostProcess.SetDefaultValues;
+var
+  r: TRetouch;
 begin
   BkgColor := RGB(Fcp.background[0], Fcp.background[1], Fcp.background[2]);
   pnlBackColor.Color := BkgColor;
   shBack.Brush.Color := BkgColor;
-  Filter := FCP.spatial_filter_radius;
-  txtFilterRadius.Text := FloatTostr(Filter);
-  Gamma := FCP.gamma;
-  txtGamma.Text := FloatTostr(Gamma);
-  Vibrancy := FCP.vibrancy;
-  txtVibrancy.Text := FloatTostr(Vibrancy);
-  Contrast := FCP.contrast;
-  txtContrast.Text := FloatTostr(Contrast);
-  Brightness := FCP.brightness;
-  txtBrightness.Text := FloatTostr(brightness);
+  // a wide filter with a high oversample would take minutes
+  FBoxes[rtFilter].SetRange(Round(LOWEST[rtFilter] * UNITS), Round(Max(USUAL[rtFilter], HIGHEST[rtFilter] / Max(1, FCP.spatial_oversample)) * UNITS), UNITS, -3);
+  for r := Low(TRetouch) to High(TRetouch) do FFirst[r] := GetValue(r);
+  ShowValues;
+end;
+
+function TfrmPostProcess.GetBox(r: TRetouch): TNumberBox;
+begin
+  Result := FBoxes[r];
+end;
+
+function TfrmPostProcess.GetSlider(r: TRetouch): TTrackBar;
+begin
+  Result := FSliders[r];
+end;
+
+function TfrmPostProcess.GetValue(r: TRetouch): double;
+begin
+  case r of
+    rtGamma: Result := FCP.gamma;
+    rtBrightness: Result := FCP.brightness;
+    rtContrast: Result := FCP.contrast;
+    rtVibrancy: Result := FCP.vibrancy;
+    else Result := FCP.spatial_filter_radius;
+  end;
+end;
+
+procedure TfrmPostProcess.SetValue(r: TRetouch; value: double);
+begin
+  case r of
+    rtGamma: FCP.gamma := value;
+    rtBrightness: FCP.brightness := value;
+    rtContrast: FCP.contrast := value;
+    rtVibrancy: FCP.vibrancy := value;
+    else FCP.spatial_filter_radius := value;
+  end;
+end;
+
+function TfrmPostProcess.NameOf(r: TRetouch): TLabel;
+begin
+  case r of
+    rtGamma: Result := pnlGamma;
+    rtBrightness: Result := pnlBrightness;
+    rtContrast: Result := pnlContrast;
+    rtVibrancy: Result := pnlVibrancy;
+    else Result := pnlFilter;
+  end;
+end;
+
+// a box and a slider next to each name
+procedure TfrmPostProcess.MakeLines;
+var
+  r: TRetouch;
+begin
+  for r := Low(TRetouch) to High(TRetouch) do begin
+    FBoxes[r] := TNumberBox.Create(self);
+    FBoxes[r].Name := 'box' + Copy(NameOf(r).Name, 4, 20);
+    FBoxes[r].Parent := Panel1;
+    FBoxes[r].TabOrder := 1 + 2 * Ord(r);
+    FBoxes[r].Tag := Ord(r);
+    FBoxes[r].SetRange(Round(LOWEST[r] * UNITS), Round(HIGHEST[r] * UNITS), UNITS, -3);
+    FBoxes[r].Step := UNITS div 100;
+    if r = rtBrightness then FBoxes[r].Step := UNITS div 10;
+    FBoxes[r].OnNumber := BoxChange;
+    FSliders[r] := TTrackBar.Create(self);
+    FSliders[r].Name := 'slider' + Copy(NameOf(r).Name, 4, 20);
+    FSliders[r].Parent := Panel1;
+    FSliders[r].TabOrder := 2 + 2 * Ord(r);
+    FSliders[r].Tag := Ord(r);
+    FSliders[r].TickStyle := tsNone;
+    FSliders[r].Min := Round(LOWEST[r] * UNITS);
+    FSliders[r].Max := Round(USUAL[r] * UNITS);
+    FSliders[r].LineSize := FBoxes[r].Step;
+    FSliders[r].PageSize := 10 * FBoxes[r].Step;
+    FSliders[r].OnChange := SliderChange;
+    NameOf(r).FocusControl := FBoxes[r];
+  end;
+end;
+
+// two columns, as wide as the window lets them be
+procedure TfrmPostProcess.Panel1Resize(Sender: TObject);
+const
+  COLUMN: array[TRetouch] of integer = (0, 0, 1, 1, 1);
+  ROW: array[TRetouch] of integer = (0, 1, 0, 1, 2);
+var
+  r: TRetouch;
+  left_, wide, line, x, y: integer;
+begin
+  if FBoxes[High(TRetouch)] = nil then exit;
+  left_ := Scale96ToForm(8);
+  wide := (btnAll.Left - left_) div 2;
+  line := Scale96ToForm(28);
+  for r := Low(TRetouch) to High(TRetouch) do begin
+    x := left_ + COLUMN[r] * wide;
+    y := Scale96ToForm(4) + ROW[r] * line;
+    NameOf(r).SetBounds(x, y, Scale96ToForm(108), line);
+    inc(x, NameOf(r).Width + Scale96ToForm(2));
+    FBoxes[r].SetBounds(x, y + (line - FBoxes[r].Height) div 2, Scale96ToForm(58), FBoxes[r].Height);
+    inc(x, FBoxes[r].Width + Scale96ToForm(2));
+    FSliders[r].SetBounds(x, y + Scale96ToForm(1), left_ + (COLUMN[r] + 1) * wide - Scale96ToForm(8) - x, line - Scale96ToForm(2));
+  end;
+end;
+
+// the box can have more than the slider reaches
+procedure TfrmPostProcess.ShowValue(r: TRetouch);
+var
+  before: boolean;
+begin
+  before := FShowing;
+  FShowing := true;
+  FBoxes[r].Number := Round(EnsureRange(GetValue(r), 0, 1e6) * UNITS);
+  FSliders[r].Position := EnsureRange(FBoxes[r].Number, FSliders[r].Min, FSliders[r].Max);
+  FShowing := before;
+end;
+
+procedure TfrmPostProcess.ShowValues;
+var
+  r: TRetouch;
+begin
+  for r := Low(TRetouch) to High(TRetouch) do ShowValue(r);
+end;
+
+procedure TfrmPostProcess.Change(r: TRetouch; value: double);
+begin
+  if (FCP = nil) or (FRenderer = nil) or (GetValue(r) = value) then exit;
+  SetValue(r, value);
+  ShowValue(r);
+  // while a slider moves, the picture waits for it
+  Timer.Enabled := false;
+  Timer.Enabled := true;
+end;
+
+procedure TfrmPostProcess.BoxChange(Sender: TObject);
+begin
+  if not FShowing then Change(TRetouch((Sender as TNumberBox).Tag), (Sender as TNumberBox).Number / UNITS);
+end;
+
+procedure TfrmPostProcess.SliderChange(Sender: TObject);
+begin
+  if not FShowing then Change(TRetouch((Sender as TTrackBar).Tag), (Sender as TTrackBar).Position / UNITS);
+end;
+
+procedure TfrmPostProcess.TimerTimer(Sender: TObject);
+begin
+  UpdateFlame;
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -221,6 +387,7 @@ end;
 ///////////////////////////////////////////////////////////////////////////////
 procedure TfrmPostProcess.UpdateFlame;
 begin
+  Timer.Enabled := false;
   if FRenderer = nil then exit;
   Screen.Cursor := crHourGlass;
   FView.ChangeFlame(FCP);
@@ -240,55 +407,11 @@ end;
 ///////////////////////////////////////////////////////////////////////////////
 procedure TfrmPostProcess.btnApplyClick(Sender: TObject);
 var
-  temp: double;
+  r: TRetouch;
 begin
   if FRenderer = nil then exit;
-  TryStrToFloat(txtFilterRadius.Text, FCP.spatial_filter_radius);
-  if FCP.spatial_filter_radius > 2 then begin
-    FCP.spatial_filter_radius := 2;
-    txtFilterRadius.Text := '2';
-  end else if FCP.spatial_filter_radius < 0 then begin
-    FCP.spatial_filter_radius := 0.01;
-    txtFilterRadius.Text := FloatTostr(0.01);
-  end;
-
-  TryStrToFloat(txtGamma.Text, FCP.gamma);
-  if FCP.gamma > 10 then begin
-    FCP.gamma := 10;
-    txtGamma.Text := '10';
-  end else if FCP.gamma < 0.01 then begin
-    FCP.gamma := 0.01;
-    txtGamma.Text := FloatTostr(0.01);
-  end;
-
-  TryStrToFloat(txtVibrancy.Text, FCP.vibrancy);
-  if FCP.vibrancy > 10 then begin
-    FCP.vibrancy := 10;
-    txtVibrancy.Text := '10';
-  end else if FCP.vibrancy < 0.01 then begin
-    FCP.vibrancy := 0.01;
-    txtVibrancy.Text := FloatTostr(0.01);
-  end;
-
-  TryStrToFloat(txtContrast.Text, FCP.contrast);
-  if FCP.contrast > 10 then begin
-    FCP.contrast := 10;
-    txtContrast.Text := '10';
-  end else if FCP.contrast < 0.01 then begin
-    FCP.contrast := 0.01;
-    txtContrast.Text := FloatTostr(0.01);
-  end;
-
-  if TryStrToFloat(txtBrightness.Text, temp) then FCP.brightness := temp;
-  //TryStrToFloat(txtBrightness.Text, FCP.brightness);
-  if FCP.brightness > 100 then begin
-    FCP.brightness := 100;
-    txtBrightness.Text := '100';
-  end else if FCP.brightness < 0.01 then begin
-    FCP.brightness := 0.01;
-    txtBrightness.Text := FloatTostr(0.01);
-  end;
-
+  for r := Low(TRetouch) to High(TRetouch) do FBoxes[r].Finish;
+  FView.Accept;
   UpdateFlame;
 end;
 
@@ -301,10 +424,7 @@ begin
   FView.StopChoice;
   if not ChooseTones(FRenderer, tones) then exit;
   tones.Give(FCP);
-  txtGamma.Text := FloatToStr(FCP.gamma);
-  txtBrightness.Text := FloatToStr(FCP.brightness);
-  txtContrast.Text := FloatToStr(FCP.contrast);
-  txtVibrancy.Text := FloatToStr(FCP.vibrancy);
+  ShowValues;
   UpdateFlame;
 end;
 
@@ -335,6 +455,7 @@ end;
 procedure TfrmPostProcess.btnSaveClick(Sender: TObject);
 begin
   if FRenderer = nil then exit;
+  if Timer.Enabled then UpdateFlame;
   FView.Finish;
   FRenderer.SaveImage(FImagename);
 end;
@@ -347,22 +468,27 @@ end;
 
 // -----------------------------------------------------------------------------
 
+function TfrmPostProcess.OfLabel(Sender: TObject; out r: TRetouch): boolean;
+var
+  one: TRetouch;
+begin
+  for one := Low(TRetouch) to High(TRetouch) do
+    if Sender = NameOf(one) then begin
+      r := one;
+      exit(FCP <> nil);
+    end;
+  r := rtGamma;
+  Result := false;
+end;
+
 procedure TfrmPostProcess.DragPanelMouseDown(Sender: TObject;
   Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+var
+  r: TRetouch;
 begin
-  if Button <> mbLeft then exit;
-
-  if (Sender = pnlFilter) then
-    pnlDragValue := fcp.spatial_filter_radius * 10
-  else if (Sender = pnlGamma) then
-    pnlDragValue := fcp.gamma
-  else if (Sender = pnlBrightness) then
-    pnlDragValue := fcp.brightness
-  else if (Sender = pnlContrast) then
-    pnlDragValue := fcp.contrast
-  else if (Sender = pnlVibrancy) then
-    pnlDragValue := fcp.vibrancy
-  else exit;//assert(false);
+  if (Button <> mbLeft) or not OfLabel(Sender, r) then exit;
+  pnlDragValue := GetValue(r);
+  if r = rtFilter then pnlDragValue := pnlDragValue * 10;
 
   pnlDragMode := true;
   pnlDragPos := 0;
@@ -378,8 +504,7 @@ procedure TfrmPostProcess.DragPanelMouseMove(Sender: TObject; Shift: TShiftState
   X, Y: Integer);
 var
   v: double;
-  pEdit: ^TEdit;
-  enableDrag : boolean;
+  r: TRetouch;
 begin
   if pnlMM then // hack: to skip MouseMove event
   begin
@@ -400,51 +525,10 @@ begin
     SetCursorPos(MousePos.x, MousePos.y); // hmmm
     pnlMM:=true;
 
-    enableDrag := true;
-    if (Sender = pnlFilter) then
-    begin
-      v := v / 10;
-      if v > 2 then v := 2
-      else if v < 0.01 then v := 0.01;
-      fcp.spatial_filter_radius := v;
-      pEdit := @txtFilterRadius;
-    end
-    else if (Sender = pnlGamma) then
-    begin
-      if v > 10 then v := 10
-      else if v < 0.01 then v := 0.01;
-      fcp.gamma := v;
-      pEdit := @txtGamma;
-    end
-    else if (Sender = pnlBrightness) then
-    begin
-      if v > 100 then v := 100
-      else if v < 0.01 then v := 0.01;
-      fcp.brightness := v;
-      pEdit := @txtBrightness;
-    end
-    else if (Sender = pnlContrast) then
-    begin
-      if v > 10 then v := 10
-      else if v < 0.01 then v := 0.01;
-      fcp.contrast := v;
-      pEdit := @txtContrast;
-    end
-    else if (Sender = pnlVibrancy) then
-    begin
-      if v > 10 then v := 10
-      else if v < 0.01 then v := 0.01;
-      fcp.vibrancy := v;
-      pEdit := @txtVibrancy;
-    end else exit;
-
-    if enableDrag then begin
-      pEdit^.Text := FloatToStr(v);
-      //pEdit.Refresh;
-      pnlDragged := True;
-      // TODO: image preview (?)
-      //DrawPreview;
-    end;
+    if not OfLabel(Sender, r) then exit;
+    if r = rtFilter then v := v / 10;
+    Change(r, EnsureRange(v, LOWEST[r], HIGHEST[r]));
+    pnlDragged := true;
   end;
 end;
 
@@ -469,52 +553,9 @@ end;
 
 procedure TfrmPostProcess.DragPanelDblClick(Sender: TObject);
 var
-  pValue: ^double;
-  pDefaultValue: ^double;
-  pEdit: ^TEdit;
+  r: TRetouch;
 begin
-  if (Sender = pnlFilter) then
-  begin
-    pValue := @fcp.spatial_filter_radius;
-    pDefaultValue := @Filter;
-    pEdit := @txtFilterRadius;
-  end
-  else if (Sender = pnlGamma) then
-  begin
-    pValue := @fcp.gamma;
-    pDefaultValue := @Gamma;
-    pEdit := @txtGamma;
-  end
-  else if (Sender = pnlBrightness) then
-  begin
-{
-    pValue := @fcp.brightness;
-    pDefaultValue := @Brightness;
-    pEdit := @txtBrightness;
-}
-    if fcp.brightness = Brightness then exit;
-    fcp.brightness := Brightness;
-    txtBrightness.Text := FloatToStr(fcp.brightness);
-    exit;
-  end
-  else if (Sender = pnlContrast) then
-  begin
-    pValue := @fcp.contrast;
-    pDefaultValue := @Contrast;
-    pEdit := @txtContrast
-  end
-  else if (Sender = pnlVibrancy) then
-  begin
-    pValue := @fcp.vibrancy;
-    pDefaultValue := @Vibrancy;
-    pEdit := @txtVibrancy;
-  end
-  else exit; //assert(false);
-
-  if pValue^ = pDefaultValue^ then exit;
-  pValue^ := pDefaultValue^;
-  pEdit^.Text := FloatToStr(pValue^);
-  //UpdateFlame;
+  if OfLabel(Sender, r) then Change(r, FFirst[r]);
 end;
 
 procedure TfrmPostProcess.shBackMouseUp(Sender: TObject;
@@ -524,6 +565,8 @@ begin
 end;
 
 procedure TfrmPostProcess.FormCreate(Sender: TObject);
+var
+  r: TRetouch;
 begin
   btnApply.Caption := TextByKey('common-apply');
 	pnlFilter.Caption := TextByKey('common-filterradius');
@@ -532,11 +575,10 @@ begin
 	pnlContrast.Caption := TextByKey('common-contrast');
 	pnlVibrancy.Caption := TextByKey('common-vibrancy');
 	pnlBackground.Caption := TextByKey('common-background');
-	pnlFilter.Hint := TextByKey('common-dragpanelhint');
-	pnlGamma.Hint := TextByKey('common-dragpanelhint');
-	pnlBrightness.Hint := TextByKey('common-dragpanelhint');
-	pnlVibrancy.Hint := TextByKey('common-dragpanelhint');
-	pnlContrast.Hint := TextByKey('common-dragpanelhint');
+	for r := Low(TRetouch) to High(TRetouch) do begin
+	  NameOf(r).Hint := TextByKey('postprocess-name-tip');
+	  NameOf(r).ShowHint := true;
+	end;
 	self.Caption := TextByKey('postprocess-title');
 	btnSave.Caption := TextByKey('postprocess-save');
   btnTones.Caption := TextByKey('postprocess-tones');
@@ -545,6 +587,8 @@ begin
   btnBackdrop.Caption := TextByKey('postprocess-backdrop');
   btnBackdrop.Hint := TextByKey('postprocess-backdrop-tip');
   btnAll.Hint := TextByKey('postprocess-all-tip');
+  MakeLines;
+  Panel1Resize(Panel1);
   FView := TNoiseWindow.Create(self);
   FView.PutIn(self);
 end;

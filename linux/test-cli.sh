@@ -14,7 +14,7 @@ grain() { magick "$1" -alpha off -colorspace Gray \( +clone -roll +1+0 \) -compo
 diff_of() { magick "$1" "$2" -alpha off -metric RMSE -compare -format '%[fx:int(1000*%[distortion])]' info: 2>/dev/null || echo 9999; }
 suite() {
   cp "$F" "$T/due.flame"; cd "$T"
-  run --version;                                  ok versione     '[ $rc = 0 ] && grep -q "^Apophysis MS 2\.1" out'
+  run --version;                                  ok versione     '[ $rc = 0 ] && grep -q "^Apophysis MS 2\.2" out'
   run --help;                                     ok aiuto        '[ $rc = 0 ] && grep -q -- --output out'
   run --info due.flame;                           ok info         '[ $rc = 0 ] && [ $(wc -l < out) = 2 ] && grep -q Beta out'
   run --plugins;                                  ok plugin       '[ $rc = 0 ] && [ $(wc -l < out) -ge 1 ]'
@@ -68,7 +68,14 @@ suite() {
   run --develop b.aporender -o b3.png --backdrop none; ok sfondo-spento '[ $rc = 0 ] && [ $(diff_of b0.png b3.png) -lt 40 ]'
   run sfondo.flame -o b4.png -w 200 -q 20 --backdrop auto --memory 1; ok sfondo-auto '[ $rc = 0 ] && grep -q "Chosen: --backdrop " out'
   run --develop b.aporender -o b5.png -t --backdrop light=100; run --develop b.aporender -o b6.png -t --backdrop none; ok sfondo-trasparente-nulla '[ $rc = 0 ] && [ $(diff_of b5.png b6.png) = 0 ]'
-  run sfondo.flame -o x.png --backdrop light=900;  ok sfondo-errato '[ $rc = 2 ] && [ ! -e x.png ]'
+  run sfondo.flame -o x.png --backdrop light=9000; ok sfondo-errato '[ $rc = 2 ] && [ ! -e x.png ]'
+  run gruppi.flame -o g0.png -w 160 -q 15 --backdrop blend=hue:angle=90; ok sfondo-separatore-errato '[ $rc = 2 ] && [ ! -e g0.png ]'
+  sed 's/background="[^"]*"/background="1 1 1"/' gruppi.flame > gs.flame
+  run gs.flame -o g0.png -w 160 -q 15 --raw g.aporender --backdrop blend=contrast; ok sfondo-reazione '[ $rc = 0 ] && lit g0.png'
+  run --develop g.aporender -o g1.png --backdrop none; ok sfondo-reazione-si-vede '[ $rc = 0 ] && [ $(diff_of g0.png g1.png) -gt 100 ]'
+  run gs.flame -o g2.png -w 160 -q 15 --raw h.aporender --backdrop blend=contrast/speed=300/B:opacity=40:blend=hue:angle=90; ok sfondo-per-gruppo '[ $rc = 0 ] && [ $(diff_of g0.png g2.png) -gt 50 ]'
+  run --develop h.aporender -o g3.png;             ok sfondo-per-gruppo-nel-raw '[ $rc = 0 ] && [ $(diff_of g2.png g3.png) = 0 ]'
+  run gs.flame -o x.png --backdrop B:light-size=9; ok sfondo-gruppo-errato '[ $rc = 2 ] && [ ! -e x.png ]'
   run --backdrop shadow=40 sfondo.flame -o x.png -w 60 -q 2; ok sfondo-prima-del-file '[ $rc = 0 ] && lit x.png'; rm -f x.png
   # scelte automatiche: il rumore, i toni, dove
   run due.flame -o v0.png -w 200 -q 1;            ok senza-scelta '[ $rc = 0 ] && ! grep -q Chosen out'
@@ -84,6 +91,20 @@ suite() {
   run due.flame -o x.png --noise adaptive --noise-where 60,0,40,9; ok zona-rovescia '[ $rc = 2 ]'
   run due.flame -o x.png -w 90 -q 3 --noise adaptive --noise-uniform 100 --noise-where 10,10,60,60; ok uniforme-in-una-zona '[ $rc = 0 ] && lit x.png'; rm -f x.png
   run due.flame -o v6.png -w 200 -q 500 --noise auto --tones auto --partial v.half --stop-after 0.005; run --resume v.half; ok auto-ripreso '[ $rc = 0 ] && grep -q -e "Chosen: --tones" out && grep -q -e "Chosen: --noise" out'
+  # quanta riduzione: a mano, automatica, e quanta fuori dalla zona
+  run --develop v.aporender -o a0.png --noise adaptive --noise-amount 0; run --develop v.aporender -o a1.png --noise adaptive --noise-amount 40; run --develop v.aporender -o a2.png --noise adaptive; run --develop v.aporender -o a3.png --noise none
+  ok intensita '[ $rc = 0 ] && [ $(diff_of a0.png a3.png) = 0 ] && [ "$(grain a2.png)" -lt "$(grain a1.png)" ] && [ "$(grain a1.png)" -lt "$(grain a0.png)" ]'
+  run --develop v.aporender -o a4.png --noise nlm --noise-strength 20 --noise-amount auto; ok intensita-auto '[ $rc = 0 ] && grep -q "Chosen: --noise nlm --noise-strength 20 " out'
+  opt=$(sed -n 's/^Chosen: //p' out); run --develop v.aporender -o a5.png $opt; ok intensita-riscritta '[ $rc = 0 ] && [ $(diff_of a4.png a5.png) = 0 ]'
+  run --develop v.aporender -o a6.png --noise auto --noise-amount 50; ok auto-a-meta '[ $rc = 0 ] && grep -q "Chosen: .*--noise-amount 50" out'
+  run --develop v.aporender -o a7.png --noise adaptive --noise-where 0,0,50,100; run --develop v.aporender -o a8.png --noise adaptive --noise-where 0,0,50,100 --noise-rest 100
+  ok fuori-dalla-zona '[ $rc = 0 ] && [ $(diff_of a8.png a2.png) = 0 ] && [ $(diff_of a7.png a2.png) != 0 ]'
+  run --develop v.aporender -o a9.png --noise auto --noise-where 0,0,50,100 --noise-rest 0; ok fuori-niente '[ $rc = 0 ] && grep -q "Chosen: " out && ! grep -q -e "--noise-rest" out'
+  run due.flame -o x.png --noise-amount 50;        ok intensita-di-niente '[ $rc = 2 ]'
+  run due.flame -o x.png --noise median --noise-amount 501; ok intensita-limite '[ $rc = 2 ]'
+  run due.flame -o x.png --noise median --noise-rest 20; ok fuori-senza-zona '[ $rc = 2 ]'
+  run due.flame -o x.png --noise auto --noise-amount auto; ok due-scelte '[ $rc = 2 ]'
+  run due.flame -o b1.png -w 200 -q 500 --noise nlm --noise-amount auto --partial b.half --stop-after 0.005; run --resume b.half; ok intensita-auto-ripresa '[ $rc = 0 ] && grep -q "Chosen: --noise nlm" out'
   # a metà e ripreso, anche più volte, con altri thread e meno memoria
   run due.flame -o h.png -w 300 -q 400 --partial h.half --stop-after 0.01; ok a-meta '[ $rc = 3 ] && [ -s h.half ] && [ ! -e h.png ]'
   run --resume h.half -j 1 --stop-after 0.01;     ok di-nuovo     '[ $rc = 3 ] && [ -s h.half ] && grep -q "% done" out'

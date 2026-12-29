@@ -1,12 +1,12 @@
 object frmPostProcess: TfrmPostProcess
   Left = 421
   Top = 359
-  Width = 1000
-  Height = 690
+  Width = 1120
+  Height = 720
   Caption = 'Post Render'
   Color = clBtnFace
-  Constraints.MinHeight = 690
-  Constraints.MinWidth = 820
+  Constraints.MinHeight = 720
+  Constraints.MinWidth = 920
   Font.Charset = DEFAULT_CHARSET
   Font.Color = clWindowText
   Font.Height = -11
@@ -19,10 +19,11 @@ object frmPostProcess: TfrmPostProcess
   object Panel1: TPanel
     Left = 0
     Top = 0
-    Width = 1000
-    Height = 62
+    Width = 1120
+    Height = 92
     Align = alTop
     BevelOuter = bvNone
+    OnResize = Panel1Resize
     TabOrder = 0
     object pnlFilter: TLabel
       Left = 8
@@ -94,41 +95,6 @@ object frmPostProcess: TfrmPostProcess
       AutoSize = False
       Layout = tlCenter
     end
-    object txtFilterRadius: TEdit
-      Left = 128
-      Top = 32
-      Width = 57
-      Height = 21
-      TabOrder = 2
-    end
-    object txtGamma: TEdit
-      Left = 296
-      Top = 8
-      Width = 57
-      Height = 21
-      TabOrder = 3
-    end
-    object txtVibrancy: TEdit
-      Left = 464
-      Top = 32
-      Width = 57
-      Height = 21
-      TabOrder = 6
-    end
-    object txtContrast: TEdit
-      Left = 464
-      Top = 8
-      Width = 57
-      Height = 21
-      TabOrder = 5
-    end
-    object txtBrightness: TEdit
-      Left = 296
-      Top = 32
-      Width = 57
-      Height = 21
-      TabOrder = 4
-    end
     object pnlBackground: TLabel
       Visible = False
       Left = 8
@@ -146,7 +112,7 @@ object frmPostProcess: TfrmPostProcess
     end
     object pnlBackColor: TPanel
       Left = 128
-      Top = 8
+      Top = 65
       Width = 57
       Height = 21
       Cursor = crHandPoint
@@ -168,7 +134,7 @@ object frmPostProcess: TfrmPostProcess
     end
     object btnBackdrop: TButton
       Left = 6
-      Top = 5
+      Top = 63
       Width = 114
       Height = 25
       Anchors = [akLeft, akTop]
@@ -179,7 +145,7 @@ object frmPostProcess: TfrmPostProcess
       OnClick = btnBackdropClick
     end
     object btnAll: TButton
-      Left = 750
+      Left = 870
       Top = 4
       Width = 128
       Height = 25
@@ -191,7 +157,7 @@ object frmPostProcess: TfrmPostProcess
       OnClick = btnAllClick
     end
     object btnTones: TButton
-      Left = 750
+      Left = 870
       Top = 32
       Width = 128
       Height = 25
@@ -203,7 +169,7 @@ object frmPostProcess: TfrmPostProcess
       OnClick = btnTonesClick
     end
     object btnApply: TButton
-      Left = 882
+      Left = 1002
       Top = 4
       Width = 110
       Height = 25
@@ -214,7 +180,7 @@ object frmPostProcess: TfrmPostProcess
       OnClick = btnApplyClick
     end
     object btnSave: TButton
-      Left = 882
+      Left = 1002
       Top = 32
       Width = 110
       Height = 25
@@ -223,6 +189,13 @@ object frmPostProcess: TfrmPostProcess
       TabOrder = 14
       OnClick = btnSaveClick
     end
+  end
+  object Timer: TTimer
+    Enabled = False
+    Interval = 300
+    OnTimer = TimerTimer
+    Left = 660
+    Top = 76
   end
   object ColorDialog: TColorDialog
     Left = 612

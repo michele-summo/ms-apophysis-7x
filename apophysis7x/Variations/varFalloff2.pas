@@ -51,6 +51,7 @@ type
     mul_x, mul_y, mul_z, mul_c: double;
 
   public
+    function Randomize: boolean; override;
     constructor Create;
 
     class function GetName: string; override;
@@ -179,6 +180,16 @@ begin
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
+// The values which make sense for this formula
+function TVariationFalloff2.Randomize: boolean;
+begin
+  Put('falloff2_scatter', Between(4, 25)); Put('falloff2_mindist', Between(0, 1));
+  Put('falloff2_mul_x', Between(0.3, 1)); Put('falloff2_mul_y', Between(0.3, 1)); Put('falloff2_mul_z', Either(0.6, 0, Between(0.2, 1))); Put('falloff2_mul_c', Either(0.6, 0, Between(0.1, 0.8)));
+  Put('falloff2_x0', Between(-0.8, 0.8)); Put('falloff2_y0', Between(-0.8, 0.8)); Put('falloff2_z0', 0);
+  Put('falloff2_invert', Either(0.3, 1, 0)); Put('falloff2_type', Whole(0, 2));
+  Result := true;
+end;
+
 class function TVariationFalloff2.GetName: string;
 begin
   Result := 'falloff2';

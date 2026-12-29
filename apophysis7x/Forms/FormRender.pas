@@ -321,6 +321,7 @@ begin
       r.ReserveMargin := MAX_NOISE_MARGIN;
       r.KeepBuckets := chkPostProcess.Checked;
       r.KeepDepths := true;
+      r.KeepLayers := chkPostProcess.Checked or chkRaw.Checked;
     end;
     if IsLimitingMemory then r.MaxMem := StrToIntDef(cbMaxMemory.Text, 0);
     r.SetCP(sample);
@@ -1655,6 +1656,8 @@ begin
     Renderer.ReserveMargin := MAX_NOISE_MARGIN;
     Renderer.KeepBuckets := chkPostProcess.Checked;
     Renderer.KeepDepths := true;
+    // each group can then have its own settings on the background
+    Renderer.KeepLayers := chkPostProcess.Checked or chkRaw.Checked;
   end;
 end;
 
@@ -1762,6 +1765,7 @@ begin
   if not FRetouchOnly then begin
     SetQuietly(chkPostProcess, half.Retouch);
     if partial['auto'] <> '' then cbAuto.ItemIndex := Ord(AutoModeFromName(partial['auto']))
+    else if partial.Int('amount-auto') = 1 then cbAuto.ItemIndex := Ord(amAmount)
     else if partial['noise-auto'] <> '' then cbAuto.ItemIndex := 1 + Ord(partial.Int('tones-auto') = 1);     // of the command line
   end;
   ShowNoise;

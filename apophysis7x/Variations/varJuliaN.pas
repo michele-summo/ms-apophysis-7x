@@ -26,6 +26,7 @@ type
     procedure CalcPowerMinus2;
 
   public
+    function Randomize: boolean; override;
     constructor Create;
 
     class function GetName: string; override;
@@ -155,6 +156,13 @@ begin
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
+// The values which make sense for this formula
+function TVariationJulian.Randomize: boolean;
+begin
+  Put('julian_power', SignedWhole(2, 6)); Put('julian_dist', Either(0.5, 1, Between(0.4, 1.8)));
+  Result := true;
+end;
+
 class function TVariationJulian.GetName: string;
 begin
   Result := var_name;

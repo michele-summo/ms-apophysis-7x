@@ -72,3 +72,11 @@ int PluginVarCalc(Variation* vp)
     return TRUE;
 }
 
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(pie_slices) = RND_INT(2, 12); VAR(pie_thickness) = RND(0.2, 0.9); VAR(pie_rotation) = RND(0, M_2PI);
+    return TRUE;
+}
+#endif

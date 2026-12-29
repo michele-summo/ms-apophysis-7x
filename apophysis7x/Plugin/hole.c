@@ -112,3 +112,12 @@ int PluginVarCalc(Variation* vp)
 */
     return TRUE;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(hole_a) = RND(0, 3); VAR(hole_inside) = RND_OR(0.25, 1, 0);
+    return TRUE;
+}
+#endif

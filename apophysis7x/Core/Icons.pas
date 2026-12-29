@@ -17,14 +17,14 @@ uses
 
 const
   // names in the order of the image indexes used by the forms
-  MainIcons: array[0..74] of string = ('new', 'open', 'save-gradient', 'save', 'undo', 'redo', 'cut', 'copy', 'paste',
+  MainIcons: array[0..75] of string = ('new', 'open', 'save-gradient', 'save', 'undo', 'redo', 'cut', 'copy', 'paste',
     'delete', 'gradient-file', 'gradient', 'home', 'options', 'windows', 'list', 'window', 'mutate', 'adjust', 'editor',
     'file', 'files', 'gradient-browser', 'reactions', 'gradient-file', 'variables', 'function', 'files', 'zoom',
     'gradient-browser', 'fit', 'picker', 'transparency', 'nodes', 'gradient-image', 'render', 'stop', 'variables',
     'messages', 'file', 'aspect', 'rotate', 'messages', 'play', 'arrow-right', 'send', 'files', 'info', 'move',
     'zoom-out', 'zoom-in', 'image-size', 'fullscreen', 'transparency', 'list', 'thumbnails', 'options', 'copy', 'paste',
     'thumbnails', 'adjust', 'save', 'function', 'messages', 'render-all', 'new', 'send', 'files', 'guides', 'curves',
-    'reactions', 'noise', 'exit', 'flame', 'camera');
+    'reactions', 'noise', 'exit', 'flame', 'camera', 'backdrop');
   EditorIcons: array[0..31] of string = ('new', 'add', 'duplicate', 'delete', 'undo', 'redo', 'select', 'move', 'rotate',
     'scale', 'flip-h', 'flip-v', 'flip-all-h', 'flip-all-v', 'preview', 'pivot', 'lock', 'rotate-ccw', 'rotate-cw', 'fit',
     'reset', 'reset-position', 'reset-rotation', 'reset-scale', 'final', 'extended', 'copy', 'paste', 'balance', 'post',

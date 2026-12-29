@@ -9,7 +9,8 @@
   before gamma, curves and background: they compare the pixels as they will be seen, and average the
   values with the precision of the renderer.
 
-  Each method has its own parameters (NoiseRanges), kept when another one is chosen.
+  Each method has its own parameters (NoiseRanges), kept when another one is chosen. The amount says how much of
+  all of it is wanted: below 100 % the correction is weaker everywhere, above it the parameters themselves are raised.
 
   In 2D the near points of the picture are treated alike, whatever they belong to. In 3D what is near in
   the picture but at another distance from the camera counts less, or nothing: the grain of a surface is not
@@ -70,7 +71,9 @@ type
     Balance: integer;     // above 0 less strength where the points are many, below 0 where they are few; -100 to 100
     Spots: integer;       // removal of the small spots of another colour, 0 (none) to 100: more of it, smaller differences
     SpotSize: integer;    // the widest one that is removed, pixels
-    Zone: TNoiseZone;     // only there
+    Zone: TNoiseZone;     // the part that matters
+    Amount: integer;      // how much noise reduction is wanted, %: 100 is what the parameters say
+    Rest: integer;        // out of the zone, % of what is done inside it: 0 is nothing
     Tolerance: integer;   // 3D: distance at which two points are no longer together, 1 to 100 % of the depth of the flame
     function Has(p: TNoiseParam): boolean;    // the method has this parameter
     function Active: boolean;
@@ -85,6 +88,8 @@ type
     function Margin(oversample: integer): integer;   // buckets needed around the picture
     procedure Fit(pixels: integer);   // less width, if the picture has not so many pixels around it
     procedure Everywhere;          // no zone
+    function Applied: TNoiseSettings;   // with the amount, if it is above 100, already in the parameters
+    function Part: double;         // the amount as a part of the correction, 0 to 1
     procedure Limit;               // brings every value into its range
     procedure Reset;               // default values for this method and for what is common to all
     function Changed: boolean;     // some of those values is not the default one
@@ -117,6 +122,8 @@ const
   NoiseMost: array[TNoiseParam] of integer = (100000, 50, 500, 100, 1000, 50, 10, 1000, 100);
   MAX_BALANCE = 1000;
   MAX_TOLERANCE = 1000;
+  USUAL_AMOUNT = 200;      // end of the slider
+  MAX_AMOUNT = 500;
 
   NoiseRanges: array[TNoiseMethod, TNoiseParam] of TNoiseRange = (
     // none
@@ -149,7 +156,7 @@ type
     Density: TDepthArray;          // points around each place, 1 is the middle one of the picture; nil if not needed
     Zone: TDepthArray;             // part of the correction that the zone lets through; nil: all of it everywhere
     function Strength(x, y, balance: integer): double;     // of the correction, with both of them
-    procedure SetZone(const area: TNoiseZone; columns, rows, left, top, width, height: integer);   // left, top: pixel of the first place
+    procedure SetZone(const area: TNoiseZone; rest, columns, rows, left, top, width, height: integer);   // left, top: pixel of the first place
   end;
 
 const
@@ -323,15 +330,17 @@ begin
   if Zone <> nil then Result := Result * Zone[y][x];
 end;
 
-procedure TDepthGuide.SetZone(const area: TNoiseZone; columns, rows, left, top, width, height: integer);
+procedure TDepthGuide.SetZone(const area: TNoiseZone; rest, columns, rows, left, top, width, height: integer);
 var
   x, y: integer;
+  least: double;
 begin
   Zone := nil;
   if not area.Used then exit;
+  least := EnsureRange(rest, 0, 100) / 100;
   SetLength(Zone, rows, columns);
   for y := 0 to rows - 1 do
-    for x := 0 to columns - 1 do Zone[y][x] := area.Part(left + x, top + y, width, height);
+    for x := 0 to columns - 1 do Zone[y][x] := least + (1 - least) * area.Part(left + x, top + y, width, height);
 end;
 
 { TNoiseSettings }
@@ -369,7 +378,7 @@ end;
 
 function TNoiseSettings.Active: boolean;
 begin
-  Result := OnBuckets or OnPixels;
+  Result := (Amount > 0) and (OnBuckets or OnPixels);
 end;
 
 function TNoiseSettings.InDepth: boolean;
@@ -385,11 +394,43 @@ end;
 
 function TNoiseSettings.Local: boolean;
 begin
-  Result := Active and ((Balance <> 0) or Zone.Used);
+  Result := Active and ((Balance <> 0) or Zone.Used or (Amount < 100));
+end;
+
+function TNoiseSettings.Part: double;
+begin
+  Result := EnsureRange(Amount, 0, 100) / 100;
+end;
+
+function TNoiseSettings.Applied: TNoiseSettings;
+var
+  more: double;
+
+  procedure Raise_(p: TNoiseParam; times: double);
+  begin
+    if Result.Has(p) then Result.Params[p] := Round(Min(1e6, Params[p] * times));
+  end;
+
+begin
+  Result := self;
+  if Amount <= 100 then exit;
+  more := Amount / 100;
+  Result.Amount := 100;
+  // the points of a disc grow with its area
+  Raise_(npPoints, more * more);
+  Raise_(npSpread, more);
+  Raise_(npMinimum, more);
+  Raise_(npStrength, more);
+  Raise_(npRadius, Sqrt(more));
+  Raise_(npThreshold, 1 / more);
+  Result.Speckles := Min(100, Round(Speckles * more));
+  Result.Spots := Min(100, Round(Spots * more));
+  Result.Detail := Round(Detail / more);
 end;
 
 function TNoiseSettings.PixelBorder: integer;
 begin
+  if Amount > 100 then exit(Applied.PixelBorder);
   Result := 0;
   if not OnPixels then exit;
   if Filters then Result := Params[npRadius] + Max(1, Params[npPatch]);
@@ -399,11 +440,13 @@ end;
 
 function TNoiseSettings.WidestDisc: integer;
 begin
+  if Amount > 100 then exit(Applied.WidestDisc);
   Result := Max(Params[npSpread], Min(MAX_DISC, Round(Params[npSpread] * (1 + (UNIFORM_WIDER - 1) * Params[npUniform] / 100))));
 end;
 
 function TNoiseSettings.Margin(oversample: integer): integer;
 begin
+  if Amount > 100 then exit(Applied.Margin(oversample));
   Result := PixelBorder;
   // the points that reach the picture, and those that decide how wide their discs are
   if OnBuckets then inc(Result, Params[npSpread] + WidestDisc);
@@ -414,7 +457,8 @@ end;
 procedure TNoiseSettings.Fit(pixels: integer);
 begin
   while Margin(1) > pixels do
-    if OnBuckets and (Params[npUniform] > 0) then Params[npUniform] := Max(0, Params[npUniform] - 5)
+    if Amount > 100 then Amount := Max(100, Amount - 5)
+    else if OnBuckets and (Params[npUniform] > 0) then Params[npUniform] := Max(0, Params[npUniform] - 5)
     else if OnBuckets and (Params[npSpread] > NoiseRanges[Method, npSpread].High) then Params[npSpread] := Params[npSpread] - 1
     else if Filters and (Params[npRadius] > 1) then Params[npRadius] := Params[npRadius] - 1
     else if OnBuckets and (Params[npSpread] > 1) then Params[npSpread] := Params[npSpread] - 1
@@ -441,6 +485,8 @@ begin
   Zone.Top := EnsureRange(Zone.Top, 0, ZONE_UNIT);
   Zone.Right := EnsureRange(Zone.Right, 0, ZONE_UNIT);
   Zone.Bottom := EnsureRange(Zone.Bottom, 0, ZONE_UNIT);
+  Amount := EnsureRange(Amount, 0, MAX_AMOUNT);
+  Rest := EnsureRange(Rest, 0, 100);
   Speckles := EnsureRange(Speckles, 0, 100);
   Detail := EnsureRange(Detail, 0, 100);
   Balance := EnsureRange(Balance, -MAX_BALANCE, MAX_BALANCE);
@@ -454,6 +500,8 @@ var
   p: TNoiseParam;
 begin
   for p := Low(TNoiseParam) to High(TNoiseParam) do Values[Method, p] := NoiseRanges[Method, p].Default;
+  Amount := 100;
+  Rest := 0;
   Speckles := 0;
   Detail := 0;
   Balance := 0;
@@ -467,7 +515,7 @@ function TNoiseSettings.Changed: boolean;
 var
   p: TNoiseParam;
 begin
-  Result := (Speckles <> 0) or (Detail <> 0) or (Balance <> 0) or (Spots <> 0) or (SpotSize <> DEFAULT_SPOT_SIZE)
+  Result := (Amount <> 100) or (Rest <> 0) or (Speckles <> 0) or (Detail <> 0) or (Balance <> 0) or (Spots <> 0) or (SpotSize <> DEFAULT_SPOT_SIZE)
     or (Space <> nsFlat) or (Tolerance <> DEFAULT_TOLERANCE) or Zone.Used;
   for p := Low(TNoiseParam) to High(TNoiseParam) do
     if Values[Method, p] <> NoiseRanges[Method, p].Default then Result := true;
@@ -722,10 +770,11 @@ begin
   narrowest := Min(Round(noise.Params[npMinimum] / 10 * oversample * STEPS), Round(usual * STEPS));
 
   cell := ADepths.Cell;
-  if noise.Local and ((ADepths.Density <> nil) or (ADepths.Zone <> nil)) then begin
+  if (ADepths.Density = nil) and (ADepths.Zone = nil) then cell := oversample;     // the amount alone: nobody has made a guide
+  if noise.Local and ((ADepths.Density <> nil) or (ADepths.Zone <> nil) or (noise.Amount < 100)) then begin
     SetLength(strength, (height + cell - 1) div cell, (width + cell - 1) div cell);
     for y := 0 to High(strength) do
-      for x := 0 to High(strength[0]) do strength[y][x] := ADepths.Strength(x, y, noise.Balance);
+      for x := 0 to High(strength[0]) do strength[y][x] := ADepths.Strength(x, y, noise.Balance) * noise.Part;
   end;
 
   deep := noise.InDepth and (ADepths.Mean <> nil);
@@ -1048,8 +1097,8 @@ var
   bands: TThreads;
   i, n, turn: integer;
 begin
-  if not noise.OnBuckets or (width < 1) or (height < 1) then exit;
-  job := TNoiseJob.Create(buckets, depths, width, height, noise, oversample);
+  if not noise.OnBuckets or not noise.Active or (width < 1) or (height < 1) then exit;
+  job := TNoiseJob.Create(buckets, depths, width, height, noise.Applied, oversample);
   try
     n := BandCount(height, 2 * job.maxRadius, threads);
     SetLength(bands, n);
@@ -1611,7 +1660,11 @@ var
   end;
 
 begin
-  if not noise.OnPixels or (width < 1) or (height < 1) then exit;
+  if not noise.OnPixels or not noise.Active or (width < 1) or (height < 1) then exit;
+  if noise.Amount > 100 then begin
+    ReducePixels(pixels, depths, width, height, border, noise.Applied, gamma, vibrancy, background, threads);
+    exit;
+  end;
   job := TPixelJob.Create;
   try
     job.width := width;
@@ -1627,7 +1680,7 @@ begin
     job.depths := depths;
     job.tolerance := ToleranceOf(noise);
     original := nil;
-    balanced := noise.Local and ((depths.Density <> nil) or (depths.Zone <> nil));
+    balanced := noise.Local and ((depths.Density <> nil) or (depths.Zone <> nil) or (noise.Amount < 100));
     if (noise.Detail > 0) or balanced then original := CopyOf(pixels);
     SetLength(job.guide, height + 2 * border, width + 2 * border);
     job.source := pixels;
@@ -1663,7 +1716,7 @@ begin
         pixels[y][x] := job.source[y][x];
         if original = nil then continue;
         kept := noise.Detail / 100;
-        if balanced then kept := 1 - (1 - kept) * depths.Strength(x, y, noise.Balance);
+        if balanced then kept := 1 - (1 - kept) * depths.Strength(x, y, noise.Balance) * noise.Part;
         if kept >= 1 then pixels[y][x] := original[y][x]     // without rounding
         else for c := 0 to 3 do pixels[y][x][c] := pixels[y][x][c] + (original[y][x][c] - pixels[y][x][c]) * kept;
       end;

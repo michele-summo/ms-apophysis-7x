@@ -56,3 +56,12 @@ int PluginVarCalc(Variation* vp)
 
     return TRUE;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(blur_linear_length) = RND(0.1, 1.2); VAR(blur_linear_angle) = RND(0, M_2PI);
+    return TRUE;
+}
+#endif

@@ -12,3 +12,12 @@ int PluginVarCalc(Variation* vp) {
     FPz = VVAR * (FTz + FPz * coeff);
     return 1;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(post_depth_power) = RND(0.3, 3);
+    return TRUE;
+}
+#endif

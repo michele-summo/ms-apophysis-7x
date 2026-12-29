@@ -53,3 +53,12 @@ int PluginVarCalc(Variation* vp)
 
     return TRUE;
 }
+
+/* Random parameters: the values which make sense for this formula */
+#ifdef APO_RANDOMIZE
+APO_RANDOMIZE
+{
+    VAR(dc_bubble_centerx) = RND(-1, 1); VAR(dc_bubble_centery) = RND(-1, 1); VAR(dc_bubble_scale) = RND(0.3, 2);
+    return TRUE;
+}
+#endif

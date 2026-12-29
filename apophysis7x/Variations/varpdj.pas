@@ -35,6 +35,7 @@ type
   private
     FA,FB,FC,FD: double;
   public
+    function Randomize: boolean; override;
     constructor Create;
 
     class function GetName: string; override;
@@ -81,6 +82,13 @@ begin
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
+// The values which make sense for this formula
+function TVariationPDJ.Randomize: boolean;
+begin
+  Put('pdj_a', Between(-3, 3)); Put('pdj_b', Between(-3, 3)); Put('pdj_c', Between(-3, 3)); Put('pdj_d', Between(-3, 3));
+  Result := true;
+end;
+
 class function TVariationPDJ.GetName: string;
 begin
   Result := 'pdj';

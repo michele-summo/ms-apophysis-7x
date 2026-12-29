@@ -35,6 +35,7 @@ type
     pre_bwraps_inner_twist, pre_bwraps_outer_twist,
     g2, r2, rfactor: double;
   public
+    function Randomize: boolean; override;
     constructor Create;
 
     class function GetName: string; override;
@@ -131,6 +132,14 @@ begin
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
+// The values which make sense for this formula
+function TVariationPreBwraps.Randomize: boolean;
+begin
+  Put('pre_bwraps_cellsize', Between(0.4, 2)); Put('pre_bwraps_space', Either(0.5, 0, Between(0, 0.6))); Put('pre_bwraps_gain', Between(0.7, 2.5));
+  Put('pre_bwraps_inner_twist', Between(-pi, pi)); Put('pre_bwraps_outer_twist', Between(-pi, pi));
+  Result := true;
+end;
+
 class function TVariationPreBwraps.GetName: string;
 begin
   Result := 'pre_bwraps';

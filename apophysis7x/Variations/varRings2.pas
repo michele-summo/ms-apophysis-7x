@@ -33,6 +33,7 @@ type
   private
     FVal, dx: double;
   public
+    function Randomize: boolean; override;
     constructor Create;
 
     class function GetName: string; override;
@@ -100,6 +101,13 @@ begin
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
+// The values which make sense for this formula
+function TVariationRings2.Randomize: boolean;
+begin
+  Put('rings2_val', Between(0.2, 1.4));
+  Result := true;
+end;
+
 class function TVariationRings2.GetName: string;
 begin
   Result := 'rings2';
