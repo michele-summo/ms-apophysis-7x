@@ -35,7 +35,7 @@ procedure ReadLanguageSetting;
 
 implementation
 
-uses LCLIntf, LCLType, WinCompat, Classes, SysUtils, StrUtils, Forms, Registry, Global, Dialogs, XFormMan, NoiseReduction, Math, CpuLimit;
+uses LCLIntf, LCLType, WinCompat, Classes, SysUtils, StrUtils, Forms, Registry, Global, Dialogs, XFormMan, NoiseReduction, Math, CpuLimit, varGenericPlugin;
 
 (*
 procedure UnpackVariations(v: int64);
@@ -64,33 +64,52 @@ begin
     end;
 end;
 
+// the folder that comes with the program
+function OwnPluginDir: string;
+begin
+  Result := ExtractFilePath(Application.ExeName) + 'Plugins' + PathDelim;
+end;
+
+function HasPlugins(const dir: string): boolean;
+var
+  found: TSearchRec;
+begin
+  Result := false;
+  if FindFirst(dir + PluginMask, faAnyFile, found) <> 0 then exit;
+  repeat
+    try
+      Result := GetPlatformOf(dir + found.Name) = CurrentPlatform;
+    except
+      on EStreamError do ;      // it cannot be read: it is not a good one
+    end;
+  until Result or (FindNext(found) <> 0);
+  SysUtils.FindClose(found);
+end;
+
+{ The folder that was chosen, in ApoPluginSrc.dat near the program or among the settings. The file can be out of date: the
+  folder of the program was moved, or it is the one of an old Apophysis, that has the same name and leads to plugins of
+  32 bits. When there is nothing to load there, the plugins are those near the program. }
 function ReadPluginDir: string;
 var
   settingFileName: string;
   sl : TStringList;
 begin
-  sl := TStringList.Create;
-
+  Result := '';
   settingFileName := ExtractFilePath(Application.ExeName) + 'ApoPluginSrc.dat';
-  if FileExists(settingFileName) then
-    LoadInUse(sl, settingFileName)
-  else begin
+  if not FileExists(settingFileName) then
     settingFileName := GetEnvVarValue('APPDATA') + PathDelim + 'ApoPluginSrc.dat';
-
-    if FileExists(settingFileName) then
-      LoadInUse(sl, settingFileName)
-    else
-      sl.Text := ExtractFilePath(Application.ExeName) + 'Plugins' + PathDelim;
+  if FileExists(settingFileName) then begin
+    sl := TStringList.Create;
+    try
+      LoadInUse(sl, settingFileName);
+      Result := Trim(sl.Text);
+    finally
+      sl.Free;
+    end;
   end;
-
-  if Trim(sl.Text) = '' then
-    sl.Text := ExtractFilePath(Application.ExeName) + 'Plugins' + PathDelim;
-
-  Result := Trim(sl.Text);
-  if (RightStr(Result, 1) <> PathDelim) and (Result <> '') then
-    Result := Result + PathDelim;
-
-  sl.Destroy;
+  if Result = '' then exit(OwnPluginDir);
+  Result := IncludeTrailingPathDelimiter(Result);
+  if (Result <> OwnPluginDir) and not HasPlugins(Result) and HasPlugins(OwnPluginDir) then Result := OwnPluginDir;
 end;
 
 procedure SavePluginDir(data: string);
@@ -98,13 +117,13 @@ var
   settingFileName: string;
   sl : TStringList;
 begin
-  settingFileName := ExtractFilePath(Application.ExeName) + 'ApoPluginSrc.dat';
-  // written only when it changes: the program saves its settings at every start
-  if (Trim(PluginPath) = ReadPluginDir) and
-    (FileExists(settingFileName) or FileExists(GetEnvVarValue('APPDATA') + PathDelim + 'ApoPluginSrc.dat')) then exit;
+  // written only when it changes: the program saves its settings at every start. The folder near the program is not
+  // written, unless something else was: it has to be found again when everything is moved
+  if IncludeTrailingPathDelimiter(Trim(data)) = ReadPluginDir then exit;
 
+  settingFileName := ExtractFilePath(Application.ExeName) + 'ApoPluginSrc.dat';
   sl := TStringList.Create;
-  sl.Text := PluginPath;
+  sl.Text := data;
 
   try
     sl.SaveToFile(settingFileName);

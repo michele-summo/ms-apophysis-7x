@@ -4255,6 +4255,13 @@ begin
   end;
 end;
 
+// nobody could answer a message from the command line: there it is an error like the others
+procedure InvalidFlame;
+begin
+  if PluginErrorsToConsole then raise Exception.Create('the flame is not valid');
+  Application.MessageBox(PChar(TextByKey('common-invalidformat')), 'Apophysis', MB_ICONERROR);
+end;
+
 procedure TMainForm.ParseXML(var cp1: TControlPoint; const params: string; const ignoreErrors : boolean);
 var
   i: integer; temp: string;
@@ -4799,7 +4806,7 @@ procedure TMainForm.XmlScannerContent(Sender: TObject; Content: String);
 begin
   if XMLPaletteCount <= 0 then begin
     //ShowMessage('ERROR: No colors in palette!');
-    Application.MessageBox(PChar(TextByKey('common-invalidformat')), 'Apophysis', MB_ICONERROR);
+    InvalidFlame;
     exit;
   end;
   if XMLPaletteFormat = 'RGB' then
@@ -4811,7 +4818,7 @@ begin
     ParseCompactColors(ParseCP, XMLPaletteCount, Content);
   end
   else begin
-    Application.MessageBox(PChar(TextByKey('common-invalidformat')), 'Apophysis', MB_ICONERROR);
+    InvalidFlame;
     exit;
   end;
   Parsecp.cmapindex := -1;
@@ -4832,7 +4839,7 @@ begin
   Tokens := TStringList.Create;
   try
     if (TagName = 'xform') or (TagName = 'finalxform') then
-     if {(TagName = 'finalxform') and} (FinalXformLoaded) then Application.MessageBox(PChar(TextByKey('common-invalidformat')), 'Apophysis', MB_ICONERROR)
+     if {(TagName = 'finalxform') and} (FinalXformLoaded) then InvalidFlame
      else
     begin
       for i := 0 to Attributes.Count - 1 do begin
@@ -4865,7 +4872,7 @@ begin
       if v <> '' then group := Max(0, GroupFromName(String(v)));
       v := Attributes.Value('coefs');
       GetTokens(String(v), tokens);
-      if Tokens.Count < 6 then Application.MessageBox(PChar(TextByKey('common-invalidformat')), 'Apophysis', MB_ICONERROR);
+      if Tokens.Count < 6 then InvalidFlame;
       c[0][0] := StrToFloat(Tokens[0]);
       c[0][1] := StrToFloat(Tokens[1]);
       c[1][0] := StrToFloat(Tokens[2]);
@@ -4876,7 +4883,7 @@ begin
       v := Attributes.Value('post');
       if v <> '' then begin
         GetTokens(String(v), tokens);
-        if Tokens.Count < 6 then Application.MessageBox(PChar(TextByKey('common-invalidformat')), 'Apophysis', MB_ICONERROR);
+        if Tokens.Count < 6 then InvalidFlame;
         p[0][0] := StrToFloat(Tokens[0]);
         p[0][1] := StrToFloat(Tokens[1]);
         p[1][0] := StrToFloat(Tokens[2]);
@@ -4969,7 +4976,7 @@ begin
         for i := 0 to NRVAR - 1 do
           SetVariation(i, 0);
         GetTokens(String(v), tokens);
-        if Tokens.Count > NRVAR then Application.MessageBox(PChar(TextByKey('common-invalidformat')), 'Apophysis', MB_ICONERROR);
+        if Tokens.Count > NRVAR then InvalidFlame;
         for i := 0 to Tokens.Count - 1 do
           SetVariation(i, StrToFloat(Tokens[i]));
       end;

@@ -783,14 +783,21 @@ begin
   {$endif}
 end;
 
+const
+  // the order in which they are written: what came later is at the end
+  StoredMethods: array[0..Ord(High(TNoiseMethod))] of TNoiseMethod = (nmNone, nmAdaptive, nmNonLocal, nmAdaptiveNonLocal, nmBilateral, nmMedian, nmStatistical);
+
 function NoiseToText(const noise: TNoiseSettings): string;
 var
-  m: TNoiseMethod;
+  m, i: integer;
   p: TNoiseParam;
 begin
-  with noise do Result := Format('%d,%d,%d,%d,%d,%d,%d,%d', [Ord(Method), Ord(Space), Detail, Tolerance, Spots, SpotSize, Speckles, Balance]);
-  for m := Low(m) to High(m) do
-    for p := Low(p) to High(p) do Result := Result + ',' + IntToStr(noise.Values[m, p]);
+  m := 0;
+  for i := 0 to High(StoredMethods) do
+    if StoredMethods[i] = noise.Method then m := i;
+  with noise do Result := Format('%d,%d,%d,%d,%d,%d,%d,%d', [m, Ord(Space), Detail, Tolerance, Spots, SpotSize, Speckles, Balance]);
+  for m := 0 to High(StoredMethods) do
+    for p := Low(p) to High(p) do Result := Result + ',' + IntToStr(noise.Values[StoredMethods[m], p]);
   with noise.Zone do Result := Result + Format(',%d,%d,%d,%d', [Left, Top, Right, Bottom]);
   Result := Result + Format(',%d,%d', [noise.Amount, noise.Rest]);
 end;
@@ -798,10 +805,9 @@ end;
 function NoiseFromText(const text: string; out noise: TNoiseSettings): boolean;
 var
   list: TStringList;
-  i, count: integer;
+  i, count, m, methods: integer;
   old: boolean;
-  m: TNoiseMethod;
-  p: TNoiseParam;
+  p, last: TNoiseParam;
 
   function Next: integer;
   begin
@@ -815,11 +821,18 @@ begin
   try
     list.CommaText := text;
     i := 0;
-    count := 8 + (Ord(High(TNoiseMethod)) + 1) * (Ord(High(TNoiseParam)) + 1);
-    old := list.Count = count - Ord(High(TNoiseMethod)) - 1;       // those of 1.8 had neither the uniformity nor the zone
+    // up to 2.4 there were six methods, with nine parameters
+    methods := Length(StoredMethods);
+    last := High(TNoiseParam);
+    if list.Count < 8 + methods * (Ord(last) + 1) then begin
+      methods := 6;
+      last := npThreshold;
+    end;
+    count := 8 + methods * (Ord(last) + 1);
+    old := list.Count = count - methods;       // those of 1.8 had neither the uniformity nor the zone
     Result := old or (list.Count = count + 4) or (list.Count = count + 6);     // up to 2.1 there were neither the amount nor the rest
     if not Result then exit;
-    noise.Method := TNoiseMethod(EnsureRange(Next, 0, Ord(High(TNoiseMethod))));
+    noise.Method := StoredMethods[EnsureRange(Next, 0, methods - 1)];
     noise.Space := TNoiseSpace(EnsureRange(Next, 0, Ord(High(TNoiseSpace))));
     noise.Detail := Next;
     noise.Tolerance := Next;
@@ -827,10 +840,10 @@ begin
     noise.SpotSize := Next;
     noise.Speckles := Next;
     noise.Balance := Next;
-    for m := Low(m) to High(m) do
-      for p := Low(p) to High(p) do
-        if old and (p = npUniform) then noise.Values[m, p] := 0
-        else noise.Values[m, p] := Next;
+    for m := 0 to methods - 1 do
+      for p := Low(p) to last do
+        if old and (p = npUniform) then noise.Values[StoredMethods[m], p] := 0
+        else noise.Values[StoredMethods[m], p] := Next;
     if i < list.Count then begin
       noise.Zone.Left := Next;
       noise.Zone.Top := Next;

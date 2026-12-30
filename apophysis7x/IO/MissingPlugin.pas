@@ -11,6 +11,7 @@ interface
   var  MissingPluginList : TStringList;
        Parsing : boolean;
        ErrorMessageString : string;
+       MissingNames : string;      // of the last flame: what it has and the program does not know
 
   procedure BeginParsing;
   procedure CheckAttribute(attr:string);
@@ -21,9 +22,8 @@ implementation
   procedure BeginParsing;
   begin
     MissingPluginList := TStringList.Create;
-    if (AutoOpenLog = true) then
-    if (LoadForm.Showing = false) then
-      LoadForm.Show;
+    // there is no window from the command line
+    if AutoOpenLog and Assigned(LoadForm) and not LoadForm.Showing then LoadForm.Show;
   end;
 
   procedure CheckAttribute(attr:string);
@@ -51,14 +51,18 @@ implementation
       MissingPluginList := newl;
     end;
 
+    MissingNames := '';
     if MissingPluginList.Count > 0 then begin
       statusPanelText := Format(TextByKey('main-status-loadingerrorcount'), [MissingPluginList.Count]);
 
-      for i := 0 to MissingPluginList.Count - 1 do
+      for i := 0 to MissingPluginList.Count - 1 do begin
         str := str + #13#10 + '  - ' + MissingPluginList[i];
+        if i > 0 then MissingNames := MissingNames + ', ';
+        MissingNames := MissingNames + MissingPluginList[i];
+      end;
       ErrorMessageString := Format(TextByKey('main-status-morepluginsneeded'), [cp.name, str2]) + str;
-      LoadForm.Output.Text := LoadForm.Output.Text +
-        ErrorMessageString + #13#10#13#10;
+      if Assigned(LoadForm) then
+        LoadForm.Output.Text := LoadForm.Output.Text + ErrorMessageString + #13#10#13#10;
       Result := false;
     end else begin
       statusPanelText := TextByKey('main-status-noloadingerrors');

@@ -224,7 +224,7 @@ uses
 {$R *.lfm}
 
 const
-  MethodKeys: array[TNoiseMethod] of string = ('none', 'adaptive', 'nlm', 'adaptivenlm', 'bilateral', 'median');
+  MethodKeys: array[TNoiseMethod] of string = ('none', 'statistical', 'adaptive', 'nlm', 'adaptivenlm', 'bilateral', 'median');
 
 function NoiseSummary(const noise: TNoiseSettings): string;
 begin

@@ -5,7 +5,7 @@ If you are interested in Fractals, please visit https://www.michelesummo.it
 
 Fork of: https://github.com/xyrus02/apophysis-7x and https://github.com/xyrus02/apophysis-plugins
 
-Version 2.4. Adds pre-linked transforms, xaos between groups, more plugins, noise reduction with automatic settings, compressed RAW renders, filters between fractal and background, color reactions, WebP images, a new look that follows the scale of the screen, seven languages, a limit for the CPU, a command line and builds for Windows and Linux.
+Version 2.5. Adds pre-linked transforms, xaos between groups, more plugins, noise reduction with automatic settings, compressed RAW renders, filters between fractal and background, color reactions, WebP images, a new look that follows the scale of the screen, seven languages, a limit for the CPU, a command line and builds for Windows and Linux.
 
 ## Command line
 
@@ -165,7 +165,8 @@ and the values go back to the render window.
 
 | `--noise` | What it does | Good for |
 |---|---|---|
-| `adaptive` | spreads the points over a disc where they are few, before the logarithm of the brightness | most flames |
+| `statistical` | knows how much noise each place has, because it is that of the number of its points, and joins only the parts that differ because of it | most flames: the most precise, try it first |
+| `adaptive` | spreads the points over a disc where they are few, before the logarithm of the brightness | a fast result; very small dots |
 | `nlm` | non-local means: averages the parts of the picture that look alike | fine, regular textures |
 | `adaptive+nlm` | both, one after the other | the smoothest result |
 | `bilateral` | averages near pixels with similar colours | soft surfaces with sharp edges |
@@ -175,13 +176,14 @@ Each algorithm has its own parameters, kept when another one is chosen; *Default
 
 | Parameter | Used by | Range (default) | What it does |
 |---|---|---|---|
-| `--noise-points` | adaptive | 2-200 (16) | points gathered in each disc: more of them, smoother picture |
+| `--noise-points` | adaptive, statistical | 2-200 (16), 0-200 (16) | points gathered in each disc: more of them, smoother picture. The statistical one spreads only what looks like nothing else |
 | `--noise-spread` | adaptive | 1-20 pixels (8) | widest disc: lower it if thin lines fade |
 | `--noise-minimum` | adaptive | 0-30 tenths of a pixel (0) | narrowest disc: it softens the dense parts too |
 | `--noise-uniform` | adaptive | 0-100 (60) | evenness of the background: where the points are very few, wider discs instead of blotches; 0 is as in version 1.8 |
-| `--noise-strength` | nlm, bilateral | 1-100 (50; 25 in `adaptive+nlm`) | how different the pixels averaged together can be |
-| `--noise-radius` | nlm, bilateral, median | 1-12 (8), 1-20 (8), 1-5 (2) pixels | how far they are searched |
-| `--noise-patch` | nlm | 1-3 pixels (1) | area compared: 1 for grain, 3 for regular textures |
+| `--noise-strength` | statistical, nlm, bilateral | 1-100 (50; 25 in `adaptive+nlm`) | how different the pixels averaged together can be; for the statistical one 50 is what the noise explains |
+| `--noise-radius` | statistical, nlm, bilateral, median | 1-8 (5), 1-12 (8), 1-20 (8), 1-5 (2) pixels | how far they are searched |
+| `--noise-patch` | statistical, nlm | 1-3 pixels (3), 1-3 (1) | area compared: 1 for grain, 3 for regular textures |
+| `--noise-scales` | statistical | 1-3 (3) | how many times it looks at the picture, each one from twice as far: 1 removes only the fine grain |
 | `--noise-falloff` | bilateral | 10-200 % of the radius (50) | weight of the far pixels |
 | `--noise-threshold` | median | 0-100 (0) | smaller differences are left as they are |
 
@@ -199,8 +201,8 @@ cloud, with points at every distance in the same place, and in flat flames, the 
     ApophysisMS flame.flame -o image.png -w 1920 -q 200 --noise adaptive --noise-points 30 --noise-space 3d
 
 **Tuning.** *Start tuning*, in the noise window and in the retouch, tries the algorithms and their parameters on the flame and writes the best ones in the panel on the right:
-what is in that panel is all that acts on the picture, and can then be changed. It calculates some more points in a few areas, makes from them a picture without noise, adds to it the noise of this render,
-and looks at which settings bring it back nearest to the clean one; while it searches, the lists and the sliders of the panel follow its trials, and the message says which settings are the best until then.
+what is in that panel is all that acts on the picture, and can then be changed. It calculates some more points in a few areas and keeps them aside, with a part of those of the render when they are too few. Then it looks at which settings bring the render nearest
+to these points, which the reduction has never seen: noise that was left and details that were erased count in the same way; while it searches, the lists and the sliders of the panel follow its trials, and the message says which settings are the best until then.
 It can take a minute or more; *Stop* ends it at any time and keeps the best ones found. Moving a slider does the same, and starts from them. The row above the picture only says what to look for, and changes nothing by itself:
 
 - *Where the noise is*: the whole picture, the parts with few points, the dense ones, or a zone drawn with the mouse on the picture;
@@ -208,7 +210,7 @@ It can take a minute or more; *Stop* ends it at any time and keeps the best ones
   without any difference between them. More of it also blurs the fine details. At the end the window says how much noise the chosen settings remove, also when what was asked cannot be reached;
 - *Algorithm*: the most suitable, or the one on the right, of which only the values are found.
 
-A picture that has almost no noise is left as it is, also when a percentage is asked for, if reaching it would only spoil the picture: the message says so. From the command line:
+A picture that has almost no noise is left as it is. A percentage never wins over the picture: where reaching it would spoil it, the tuning stops before, and the message says so. From the command line:
 
     ApophysisMS flame.flame -o image.png --noise auto --noise-where sparse
     ApophysisMS flame.flame -o image.png --noise auto --noise-remove 80                 # percentage of the noise
@@ -338,4 +340,4 @@ Every render follows the same path (`TBaseRenderer.Render`): one or more slices,
 `linux/test.sh` runs the unit tests, `linux/test-cli.sh` tests the command line, and `plugin_build/tests/plugcheck.c`
 compares the results of two builds of the plugins on Windows (or Wine). `linux/test.sh Memoria Rendering` runs only those groups, and
 `APO_ONLY=HalfDoneInTheRenderWindow linux/test.sh Rendering` a single test. Among the groups, `Raw` is about the files of the counters, `Automatico` and
-`Scelte` about the automatic settings (`Scelte` compares them with the best ones found by hand), `Sfondo` about the filters between fractal and background.
+`Scelte` and `Obiettivi` about the automatic settings (`Scelte` compares them with the best ones found by hand, `Obiettivi` asks for a given amount and stops them in the middle), `Sfondo` about the filters between fractal and background.

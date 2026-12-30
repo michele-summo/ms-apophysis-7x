@@ -337,8 +337,8 @@ begin
       AssertFalse(w.cbMethod.Items[m] + ': descrizione', w.lblHint.Caption = '');
     end;
     // ogni algoritmo ricorda i suoi valori; il tasto riporta solo quello scelto ai predefiniti
-    w.cbMethod.ItemIndex := 2; w.SettingsChange(w.cbMethod); w.Sliders[npStrength].Position := 70; Pump(300);
-    w.cbMethod.ItemIndex := 1; w.SettingsChange(w.cbMethod); AssertFalse('parametro di un altro', w.Sliders[npStrength].Visible); AssertTrue(w.Sliders[npPoints].Visible);
+    w.cbMethod.ItemIndex := Ord(nmNonLocal); w.SettingsChange(w.cbMethod); w.Sliders[npStrength].Position := 70; Pump(300);
+    w.cbMethod.ItemIndex := Ord(nmAdaptive); w.SettingsChange(w.cbMethod); AssertFalse('parametro di un altro', w.Sliders[npStrength].Visible); AssertTrue(w.Sliders[npPoints].Visible);
     w.Sliders[npPoints].Position := 40; w.Sliders[npSpread].Position := 12; w.tbSpeckles.Position := 30; Pump(500);
     AssertEquals(40, w.Noise.Params[npPoints]); AssertEquals(12, w.Noise.Params[npSpread]); AssertEquals(30, w.Noise.Speckles);
     AssertTrue(w.btnReset.Enabled); AssertTrue(Pos('30', NoiseSummary(w.Noise)) > 0);
@@ -347,10 +347,10 @@ begin
     w.cbSpace.ItemIndex := 1; w.SettingsChange(w.cbSpace); Pump(600); AssertTrue(w.tbTolerance.Visible); AssertFalse('3D uguale a 2D', SameBitmap(b, w.Reduced));
     AssertTrue(Pos('3D', NoiseSummary(w.Noise)) > 0);
     for m := 0 to 3 do begin w.cbZoom.ItemIndex := m; w.ZoomChange(nil); Pump(60); end;
-    w.cbMethod.ItemIndex := 3; w.SettingsChange(w.cbMethod); Pump(600); Photograph(w, '-lines');
-    w.cbMethod.ItemIndex := 1; w.SettingsChange(w.cbMethod); w.btnReset.Click; Pump(400);
+    w.cbMethod.ItemIndex := Ord(nmAdaptiveNonLocal); w.SettingsChange(w.cbMethod); Pump(600); Photograph(w, '-lines');
+    w.cbMethod.ItemIndex := Ord(nmAdaptive); w.SettingsChange(w.cbMethod); w.btnReset.Click; Pump(400);
     AssertEquals(16, w.Noise.Params[npPoints]); AssertTrue(w.Noise.Method = nmAdaptive); AssertFalse(w.btnReset.Enabled); AssertFalse(w.tbTolerance.Visible);
-    w.cbMethod.ItemIndex := 2; w.SettingsChange(w.cbMethod); AssertEquals('gli altri non cambiano', 70, w.Sliders[npStrength].Position); Pump(400);
+    w.cbMethod.ItemIndex := Ord(nmNonLocal); w.SettingsChange(w.cbMethod); AssertEquals('gli altri non cambiano', 70, w.Sliders[npStrength].Position); Pump(400);
     // densita', raggio e oversample fanno ripartire il calcolo, da soli
     b.Assign(w.Original); AssertEquals('5', w.cbDensity.Text); w.cbDensity.Text := '12'; w.QualityChange(nil); w.edOversample.Value := 2; w.edFilter.Value := 0.8;
     Pump(900); t := GetTickCount64; repeat Pump(50) until (w.Ready <> nil) or (GetTickCount64 - t > 20000); Pump(300);

@@ -458,13 +458,15 @@ begin
   Add('noise-open', 'Settings and preview...');
   Add('noise-method', 'Algorithm');
   Add('noise-method-none', 'None');
+  Add('noise-method-statistical', 'Statistical (from the number of points)');
   Add('noise-method-adaptive', 'Adaptive density');
   Add('noise-method-nlm', 'Non-local means');
   Add('noise-method-adaptivenlm', 'Adaptive density + non-local means');
   Add('noise-method-bilateral', 'Bilateral');
   Add('noise-method-median', 'Median');
   Add('noise-hint-none', 'The picture is left as it is, except for the isolated points.');
-  Add('noise-hint-adaptive', 'Spreads the points where they are few. The best start for flames: it keeps lines and brightness.');
+  Add('noise-hint-statistical', 'Knows how much noise each place has, and joins only the parts that differ because of it. The most precise: try it first.');
+  Add('noise-hint-adaptive', 'Spreads the points where they are few. Fast: it keeps lines and brightness.');
   Add('noise-hint-nlm', 'Averages the parts of the picture that look alike. Good for fine, regular textures.');
   Add('noise-hint-adaptivenlm', 'Both, one after the other. The smoothest and the slowest.');
   Add('noise-hint-bilateral', 'Averages near pixels with similar colours. Good for soft surfaces with sharp edges.');
@@ -477,6 +479,7 @@ begin
   Add('noise-param-patch', 'Compared area (pixels)');
   Add('noise-param-falloff', 'Weight of far pixels (%)');
   Add('noise-param-threshold', 'Smallest difference');
+  Add('noise-param-scales', 'Looks at the picture');
   Add('noise-tip-points', 'Where fewer points have fallen, each is spread until its disc holds this many: more points, smoother picture.');
   Add('noise-tip-spread', 'The disc never grows beyond this: lower it if thin lines fade.');
   Add('noise-tip-minimum', 'Spreads the dense parts too, by tenths of a pixel. 0 leaves them sharp.');
@@ -487,6 +490,7 @@ begin
   Add('noise-tip-patch', 'Pixels compared on each side: 1 for grain, 3 for regular textures.');
   Add('noise-tip-falloff', 'How much the pixels far from the middle count, as a percentage of the radius.');
   Add('noise-tip-threshold', 'Smaller differences are left as they are. 0 corrects everything.');
+  Add('noise-tip-scales', '1 is only the fine grain. Each one more looks from twice as far, and removes the wide, slow blotches too.');
   Add('noise-space', 'Correction');
   Add('noise-space-flat', '2D: the picture as it is');
   Add('noise-space-depth', '3D: by distance');

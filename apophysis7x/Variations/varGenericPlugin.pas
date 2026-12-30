@@ -145,6 +145,8 @@ procedure InitializePlugins;
 // loads the plugins enabled for random flames in the options
 procedure LoadRandomPlugins;
 function LoadedPluginCount: integer;
+// bits of the processor that the file is made for: CurrentPlatform is the good one, 0 is unknown
+function GetPlatformOf(dllPath: string): integer;
 // name of the file which remembers names and parameters of the plugins
 function PluginCatalogFile: string;
 

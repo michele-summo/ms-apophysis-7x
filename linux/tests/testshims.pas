@@ -3,10 +3,11 @@ unit testshims;
 {$mode delphi}{$H+}
 interface
 uses Classes, SysUtils, Graphics, IntfGraphics, FPImage, fpcunit, testregistry,
-  ScanBuf, PngImage, RegularExpressionsCore, WinCompat, ThreadLines, Global, Settings;
+  ScanBuf, PngImage, RegularExpressionsCore, WinCompat, ThreadLines, Global, Settings, varGenericPlugin;
 type
   TTestShims = class(TTestCase)
   published
+    procedure PluginFolderMoved;
     procedure PluginFolderFileInUse;
     procedure ScanBufferBgrOrder;
     procedure ScanBufferGray8;
@@ -144,11 +145,39 @@ end;
 type TReleaser = class(TThread) public f: TFileStream; procedure Execute; override; end;
 procedure TReleaser.Execute; begin Sleep(120); f.Free; end;
 
+procedure WriteFolder(const n, folder: string);
+begin
+  with TStringList.Create do try Text := folder; SaveToFile(n); finally Free; end;
+end;
+
+// il programma e' stato spostato, o il file e' di un vecchio Apophysis: valgono i plugin accanto al programma
+procedure TTestShims.PluginFolderMoved;
+var n, own, other, old, was, junk: string;
+begin
+  n := ExtractFilePath(ParamStr(0)) + 'ApoPluginSrc.dat'; own := ExtractFilePath(ParamStr(0)) + 'Plugins' + PathDelim;
+  was := ''; if FileExists(n) then with TStringList.Create do try LoadFromFile(n); was := Trim(Text); finally Free; end;
+  other := GetTempDir + 'apo-plugin-' + IntToStr(GetProcessID) + PathDelim; ForceDirectories(other);
+  old := other + 'vecchio' + Copy(PluginMask, 2, 9); junk := StringOfChar('x', 200);
+  try
+    WriteFolder(n, other + 'non-esiste'); AssertEquals('spostata', own, ReadPluginDir);
+    WriteFolder(n, other); AssertEquals('vuota', own, ReadPluginDir);
+    with TFileStream.Create(old, fmCreate) do try WriteBuffer(junk[1], 200); finally Free; end;
+    AssertEquals('di un altro tipo', own, ReadPluginDir);
+    WriteFolder(n, ''); AssertEquals('niente', own, ReadPluginDir);
+    // quella accanto al programma non si scrive: si ritrova anche dopo averlo spostato
+    SysUtils.DeleteFile(n); SavePluginDir(own); AssertFalse('scritta', FileExists(n));
+    SavePluginDir(other); AssertTrue('scelta', FileExists(n));
+  finally
+    if was <> '' then WriteFolder(n, was) else SysUtils.DeleteFile(n);
+    SysUtils.DeleteFile(old); RemoveDir(other);
+  end;
+end;
+
 procedure TTestShims.PluginFolderFileInUse;
 var n, was: string; r: TReleaser; age: LongInt;
 begin
-  was := ReadPluginDir; PluginPath := was; SavePluginDir(was); n := ExtractFilePath(ParamStr(0)) + 'ApoPluginSrc.dat';
-  AssertTrue('file', FileExists(n));
+  n := ExtractFilePath(ParamStr(0)) + 'ApoPluginSrc.dat'; was := ExtractFilePath(ParamStr(0)) + 'Plugins' + PathDelim;
+  WriteFolder(n, was); AssertEquals(was, ReadPluginDir);
   r := TReleaser.Create(True); r.f := TFileStream.Create(n, fmOpenReadWrite or fmShareExclusive); r.Start;
   try AssertEquals(was, ReadPluginDir); finally r.WaitFor; r.Free; end;
   FileSetDate(n, DateTimeToFileDate(EncodeDate(2020, 1, 1))); age := FileAge(n); SavePluginDir(was);

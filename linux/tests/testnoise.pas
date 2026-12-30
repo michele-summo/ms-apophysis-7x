@@ -33,6 +33,9 @@ type
     procedure BalanceFollowsTheDensity;
     procedure BalanceInTheRender;
     procedure SpotsOfAnotherColour;
+    procedure StatisticalOnKnownPoints;
+    procedure StatisticalKeepsThinThings;
+    procedure StatisticalColoursArePossible;
   end;
 implementation
 
@@ -76,7 +79,7 @@ procedure TTestNoise.MarginsFollowTheSettings;
 var n: TNoiseSettings; m: TNoiseMethod; p: TNoiseParam;
 begin
   AssertFalse(DefaultNoise.Active); AssertEquals(0, DefaultNoise.Margin(4));
-  for m := nmAdaptive to nmMedian do for p := npPoints to npThreshold do begin
+  for m := nmStatistical to nmMedian do for p := Low(p) to High(p) do begin
     n := Settings(m, 100); if not n.Has(p) then Continue; n.Params[p] := 999999; n.Speckles := 9; n.Limit;
     AssertEquals(NoiseMethodNames[m], NoiseMost[p], n.Params[p]); n.Fit(MAX_NOISE_MARGIN); AssertTrue(n.Margin(1) <= MAX_NOISE_MARGIN); n.Params[p] := NoiseRanges[m, p].High; n.Spots := 9; AssertTrue('valori dei cursori', n.Margin(1) <= MAX_NOISE_MARGIN);
   end;
@@ -119,9 +122,8 @@ begin
       for y := 0 to High(a) do for x := 0 to High(a[0]) do if a[y][x][0] <> b[y][x][0] then Fail(NoiseMethodNames[m] + ' con ' + IntToStr(t));
     end;
   end;
-  n := Settings(nmAdaptive, 50);
-  for t := 1 to 4 do begin
-    RandSeed := 3; SetLength(q, 0); SetLength(q, 90, 70);
+  for m := nmStatistical to nmAdaptive do for t := 1 to 4 do begin
+    n := Settings(m, 50); RandSeed := 3; SetLength(q, 0); SetLength(q, 90, 70);
     for y := 0 to 89 do for x := 0 to 69 do begin q[y][x].Count := Random(4); q[y][x].Red := q[y][x].Count * 100; end;
     ReduceBuckets(q, NoDepths, 70, 90, n, 1, t);
     if t = 1 then begin p := q; q := nil; end
@@ -218,7 +220,7 @@ begin
     cp.sample_density := 5;
     r.NumThreads := 2; r.KeepBuckets := True; r.ReserveMargin := MAX_NOISE_MARGIN; r.KeepDepths := True; r.SetCP(cp); r.Render;
     o := TScanBuffer.CreateFrom(r.GetImage);
-    for m := nmAdaptive to nmMedian do begin
+    for m := nmStatistical to nmMedian do begin
       n := Settings(m, 60); r.Noise := n; r.UpdateImage(cp); a := TScanBuffer.CreateFrom(r.GetImage);
       try AssertTrue(NoiseMethodNames[m] + ' non cambia l''immagine', Difference(o, a) > 1); finally a.Free; end;
       r.Noise := DefaultNoise; r.UpdateImage(cp); a := TScanBuffer.CreateFrom(r.GetImage);
@@ -234,7 +236,7 @@ begin
   try
     cp.sample_density := 1000; best := Render(cp, DefaultNoise);
     cp.sample_density := 4; plain := Render(cp, DefaultNoise); d := Difference(best, plain);
-    for m := nmAdaptive to nmAdaptiveNonLocal do begin
+    for m := nmStatistical to nmAdaptiveNonLocal do begin
       n := DefaultNoise; n.Method := m; a := Render(cp, n);
       try
         e := Difference(best, a);
@@ -300,11 +302,12 @@ end;
 procedure TTestNoise.EveryParameterChangesTheResult;
 var m: TNoiseMethod; p: TNoiseParam; n: TNoiseSettings; a, c: TNoisePixels; q, o: TBucketArray; z: TDepthArray; x, y, v, b: Integer; d: Double; changed: Boolean;
 begin
-  for m := nmAdaptive to nmMedian do for p := npPoints to npThreshold do begin
+  for m := nmStatistical to nmMedian do for p := Low(p) to High(p) do begin
     n := Settings(m, 30); if not n.Has(p) then Continue;
     changed := False;
-    if p in [npPoints, npSpread, npMinimum, npUniform] then begin
-      Scatter(o, z, 0, 0); ReduceBuckets(o, NoDepths, 80, 60, n, 1, 2); n.Params[p] := IfThen(p = npSpread, 1, NoiseRanges[m, p].High);
+    if (m = nmStatistical) or (p in [npPoints, npSpread, npMinimum, npUniform]) then begin
+      if (m = nmStatistical) and (p = npPoints) then n.Params[npStrength] := 1;     // serve solo dove niente si somiglia
+      Scatter(o, z, 0, 0); ReduceBuckets(o, NoDepths, 80, 60, n, 1, 2); v := NoiseRanges[m, p].High; if (p = npSpread) or (v = n.Params[p]) then v := NoiseRanges[m, p].Low; n.Params[p] := v;
       Scatter(q, z, 0, 0); ReduceBuckets(q, NoDepths, 80, 60, n, 1, 2);
       for y := 0 to 59 do for x := 0 to 79 do changed := changed or (Abs(q[y][x].Count - o[y][x].Count) > 0.01);
     end else begin
@@ -337,7 +340,7 @@ end;
 procedure TTestNoise.FlatDepthGivesTheSameAs2D;
 var m: TNoiseMethod; n: TNoiseSettings; a, c: TNoisePixels; q, o: TBucketArray; z: TDepthArray; g: TDepthGuide; x, y, b: Integer;
 begin
-  for m := nmAdaptive to nmMedian do begin
+  for m := nmStatistical to nmMedian do begin
     n := Settings(m, 50); b := n.PixelBorder;
     if n.OnBuckets then begin
       Scatter(o, z, 0.3, 0.3); ReduceBuckets(o, NoDepths, 80, 60, n, 1, 2);
@@ -480,6 +483,55 @@ begin
     end;
     AssertTrue(Format('senza %.2f, 0 %.2f, 100 %.2f, -100 %.2f', [e[0], e[1], e[2], e[3]]), (e[1] < e[2]) and (e[1] < e[3]) and (e[2] < e[0]) and (e[3] < e[0]));
   finally cp.Free; end;
+end;
+
+// numeri di punti estratti a sorte da un'immagine che si conosce: quanto ci si avvicina, con e senza sovracampionamento
+procedure TTestNoise.StatisticalOnKnownPoints;
+var q: TBucketArray; t: array of array of Double; n: TNoiseSettings; g: TDepthGuide; os, x, y, i, k, gutter: Integer; before, after, sum, left: Double; edge: array[0..1] of Double;
+  function Drawn(e: Double): Integer;
+  var p, l: Double;
+  begin Result := 0; l := Exp(-e); p := Random; while p > l do begin Inc(Result); p := p * Random; end; end;
+begin
+  for os := 1 to 2 do for gutter := 0 to os - 1 do begin
+    RandSeed := 21; q := nil; t := nil; SetLength(q, 128 * os, 160 * os); SetLength(t, 128 * os, 160 * os); before := 0; after := 0; sum := 0; left := 0;
+    for y := 0 to High(q) do for x := 0 to High(q[0]) do begin
+      t[y][x] := IfThen((x + gutter) div os < 80, 4, 20) / Sqr(os); q[y][x].Count := Drawn(t[y][x]); sum := sum + q[y][x].Count;
+      q[y][x].Red := 200 * q[y][x].Count; before := before + Sqr(q[y][x].Count - t[y][x]);
+    end;
+    n := Settings(nmStatistical, 50); g := NoDepths; g.Gutter := gutter; ReduceBuckets(q, g, 160 * os, 128 * os, n, os, 2);
+    for y := 0 to High(q) do for x := 0 to High(q[0]) do begin after := after + Sqr(q[y][x].Count - t[y][x]); left := left + q[y][x].Count; AssertEquals('il colore segue i punti', 200 * q[y][x].Count, q[y][x].Red, 0.02 + 0.01 * q[y][x].Red); end;
+    AssertTrue(Format('sovracampionamento %d, %d: errore %.3f di prima', [os, gutter, Sqrt(after / before)]), after < Sqr(0.3) * before); AssertEquals('i punti restano', 1, left / sum, 0.01);
+    // il bordo resta tra gli stessi due pixel
+    for i := 0 to 1 do begin edge[i] := 0; for y := 16 * os to 112 * os - 1 do for k := 0 to os - 1 do edge[i] := edge[i] + q[y][(79 + i) * os - gutter + k].Count / 96; end;
+    AssertEquals('di qua', 4, edge[0], 1); AssertEquals('di là', 20, edge[1], 2);
+  end;
+end;
+
+// una linea sottile e dei puntini molto più densi di ciò che hanno attorno non sono rumore
+procedure TTestNoise.StatisticalKeepsThinThings;
+var q, o: TBucketArray; x, y: Integer;
+begin
+  RandSeed := 4; SetLength(q, 100, 100); SetLength(o, 100, 100);
+  for y := 0 to 99 do for x := 0 to 99 do begin
+    q[y][x].Count := Random(3); if y = 50 then q[y][x].Count := 180 + Random(40); if (y = 20) and (x mod 20 = 10) then q[y][x].Count := 400; q[y][x].Green := 128 * q[y][x].Count; o[y][x] := q[y][x]; end;
+  ReduceBuckets(q, NoDepths, 100, 100, Settings(nmStatistical, 50), 1, 3);
+  for x := 0 to 99 do begin AssertEquals('linea', 200, q[50][x].Count, 40); if x mod 20 = 10 then AssertEquals('puntino', 400, q[20][x].Count, 60); AssertTrue('accanto', q[52][x].Count < 6); end;
+end;
+
+// dove i punti sono pochissimi il colore resta uno di quelli che c'erano: nessun pixel di un colore puro
+procedure TTestNoise.StatisticalColoursArePossible;
+var q: TBucketArray; x, y, s: Integer; c: Double; n: TNoiseSettings;
+begin
+  for s := 1 to 3 do begin
+    RandSeed := 8; q := nil; SetLength(q, 160, 160);
+    for y := 0 to 159 do for x := 0 to 159 do begin
+      if Abs(x - y) < 12 then q[y][x].Count := Ord(Random < 0.02) else q[y][x].Count := 30 + Random(12);
+      q[y][x].Red := 120 * q[y][x].Count; q[y][x].Green := 60 * q[y][x].Count; q[y][x].Blue := 20 * q[y][x].Count; end;
+    n := Settings(nmStatistical, 50); n.Params[npScales] := s; ReduceBuckets(q, NoDepths, 160, 160, n, 1, 2);
+    for y := 0 to 159 do for x := 0 to 159 do begin
+      c := q[y][x].Count; AssertTrue('mai sotto zero', (c >= 0) and (q[y][x].Red >= 0) and (q[y][x].Green >= 0) and (q[y][x].Blue >= 0));
+      AssertTrue(Format('%d scale, %d,%d: %g punti, %g %g %g', [s, x, y, c, q[y][x].Red, q[y][x].Green, q[y][x].Blue]), Max(q[y][x].Red, Max(q[y][x].Green, q[y][x].Blue)) <= 256.01 * c + 1e-4); end;
+  end;
 end;
 
 initialization

@@ -25,6 +25,7 @@ type
     procedure ReactionsCanChangeAfterTheRender;
     procedure SlicesAreTheSame;
     procedure NoiseReductionKeepsTheParts;
+    procedure StatisticalKeepsTheGroupsApart;
     procedure BackgroundIsSeenThroughTheHole;
     procedure GroupReactsWithItself;
     procedure XaosBetweenGroups;
@@ -439,6 +440,29 @@ begin
     AssertEquals('il totale non dipende dalle parti', u[y][x].Count, t[y][x].Count, 1e-9);
   end;
   AssertTrue(Format('differenza %g', [worst]), worst < 1e-9);
+end;
+
+// Tracce minime di un gruppo dove non c'era cambiano i colori dell'altro: con l'esclusione, lungo i bordi dell'intersezione
+// si vedeva un alone. Contro lo stesso frattale con molti più punti, senza riduzione
+procedure TTestReactions.StatisticalKeepsTheGroupsApart;
+var cp: TControlPoint; r: TBaseRenderer; best, plain, a: TScanBuffer; n: TNoiseSettings; s: Integer;
+  function Wrong(p, q: TScanBuffer): Integer;     // pixel di un altro colore
+  var x, y: Integer;
+  begin
+    Result := 0;
+    for y := 0 to p.Height - 1 do for x := 0 to p.Width - 1 do
+      if Sqr(PByteArray(p[y])[x * 3] - PByteArray(q[y])[x * 3]) + Sqr(PByteArray(p[y])[x * 3 + 1] - PByteArray(q[y])[x * 3 + 1]) + Sqr(PByteArray(p[y])[x * 3 + 2] - PByteArray(q[y])[x * 3 + 2]) > 6000 then Inc(Result);
+  end;
+begin
+  cp := Squares('A/B:exclude:speed=10000'); best := nil; plain := nil; r := TRenderWorkerMT.Create;
+  try
+    cp.sample_density := 2000; best := Render(cp); cp.sample_density := 25;
+    r.NumThreads := 2; r.KeepBuckets := True; r.KeepLayers := True; r.ReserveMargin := MAX_NOISE_MARGIN; r.SetCP(cp); r.Render; plain := TScanBuffer.CreateFrom(r.GetImage);
+    for s := 1 to 3 do begin
+      n := DefaultNoise; n.Method := nmStatistical; n.Params[npScales] := s; r.Noise := n; r.UpdateImage(cp); a := TScanBuffer.CreateFrom(r.GetImage);
+      try AssertTrue(Format('%d: pixel di un altro colore %d, senza riduzione %d', [s, Wrong(a, best), Wrong(plain, best)]), Wrong(a, best) <= Wrong(plain, best) + 12); finally a.Free; end;
+    end;
+  finally best.Free; plain.Free; r.Free; cp.Free; end;
 end;
 
 procedure TTestReactions.BackgroundIsSeenThroughTheHole;

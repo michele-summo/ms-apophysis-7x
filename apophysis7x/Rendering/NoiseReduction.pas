@@ -1,6 +1,8 @@
 {
   Noise reduction for the final render.
 
+  Statistical: the noise of each place is known, because it is that of the number of its points. See StatisticalNoise.
+
   Adaptive density: where few points have fallen, each point is spread over a disc wide enough to hold
   a given number of points; where they are many nothing changes, so the dense parts stay sharp. It works
   on the counters, before the logarithm of the brightness, and therefore keeps the brightness of the flame.
@@ -32,7 +34,7 @@ uses
   Types, RenderingCommon;
 
 type
-  TNoiseMethod = (nmNone, nmAdaptive, nmNonLocal, nmAdaptiveNonLocal, nmBilateral, nmMedian);
+  TNoiseMethod = (nmNone, nmStatistical, nmAdaptive, nmNonLocal, nmAdaptiveNonLocal, nmBilateral, nmMedian);
 
   TNoiseSpace = (nsFlat, nsDepth);
 
@@ -45,7 +47,8 @@ type
     npRadius,      // the others: pixels searched on each side
     npPatch,       // non-local means: pixels compared on each side
     npFalloff,     // bilateral: how fast the far pixels lose weight, % of the radius
-    npThreshold);  // median: smallest difference that is corrected
+    npThreshold,   // median: smallest difference that is corrected
+    npScales);     // statistical: how many times the picture is looked at, each time from twice as far
 
   // part of the picture, in parts of ZONE_UNIT of its sides; empty: all of it
   TNoiseZone = record
@@ -114,12 +117,12 @@ const
   USUAL_SPOT_SIZE = 6;
   MAX_SPOT_SIZE = 12;
   // command line and settings names, in the order of the types
-  NoiseMethodNames: array[TNoiseMethod] of string = ('none', 'adaptive', 'nlm', 'adaptive+nlm', 'bilateral', 'median');
-  NoiseParamNames: array[TNoiseParam] of string = ('points', 'spread', 'minimum', 'uniform', 'strength', 'radius', 'patch', 'falloff', 'threshold');
+  NoiseMethodNames: array[TNoiseMethod] of string = ('none', 'statistical', 'adaptive', 'nlm', 'adaptive+nlm', 'bilateral', 'median');
+  NoiseParamNames: array[TNoiseParam] of string = ('points', 'spread', 'minimum', 'uniform', 'strength', 'radius', 'patch', 'falloff', 'threshold', 'scales');
   NoiseSpaceNames: array[TNoiseSpace] of string = ('2d', '3d');
 
   // the ranges are those of the sliders; who types a number, or writes it in the command line, can go on up to these
-  NoiseMost: array[TNoiseParam] of integer = (100000, 50, 500, 100, 1000, 50, 10, 1000, 100);
+  NoiseMost: array[TNoiseParam] of integer = (100000, 50, 500, 100, 1000, 50, 10, 1000, 100, 4);
   MAX_BALANCE = 1000;
   MAX_TOLERANCE = 1000;
   USUAL_AMOUNT = 200;      // end of the slider
@@ -128,22 +131,25 @@ const
   NoiseRanges: array[TNoiseMethod, TNoiseParam] of TNoiseRange = (
     // none
     ((Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0),
-     (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0)),
+     (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0)),
+    // statistical
+    ((Low: 0; High: 200; Default: 16), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0), (Low: 1; High: 100; Default: 50),
+     (Low: 1; High: 8; Default: 5), (Low: 1; High: 3; Default: 3), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0), (Low: 1; High: 3; Default: 3)),
     // adaptive
     ((Low: 2; High: 200; Default: 16), (Low: 1; High: 20; Default: 8), (Low: 0; High: 30; Default: 0), (Low: 0; High: 100; Default: DEFAULT_UNIFORM), (Low: 0; High: 0; Default: 0),
-     (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0)),
+     (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0)),
     // non-local means
     ((Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0), (Low: 1; High: 100; Default: 50),
-     (Low: 1; High: 12; Default: 8), (Low: 1; High: 3; Default: 1), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0)),
+     (Low: 1; High: 12; Default: 8), (Low: 1; High: 3; Default: 1), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0)),
     // both: the adaptive density has already removed most of the grain, the second step is lighter
     ((Low: 2; High: 200; Default: 16), (Low: 1; High: 20; Default: 8), (Low: 0; High: 30; Default: 0), (Low: 0; High: 100; Default: DEFAULT_UNIFORM), (Low: 1; High: 100; Default: 25),
-     (Low: 1; High: 12; Default: 8), (Low: 1; High: 3; Default: 1), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0)),
+     (Low: 1; High: 12; Default: 8), (Low: 1; High: 3; Default: 1), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0)),
     // bilateral
     ((Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0), (Low: 1; High: 100; Default: 50),
-     (Low: 1; High: 20; Default: 8), (Low: 0; High: 0; Default: 0), (Low: 10; High: 200; Default: 50), (Low: 0; High: 0; Default: 0)),
+     (Low: 1; High: 20; Default: 8), (Low: 0; High: 0; Default: 0), (Low: 10; High: 200; Default: 50), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0)),
     // median: a wider one erases the shapes
     ((Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0),
-     (Low: 1; High: 5; Default: 2), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0), (Low: 0; High: 100; Default: 0)));
+     (Low: 1; High: 5; Default: 2), (Low: 0; High: 0; Default: 0), (Low: 0; High: 0; Default: 0), (Low: 0; High: 100; Default: 0), (Low: 0; High: 0; Default: 0)));
 
 function DefaultNoise: TNoiseSettings;
 function NoiseMethodFromName(const s: string; out method: TNoiseMethod): boolean;
@@ -155,12 +161,15 @@ type
     Cell: integer;                 // buckets on each side of a place
     Density: TDepthArray;          // points around each place, 1 is the middle one of the picture; nil if not needed
     Zone: TDepthArray;             // part of the correction that the zone lets through; nil: all of it everywhere
+    FirstRow: integer;             // where the first place is, in pixels of the whole picture
+    Gutter: integer;               // buckets before the first one of a pixel, because of the filter of the picture
+    Groups: integer;               // how many of the parts of the buckets, the first ones, are the points of a group
     function Strength(x, y, balance: integer): double;     // of the correction, with both of them
     procedure SetZone(const area: TNoiseZone; rest, columns, rows, left, top, width, height: integer);   // left, top: pixel of the first place
   end;
 
 const
-  NoDepths: TDepthGuide = (Mean: nil; Spread: nil; Cell: 1; Density: nil; Zone: nil);
+  NoDepths: TDepthGuide = (Mean: nil; Spread: nil; Cell: 1; Density: nil; Zone: nil; FirstRow: 0; Gutter: 0; Groups: 0);
 
 // One place for each pixel, from the distances of the buckets
 function BuildDepths(buckets: TBucketArray; depths: TDepthArray; oversample: integer): TDepthGuide;
@@ -182,7 +191,7 @@ procedure ReducePixels(pixels: TNoisePixels; const depths: TDepthGuide; width, h
 implementation
 
 uses
-  Classes, SysUtils, Math, FastMath, WinCompat, CpuLimit;
+  Classes, SysUtils, Math, FastMath, WinCompat, CpuLimit, StatisticalNoise;
 
 const
   UNIFORM_WIDER = 3;     // times the usual disc, with the whole uniformity
@@ -363,12 +372,12 @@ end;
 
 function TNoiseSettings.OnBuckets: boolean;
 begin
-  Result := Method in [nmAdaptive, nmAdaptiveNonLocal];
+  Result := Method in [nmStatistical, nmAdaptive, nmAdaptiveNonLocal];
 end;
 
 function TNoiseSettings.Filters: boolean;
 begin
-  Result := not (Method in [nmNone, nmAdaptive]);
+  Result := not (Method in [nmNone, nmStatistical, nmAdaptive]);
 end;
 
 function TNoiseSettings.OnPixels: boolean;
@@ -449,7 +458,10 @@ begin
   if Amount > 100 then exit(Applied.Margin(oversample));
   Result := PixelBorder;
   // the points that reach the picture, and those that decide how wide their discs are
-  if OnBuckets then inc(Result, Params[npSpread] + WidestDisc);
+  if Method = nmStatistical then
+    // each picture of half the size reaches twice as far
+    inc(Result, (Params[npRadius] + Params[npPatch] + 1) * (1 shl Params[npScales] - 1))
+  else if OnBuckets then inc(Result, Params[npSpread] + WidestDisc);
   if Balanced then inc(Result, DENSITY_REACH);
   Result := Result * oversample;
 end;
@@ -458,12 +470,14 @@ procedure TNoiseSettings.Fit(pixels: integer);
 begin
   while Margin(1) > pixels do
     if Amount > 100 then Amount := Max(100, Amount - 5)
+    else if Params[npScales] > 1 then Params[npScales] := Params[npScales] - 1
+    else if (Method = nmStatistical) and (Params[npRadius] > 1) then Params[npRadius] := Params[npRadius] - 1
     else if OnBuckets and (Params[npUniform] > 0) then Params[npUniform] := Max(0, Params[npUniform] - 5)
-    else if OnBuckets and (Params[npSpread] > NoiseRanges[Method, npSpread].High) then Params[npSpread] := Params[npSpread] - 1
+    else if Has(npSpread) and (Params[npSpread] > NoiseRanges[Method, npSpread].High) then Params[npSpread] := Params[npSpread] - 1
     else if Filters and (Params[npRadius] > 1) then Params[npRadius] := Params[npRadius] - 1
-    else if OnBuckets and (Params[npSpread] > 1) then Params[npSpread] := Params[npSpread] - 1
+    else if Has(npSpread) and (Params[npSpread] > 1) then Params[npSpread] := Params[npSpread] - 1
     else if (Spots > 0) and (SpotSize > 1) then dec(SpotSize)
-    else if Filters and (Params[npPatch] > 1) then Params[npPatch] := Params[npPatch] - 1
+    else if Has(npPatch) and (Params[npPatch] > 1) then Params[npPatch] := Params[npPatch] - 1
     else break;
 end;
 
@@ -1099,6 +1113,10 @@ var
   i, n, turn: integer;
 begin
   if not noise.OnBuckets or not noise.Active or (width < 1) or (height < 1) then exit;
+  if noise.Method = nmStatistical then begin
+    ReduceByStatistics(buckets, parts, depths, width, height, noise.Applied, oversample, threads);
+    exit;
+  end;
   job := TNoiseJob.Create(buckets, depths, width, height, noise.Applied, oversample);
   try
     n := BandCount(height, 2 * job.maxRadius, threads);

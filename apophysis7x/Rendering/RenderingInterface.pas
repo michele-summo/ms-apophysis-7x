@@ -346,6 +346,7 @@ type
     // points that fall there, with their colour
     procedure AddToAreas(const points: TPointsArray; var work: TPointWork; var chance: TRandomState; const areas: TBucketAreas; lock: TCriticalSection);
     function FirstBucket: integer;
+    property Gutter: integer read gutter_width;    // buckets before the first pixel, besides those
     // points that a bucket of middle density has
     function MiddlePoints: double;
     function PointsMade: double;
@@ -1063,6 +1064,8 @@ begin
     if FKeepBuckets then inc(work, own);
   end;
   Result := buckets * (own + work);
+  // it works on a piece of the picture at a time
+  if FNoise.Method = nmStatistical then inc(Result, Min(pixels, 2000000) * 140);
   if FNoise.InDepth then inc(Result, pixels * 48);
   if FNoise.Local then inc(Result, pixels * 12);
   if FNoise.OnPixels then inc(Result, pixels * 64);
@@ -1353,6 +1356,7 @@ begin
           parts[n + i][y][x].Count := 1;
         end;
   end;
+  FDepthGuide.Groups := n;
   ReduceBuckets(work, parts, FDepthGuide, BucketWidth, BucketHeight, FNoise, oversample, FNumThreads);
   for i := 0 to High(layers.Index) do
     for y := 0 to BucketHeight - 1 do
@@ -1498,11 +1502,15 @@ var
   density: TDepthArray;
 begin
   FDepthGuide.Zone := nil;
+  FDepthGuide.FirstRow := (FFirstRow - FMargin) div oversample;
+  FDepthGuide.Gutter := FMargin + gutter_width;
   if FNoise.InDepth and (FDepthGuide.Mean = nil) then begin
     density := FDepthGuide.Density;
     FDepthGuide := BuildDepths(Buckets, Depths, oversample);
     FDepthGuide.Cell := oversample;
     FDepthGuide.Density := density;
+    FDepthGuide.FirstRow := (FFirstRow - FMargin) div oversample;
+  FDepthGuide.Gutter := FMargin + gutter_width;
   end;
   if FNoise.Local and FNoise.Zone.Used then begin
     FDepthGuide.Cell := oversample;

@@ -16,7 +16,7 @@ implementation
 
 uses
   LCLIntf, LCLType, WinCompat, Classes, SysUtils, Math, Forms, Registry, Global, XFormMan, ControlPoint, RenderingCommon, RenderStore, HalfRender,
-  RenderingInterface, RenderingImplementation, NoiseReduction, NoiseTuning, BackdropFilter, ToneTuning, AutoFinish, ColorReactions, varGenericPlugin, SplashForm, Main, ImageFormats, CpuLimit{$ifndef MSWINDOWS}, BaseUnix{$endif};
+  RenderingInterface, RenderingImplementation, NoiseReduction, NoiseTuning, BackdropFilter, ToneTuning, AutoFinish, ColorReactions, varGenericPlugin, MissingPlugin, SplashForm, Main, ImageFormats, CpuLimit{$ifndef MSWINDOWS}, BaseUnix{$endif};
 
 type
   TConsoleError = class(Exception);
@@ -450,7 +450,8 @@ begin
   Say('      --tones B,G,C,V    brightness, gamma, contrast and vibrancy: 4,4,1,1 (a fifth number is the gamma threshold)');
   Say('');
   Say('Noise reduction (nothing by default):');
-  Say('      --noise METHOD     adaptive      spreads the points where they are few: the best start');
+  Say('      --noise METHOD     statistical   joins the parts that differ only because of the noise, which is known: the best start');
+  Say('                         adaptive      spreads the points where they are few: fast');
   Say('                         nlm           averages the parts that look alike');
   Say('                         adaptive+nlm  both, the smoothest');
   Say('                         bilateral     averages near pixels with similar colours');
@@ -604,6 +605,12 @@ begin
   Result := Copy(tag, 1, Pos('"', tag) - 1);
 end;
 
+function FlameNumber(const xml, name: string; usual: double): double;
+begin
+  Result := StrToFloatDef(FlameAttribute(xml, name), 0);
+  if Result <= 0 then Result := usual;
+end;
+
 procedure SplitFlames(text: string; list: TStrings);
 var
   p, q: integer;
@@ -684,6 +691,12 @@ begin
   cp := TControlPoint.Create;
   try
     MainForm.ParseXML(cp, xml, true);
+    if MissingNames <> '' then
+      Complain(Format('warning: not known, some plugin is missing: %s (%d plugins found in %s)', [MissingNames, NrVar - NumBuiltinVars, PluginPath]));
+    // the window has its own settings for these, and does not read them with the flame
+    cp.sample_density := FlameNumber(xml, 'quality', cp.sample_density);
+    cp.spatial_oversample := EnsureRange(Round(FlameNumber(xml, 'oversample', cp.spatial_oversample)), 1, 16);
+    cp.spatial_filter_radius := FlameNumber(xml, 'filter', cp.spatial_filter_radius);
     w := cp.Width;
     h := cp.Height;
     if (w < 1) or (h < 1) then raise TConsoleError.Create('the flame has no valid size');

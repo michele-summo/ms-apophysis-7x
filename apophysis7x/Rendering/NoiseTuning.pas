@@ -1,14 +1,16 @@
 { Automatic choice of the noise reduction, for a flame and for the part of it where the noise has to go away.
 
-  Nobody knows the picture without noise, but one that is like it can be made: some more points are calculated, and
-  all of them are spread until they are smooth. From that picture two others are drawn by lot, with as many points as the
-  render has: they have the same noise as the render, and what is under it is known. The settings are good when they bring
-  these two near to the picture they come from: noise that was left, or details that were erased, make it farther in the
-  same way. The distance is that of the colours as they are seen, with the gamma and the background, and only where the
-  user wants. It is done on some areas of the picture, those where the noise can be seen most.
+  Nobody knows the picture without noise, but other points of the same flame can say how far from it a result is. Some
+  more points are calculated; when they are too few a part of those of the render, drawn by lot, goes with them. The
+  others are reduced with each of the settings, and the result is compared with the points that it has never seen: noise
+  that was left, or details that were erased, make it farther from them in the same way. They have a noise of their own,
+  that is known and is subtracted. The distance is that of the colours as they are seen, with the gamma and the
+  background, and only where the user wants. It is done on some areas of the picture, those where the noise can be seen
+  most.
 
-  Who wants a given part of the noise removed says how much: it is measured. Whatever is different between the two pictures
-  is noise, before and after the reduction. The settings are then the nearest among the ones that remove that much.
+  Who wants a given part of the noise removed says how much: it is measured. Two pictures are drawn by lot from a smooth
+  one: whatever is different between them is noise, before and after the reduction. The settings are then the nearest
+  among those that do not spoil the picture: what was asked never wins over the error.
 
   How much of it is wanted can be chosen alone, with the method and the values that the user has given. Where only a
   part of the picture matters, the rest is looked at on its own, and always receives less. }
@@ -32,12 +34,14 @@ type
     Zone: TRect;               // pixels
     Points: TRowPlanes;        // of the render, with those around the area
     Weight: array of array of single;                  // how much each pixel counts
-    // red, green, blue and number of the points: how many are expected, and two pictures drawn by lot from them
+    // red, green, blue and number of the points: those of the render that are not with the others, and two pictures drawn
+    // by lot from a smooth one
     Drawn: array of array of array[0..2, 0..3] of single;
-    Truth: TNoisePixels;                               // what is seen of the first one
+    Truth: TNoisePixels;                               // what the other points say that should be seen
+    Doubt: double;                                     // how far it is, by itself, from the picture without noise
   end;
 
-  TTuneTask = (ttPrepare, ttError);
+  TTuneTask = (ttPrepare, ttError, ttNoise);
 
   TNoiseTuner = class
   private
@@ -48,10 +52,13 @@ type
     FRenderer: TBaseRenderer;
     FWhere: TTuneWhere;
     FZone: TRect;
-    FThreads, FReach, FOversample: integer;
+    FThreads, FReach, FRing, FOversample: integer;
     FMiddle, FScale: double;
+    FMoved: double;                // part of the points of the render that goes with the others
+    FNoiseKnown: boolean;          // FNoiseLeft is that of the last trial
     FAreas: array of TTuneArea;
-    FFalling: TBucketAreas;
+    FFalling: array[0..1] of TBucketAreas;    // one batch in the first, one in the second
+    FTurn: longint;
     FLock: TCriticalSection;
     FStarted, FDone, FTried: longint;
     FPart: double;                 // progress: it never goes back
@@ -67,14 +74,24 @@ type
     FErrorThere, FLastError: double;
     FErrorLeft: double;
     FFound: array of double;
+    FKnown: array of record        // the trials that were made with these areas: the search comes back to some of them
+      Noise: TNoiseSettings;
+      Half: boolean;
+      Error: double;
+    end;
     FBegin: QWord;
     procedure ChooseAreas;
     procedure CalculateChecks;
-    procedure PrepareArea(area: TTuneArea; const falling: TBucketArea);
+    procedure PrepareArea(area: TTuneArea; const first, second: TBucketArea);
     procedure AddBatch(const points: TPointsArray; var work: TPointWork; var chance: TRandomState);
-    procedure DrawPoints(area: TTuneArea; const falling: TBucketArea);
+    function Developed(area: TTuneArea; const points: TBucketArray; const noise: TNoiseSettings; const guide: TDepthGuide; margin: integer): TNoisePixels;
+    procedure DrawPoints(area: TTuneArea; const first, second: TBucketArea);
     function Seen(area: TTuneArea; const noise: TNoiseSettings; lot: integer): TNoisePixels;
-    procedure Compare(area: TTuneArea; const noise: TNoiseSettings; out wrong, left_: double);
+    procedure Compare(area: TTuneArea; const noise: TNoiseSettings; out wrong: double);
+    procedure CompareLots(area: TTuneArea; const noise: TNoiseSettings; out left_: double);
+    procedure MeasureNoise(const noise: TNoiseSettings);
+    function Fitted(const noise: TNoiseSettings): TNoiseSettings;
+    function Better(own, than: double): boolean;
     function Score(const noise: TNoiseSettings; none: double): double;
     procedure Advance(part: double);
     procedure Show(const noise: TNoiseSettings);
@@ -123,13 +140,21 @@ const
   MOST_AREAS = 6;
   MOST_REST = 75;        // %, out of the zone: it is what matters less
   WHOLE = 60000;         // pixels of a picture that is used as it is
-  REACH = 58;            // pixels around them
+  REACH = MAX_NOISE_MARGIN;       // pixels around them
   CHECK_TIME = 4000;     // ms
-  EVEN_POINTS = 40;           // points that make a place smooth
+  LONG_CHECK = 20000;
+  ENOUGH_CHECKS = 0.3;   // times the points of the render
+  OTHERS = 0.2;          // part of all the points that is compared with the rest: with less of them it says too little
+  PLENTY = 4;            // times the points of the render: the others alone show the picture
+  STEP = 0.1;            // of the way to the other points, to see which way the colours go
+  RING = 24;             // pixels around an area where the other points are kept too
   MOST_CHECKS = 50;      // times the points of the render
   UNSEEN = 0.05;         // how much the opacity counts, where it does not change the colour
+  CHANNELS: array[0..3] of double = (1 / 3, 1 / 3, 1 / 3, UNSEEN);
   LEAST_POINTS = 200;    // in the areas, to say something
-  FAR_FROM_GOAL = 20;    // how much worse it is to miss what was asked, by the square of the difference
+  FAR_FROM_GOAL = 1;     // how much worse it is to miss what was asked, by the square of the difference
+  SPOILED = 10;          // the same, for a picture farther from the good one than it was
+  MOST_LOSS = 1.3;       // error that can be accepted to remove as much as was asked, compared with the best one
   NEAR_GOAL = 0.01;
   MOST_GOAL = 99;
 
@@ -325,24 +350,28 @@ end;
 
 procedure TNoiseTuner.AddBatch(const points: TPointsArray; var work: TPointWork; var chance: TRandomState);
 begin
-  FRenderer.AddToAreas(points, work, chance, FFalling, FLock);
+  FRenderer.AddToAreas(points, work, chance, FFalling[InterlockedIncrement(FTurn) and 1], FLock);
 end;
 
 // Other points of the same flame, for some seconds: more than those of the render, if they are few
 procedure TNoiseTuner.CalculateChecks;
 var
-  i, running, batches: integer;
+  i, k, running, batches: integer;
   made: double;
   threads: array of TBucketFillerThread;
-  start: QWord;
+  start, spent: QWord;
+  enough: boolean;
 begin
-  SetLength(FFalling, Length(FAreas));
-  for i := 0 to High(FAreas) do
-    with FFalling[i] do begin
-      X := FRenderer.FirstBucket + FAreas[i].Zone.Left * FOversample;
-      Y := FRenderer.FirstBucket + FAreas[i].Zone.Top * FOversample;
-      Width := FAreas[i].Zone.Width * FOversample + MAX_FILTER_WIDTH;
-      Height := FAreas[i].Zone.Height * FOversample + MAX_FILTER_WIDTH;
+  for k := 0 to 1 do begin
+    FFalling[k] := nil;
+    SetLength(FFalling[k], Length(FAreas));
+  end;
+  for k := 0 to 1 do for i := 0 to High(FAreas) do
+    with FFalling[k][i] do begin
+      X := FRenderer.FirstBucket + (FAreas[i].Zone.Left - FRing) * FOversample;
+      Y := FRenderer.FirstBucket + (FAreas[i].Zone.Top - FRing) * FOversample;
+      Width := (FAreas[i].Zone.Width + 2 * FRing) * FOversample + MAX_FILTER_WIDTH;
+      Height := (FAreas[i].Zone.Height + 2 * FRing) * FOversample + MAX_FILTER_WIDTH;
       Buckets := nil;
       SetLength(Buckets, Height, Width);
     end;
@@ -367,7 +396,10 @@ begin
     for i := 0 to High(threads) do
       if not threads[i].Finished then inc(running);
     Advance(0.3 * Max(FDone / batches, (GetTickCount64 - start) / CHECK_TIME));
-  until (running = 0) or Stopped or (GetTickCount64 - start > CHECK_TIME);
+    spent := GetTickCount64 - start;
+    // some seconds more, if they are what is missing to leave the points of the render alone
+    enough := (spent > CHECK_TIME) and ((FDone >= ENOUGH_CHECKS * made) or (FDone * (LONG_CHECK / spent) < ENOUGH_CHECKS * made) or (spent > LONG_CHECK));
+  until (running = 0) or Stopped or enough;
   for i := 0 to High(threads) do threads[i].Terminate;
   for i := 0 to High(threads) do begin
     WaitOnly(threads[i]);
@@ -448,15 +480,47 @@ begin
   until product <= least;
 end;
 
-procedure TNoiseTuner.DrawPoints(area: TTuneArea; const falling: TBucketArea);
+// of these points, how many go to the other side when each one goes with this chance
+function Going(count: integer; part: double; var chance: TRandomState): integer;
+var
+  k: integer;
+begin
+  if (count <= 0) or (part <= 0) then exit(0);
+  if part >= 1 then exit(count);
+  if count > 60 then
+    exit(EnsureRange(Round(count * part + Sqrt(count * part * (1 - part)) * Sqrt(-2 * Ln(1 - chance.Real)) * Cos(2 * Pi * chance.Real)), 0, count));
+  Result := 0;
+  for k := 1 to count do
+    if chance.Real < part then inc(Result);
+end;
+
+procedure AddPart(var target: TBucket; const source: TBucket; part: double); inline;
+begin
+  target.Red := target.Red + source.Red * part;
+  target.Green := target.Green + source.Green * part;
+  target.Blue := target.Blue + source.Blue * part;
+  target.Count := target.Count + source.Count * part;
+end;
+
+function NewBuckets(height, width: integer): TBucketArray;
+begin
+  Result := nil;
+  SetLength(Result, height, width);
+end;
+
+// The points of the area are divided: those that the settings will reduce, and the others that judge them.
+procedure TNoiseTuner.DrawPoints(area: TTuneArea; const first, second: TBucketArea);
 const
   EACH = 12;       // points in a bucket whose colours are drawn one by one
 var
-  smooth: TBucketArray;
+  own, smooth: TBucketArray;
+  others: array[0..1] of TBucketArray;
+  seen_: array[0..2] of TNoisePixels;
   noise: TNoiseSettings;
+  guide: TDepthGuide;
   chance: TRandomState;
-  x, y, width, height, lot, k, c: integer;
-  part: double;
+  x, y, width, height, lot, k, c, skip, inside: integer;
+  part, share: double;
   color: TBucket;
 
   // the points of the same place have different colours: that of a real one, near here
@@ -478,35 +542,69 @@ var
     Result := color;
   end;
 
+  // the smooth picture, and a step from it to the other points
+  function Stepped(const target: TBucketArray; step: double): TNoisePixels;
+  var
+    x, y: integer;
+    work: TBucketArray;
+  begin
+    work := NewBuckets(area.Zone.Height * FOversample + MAX_FILTER_WIDTH, area.Zone.Width * FOversample + MAX_FILTER_WIDTH);
+    for y := 0 to High(work) do
+      for x := 0 to High(work[0]) do begin
+        AddPart(work[y][x], smooth[skip + y][skip + x], 1 - step);
+        if step > 0 then AddPart(work[y][x], target[inside + y][inside + x], step / share);
+      end;
+    Result := Developed(area, work, DefaultNoise, NoDepths, 0);
+  end;
+
 begin
   height := Length(area.Points.Buckets);
   width := Length(area.Points.Buckets[0]);
-  SetLength(smooth, height);
-  for y := 0 to height - 1 do smooth[y] := Copy(area.Points.Buckets[y]);
-  // all the points that there are, counted as if they were those of the render
-  part := FScale / (1 + FScale);
-  for y := 0 to High(falling.Buckets) do
-    for x := 0 to High(falling.Buckets[y]) do
-      with smooth[FReach * FOversample + y][FReach * FOversample + x] do begin
-        Red := (Red + falling.Buckets[y][x].Red) * part;
-        Green := (Green + falling.Buckets[y][x].Green) * part;
-        Blue := (Blue + falling.Buckets[y][x].Blue) * part;
-        Count := (Count + falling.Buckets[y][x].Count) * part;
-      end;
-  noise := DefaultNoise;
-  noise.Method := nmAdaptive;
-  noise.Params[npPoints] := Max(2, Round(EVEN_POINTS * part));
-  ReduceBuckets(smooth, NoDepths, width, height, noise, FOversample, 1);
+  skip := FReach * FOversample;
+  inside := FRing * FOversample;
   chance.Seed;
-  SetLength(area.Drawn, height, width);
+  own := NewBuckets(height, width);
+  // Points of the same orbit fall near each other, and their noise is more than that of points drawn one by one: only the
+  // halves that were calculated apart say how much it is
+  others[0] := first.Buckets;
+  others[1] := second.Buckets;
   for y := 0 to height - 1 do
-    for x := 0 to width - 1 do
+    for x := 0 to width - 1 do begin
+      c := Round(area.Points.Buckets[y][x].Count);
+      if c <= 0 then continue;
+      k := Going(c, FMoved, chance);
+      AddPart(own[y][x], area.Points.Buckets[y][x], (c - k) / c);
+      if (k = 0) or (y < skip - inside) or (x < skip - inside) or (y - skip + inside > High(others[0])) or (x - skip + inside > High(others[0][0])) then continue;
+      lot := Going(k, 0.5, chance);
+      AddPart(others[0][y - skip + inside][x - skip + inside], area.Points.Buckets[y][x], lot / c);
+      AddPart(others[1][y - skip + inside][x - skip + inside], area.Points.Buckets[y][x], (k - lot) / c);
+    end;
+  share := (FMoved + 1 / FScale) / 2;      // of the points of the render, in each half
+
+  // the smooth picture: from the points of the render only, not to agree with the others by chance
+  noise := DefaultNoise;
+  noise.Method := nmStatistical;
+  noise.Fit(FReach);
+  smooth := NewBuckets(height, width);
+  for y := 0 to height - 1 do smooth[y] := Copy(own[y]);
+  guide := NoDepths;
+  guide.Gutter := skip + FRenderer.Gutter;
+  ReduceBuckets(smooth, guide, width, height, noise, FOversample, 1);
+  part := 1 / (1 - FMoved);
+  for y := 0 to height - 1 do
+    for x := 0 to width - 1 do begin
+      with smooth[y][x] do begin
+        Red := Red * part;
+        Green := Green * part;
+        Blue := Blue * part;
+        Count := Count * part;
+      end;
+      area.Drawn[y][x][0][0] := own[y][x].Red;
+      area.Drawn[y][x][0][1] := own[y][x].Green;
+      area.Drawn[y][x][0][2] := own[y][x].Blue;
+      area.Drawn[y][x][0][3] := own[y][x].Count;
       with smooth[y][x] do begin
         if Count <= 0 then continue;
-        area.Drawn[y][x][0][0] := Red;
-        area.Drawn[y][x][0][1] := Green;
-        area.Drawn[y][x][0][2] := Blue;
-        area.Drawn[y][x][0][3] := Count;
         color.Red := Red / Count;
         color.Green := Green / Count;
         color.Blue := Blue / Count;
@@ -514,8 +612,11 @@ begin
         for lot := 1 to 2 do begin
           c := ByLot(Count, chance);
           area.Drawn[y][x][lot][3] := c;
-          if c > EACH then
-            for k := 0 to 2 do area.Drawn[y][x][lot][k] := area.Drawn[y][x][0][k] / Count * c
+          if c > EACH then begin
+            area.Drawn[y][x][lot][0] := color.Red * c;
+            area.Drawn[y][x][lot][1] := color.Green * c;
+            area.Drawn[y][x][lot][2] := color.Blue * c;
+          end
           else
             for k := 1 to c do
               with OneNear do begin
@@ -525,34 +626,55 @@ begin
               end;
         end;
       end;
+    end;
+  if 2 * share >= PLENTY then begin
+    // the others know more than the render: the smooth picture is theirs
+    own := NewBuckets(Length(others[0]), Length(others[0][0]));
+    for y := 0 to High(own) do
+      for x := 0 to High(own[0]) do begin
+        AddPart(own[y][x], others[0][y][x], 1);
+        AddPart(own[y][x], others[1][y][x], 1);
+      end;
+    noise.Fit(Max(FRing, noise.Margin(1) div 2));
+    guide.Gutter := inside + FRenderer.Gutter;
+    ReduceBuckets(own, guide, Length(own[0]), Length(own), noise, FOversample, 1);
+    for y := 0 to High(own) do
+      for x := 0 to High(own[0]) do begin
+        smooth[skip - inside + y][skip - inside + x] := Default(TBucket);
+        AddPart(smooth[skip - inside + y][skip - inside + x], own[y][x], 1 / (2 * share));
+      end;
+  end;
+
+  // What should be seen, if the other points had no noise: the colours are not proportional to the points, but near the
+  // smooth picture they nearly are. The two halves say how much their own noise counts.
+  seen_[0] := Stepped(nil, 0);
+  seen_[1] := Stepped(others[0], STEP);
+  seen_[2] := Stepped(others[1], STEP);
+  area.Truth := seen_[0];
+  area.Doubt := 0;
+  for y := 0 to area.Zone.Height - 1 do
+    for x := 0 to area.Zone.Width - 1 do
+      for k := 0 to 3 do begin
+        area.Truth[y][x][k] := seen_[0][y][x][k] + ((seen_[1][y][x][k] + seen_[2][y][x][k]) / 2 - seen_[0][y][x][k]) / STEP;
+        area.Doubt := area.Doubt + area.Weight[y][x] * CHANNELS[k] * Sqr((seen_[1][y][x][k] - seen_[2][y][x][k]) / (2 * STEP));
+      end;
   if area.Points.Depths <> nil then SpreadDepths(area.Points);
 end;
 
-// the colours of the area as these settings make them, on the background, and the opacity
-function TNoiseTuner.Seen(area: TTuneArea; const noise: TNoiseSettings; lot: integer): TNoisePixels;
+// the colours of the area on the background, and the opacity
+function TNoiseTuner.Developed(area: TTuneArea; const points: TBucketArray; const noise: TNoiseSettings; const guide: TDepthGuide; margin: integer): TNoisePixels;
 var
-  own: TRowPlanes;
-  guide: TDepthGuide;
-  margin, width, height, x, y, c: integer;
+  x, y, c: integer;
   flame: TControlPoint;
   maker: TImageMaker;
   light: double;
   ground: TNoiseColor;
 begin
-  margin := Min(noise.Margin(FOversample), FReach * FOversample);
-  width := area.Zone.Width * FOversample + 2 * margin + MAX_FILTER_WIDTH;
-  height := area.Zone.Height * FOversample + 2 * margin + MAX_FILTER_WIDTH;
-  own := CutDrawn(area, lot, FReach * FOversample - margin, width, height, noise.InDepth);
-  guide := NoDepths;
-  if noise.InDepth then guide := BuildDepths(own.Buckets, own.Depths, FOversample);
-  guide.Cell := FOversample;
-  if noise.Balanced then guide.Density := BuildDensity(own.Buckets, FOversample, FMiddle);
-  if noise.OnBuckets then ReduceBuckets(own.Buckets, guide, width, height, noise, FOversample, 1);
   flame := AreaFlame(FRenderer.Flame, area.Zone);
   maker := MakerFor(flame);
   try
-    maker.SetBucketData(Pointer(own.Buckets), width, height, 64, margin);
-    maker.Reduced := noise.OnBuckets or (lot = 0);     // counters that are not whole numbers
+    maker.SetBucketData(Pointer(points), Length(points[0]), Length(points), 64, margin);
+    maker.Reduced := true;          // counters that are not whole numbers
     maker.Noise := noise;
     maker.Depths := guide;
     maker.Threads := 1;
@@ -575,15 +697,47 @@ begin
   end;
 end;
 
+// as these settings make them. Lot 0 is the render, 1 and 2 are those drawn by lot
+function TNoiseTuner.Seen(area: TTuneArea; const noise: TNoiseSettings; lot: integer): TNoisePixels;
+var
+  own: TRowPlanes;
+  guide: TDepthGuide;
+  margin, width, height, x, y: integer;
+  part: double;
+begin
+  margin := Min(noise.Margin(FOversample), FReach * FOversample);
+  width := area.Zone.Width * FOversample + 2 * margin + MAX_FILTER_WIDTH;
+  height := area.Zone.Height * FOversample + 2 * margin + MAX_FILTER_WIDTH;
+  own := CutDrawn(area, lot, FReach * FOversample - margin, width, height, noise.InDepth);
+  part := 1;
+  if lot = 0 then part := 1 - FMoved;
+  guide := NoDepths;
+  if noise.InDepth then guide := BuildDepths(own.Buckets, own.Depths, FOversample);
+  guide.Cell := FOversample;
+  guide.Gutter := margin + FRenderer.Gutter;
+  if noise.Balanced then guide.Density := BuildDensity(own.Buckets, FOversample, FMiddle * part);
+  if noise.OnBuckets then ReduceBuckets(own.Buckets, guide, width, height, noise, FOversample, 1);
+  // as bright as with all of them
+  if part < 1 then
+    for y := 0 to height - 1 do
+      for x := 0 to width - 1 do
+        with own.Buckets[y][x] do begin
+          Red := Red / part;
+          Green := Green / part;
+          Blue := Blue / part;
+          Count := Count / part;
+        end;
+  Result := Developed(area, own.Buckets, noise, guide, margin);
+end;
+
 // where the noise has to go away
-procedure TNoiseTuner.PrepareArea(area: TTuneArea; const falling: TBucketArea);
+procedure TNoiseTuner.PrepareArea(area: TTuneArea; const first, second: TBucketArea);
 var
   density: TDepthArray;
   own: TBucketArray;
   x, y, skip: integer;
   wanted: double;
 begin
-  DrawPoints(area, falling);
   density := nil;
   if FWhere in [twSparse, twDense] then begin
     skip := FReach * FOversample;
@@ -600,28 +754,36 @@ begin
       if FOutside and FZone.Contains(Point(area.Zone.Left + x, area.Zone.Top + y)) then wanted := 0;
       area.Weight[y][x] := wanted;
     end;
+  SetLength(area.Drawn, Length(area.Points.Buckets), Length(area.Points.Buckets[0]));
+  DrawPoints(area, first, second);
   area.Points.Buckets := nil;      // from here on only the drawn ones are used
-  area.Truth := Seen(area, DefaultNoise, 0);
 end;
 
-// how far the two pictures are from the one they come from, and from each other
-procedure TNoiseTuner.Compare(area: TTuneArea; const noise: TNoiseSettings; out wrong, left_: double);
-const
-  COUNTS: array[0..3] of double = (1 / 3, 1 / 3, 1 / 3, UNSEEN);
+// how far the render is, with these settings, from what the other points say
+procedure TNoiseTuner.Compare(area: TTuneArea; const noise: TNoiseSettings; out wrong: double);
+var
+  own: TNoisePixels;
+  x, y, c: integer;
+begin
+  own := Seen(area, noise, 0);
+  wrong := -area.Doubt;
+  for y := 0 to area.Zone.Height - 1 do
+    for x := 0 to area.Zone.Width - 1 do
+      for c := 0 to 3 do wrong := wrong + area.Weight[y][x] * CHANNELS[c] * Sqr(own[y][x][c] - area.Truth[y][x][c]);
+end;
+
+// how different two pictures of the same flame still are
+procedure TNoiseTuner.CompareLots(area: TTuneArea; const noise: TNoiseSettings; out left_: double);
 var
   one, two: TNoisePixels;
   x, y, c: integer;
 begin
-  wrong := 0;
   left_ := 0;
   one := Seen(area, noise, 1);
   two := Seen(area, noise, 2);
   for y := 0 to area.Zone.Height - 1 do
     for x := 0 to area.Zone.Width - 1 do
-      for c := 0 to 3 do begin
-        wrong := wrong + area.Weight[y][x] * COUNTS[c] * (Sqr(one[y][x][c] - area.Truth[y][x][c]) + Sqr(two[y][x][c] - area.Truth[y][x][c])) / 2;
-        left_ := left_ + area.Weight[y][x] * COUNTS[c] * Sqr(one[y][x][c] - two[y][x][c]);
-      end;
+      for c := 0 to 3 do left_ := left_ + area.Weight[y][x] * CHANNELS[c] * Sqr(one[y][x][c] - two[y][x][c]);
 end;
 
 procedure TTuneThread.Execute;
@@ -632,8 +794,10 @@ begin
     repeat
       i := InterlockedIncrement(Tuner.FStarted) - 1;
       if (i > High(Tuner.FAreas)) or Tuner.Stopped then exit;
-      if Tuner.FTask = ttPrepare then Tuner.PrepareArea(Tuner.FAreas[i], Tuner.FFalling[i])
-      else if not Tuner.FHalf or not Odd(i) then Tuner.Compare(Tuner.FAreas[i], Tuner.FTrying, Tuner.FFound[i], Tuner.FLeft[i]);
+      if Tuner.FTask = ttPrepare then Tuner.PrepareArea(Tuner.FAreas[i], Tuner.FFalling[0][i], Tuner.FFalling[1][i])
+      else if Tuner.FHalf and Odd(i) then continue
+      else if Tuner.FTask = ttError then Tuner.Compare(Tuner.FAreas[i], Tuner.FTrying, Tuner.FFound[i])
+      else Tuner.CompareLots(Tuner.FAreas[i], Tuner.FTrying, Tuner.FLeft[i]);
     until false;
   except
     on E: Exception do Tuner.FProblem := E.ClassName + ': ' + E.Message;
@@ -688,13 +852,15 @@ end;
 
 function RootOf(own, there: double): double;
 begin
-  if there < 1e-9 then Result := 1 else Result := Sqrt(own / there);
+  if there < 1e-9 then Result := 1 else Result := Sqrt(Max(0, own) / there);
 end;
 
 // the last trial is the best one until now: it is what remains if the user stops here
 procedure TNoiseTuner.Keep(const noise: TNoiseSettings);
 begin
   if Stopped or (FProblem <> '') then exit;       // the last trial was not completed
+  if not FNoiseKnown then MeasureNoise(noise);
+  if Stopped then exit;
   FLock.Enter;
   FBest := noise;
   FBestPart := PartOf(FNoiseLeft, FNoiseThere);
@@ -722,39 +888,75 @@ begin
   FLock.Leave;
 end;
 
+function TNoiseTuner.Fitted(const noise: TNoiseSettings): TNoiseSettings;
+begin
+  Result := noise;
+  Result.Zone := Default(TNoiseZone);      // the areas are inside it
+  Result.Limit;
+  Result.Fit(FReach);
+end;
+
 function TNoiseTuner.Error(const noise: TNoiseSettings): double;
 var
   i: integer;
 begin
   FTask := ttError;
-  FTrying := noise;
-  FTrying.Zone := Default(TNoiseZone);      // the areas are inside it
-  FTrying.Limit;
-  FTrying.Fit(FReach);
+  FTrying := Fitted(noise);
   if not FOutside then Show(FTrying);
+  FNoiseKnown := false;
+  for i := 0 to High(FKnown) do
+    if (FKnown[i].Half = FHalf) and CompareMem(@FKnown[i].Noise, @FTrying, SizeOf(FTrying)) then begin
+      FLastError := FKnown[i].Error;
+      exit(FLastError);
+    end;
   FFound := nil;
-  FLeft := nil;
   SetLength(FFound, Length(FAreas));
-  SetLength(FLeft, Length(FAreas));
   RunAll(self);
   Result := 0;
-  FNoiseLeft := 0;
-  for i := 0 to High(FFound) do begin
-    Result := Result + FFound[i];
-    FNoiseLeft := FNoiseLeft + FLeft[i];
-  end;
+  for i := 0 to High(FFound) do Result := Result + FFound[i];
   FLastError := Result;
   inc(FTried);
+  if Stopped or (FProblem <> '') then exit;       // not completed
+  SetLength(FKnown, Length(FKnown) + 1);
+  with FKnown[High(FKnown)] do begin
+    Noise := FTrying;
+    Half := FHalf;
+    Error := Result;
+  end;
+end;
+
+// what remains of it: FNoiseLeft
+procedure TNoiseTuner.MeasureNoise(const noise: TNoiseSettings);
+var
+  i: integer;
+begin
+  FTask := ttNoise;
+  FTrying := Fitted(noise);
+  FLeft := nil;
+  SetLength(FLeft, Length(FAreas));
+  RunAll(self);
+  FNoiseLeft := 0;
+  for i := 0 to High(FLeft) do FNoiseLeft := FNoiseLeft + FLeft[i];
+  FNoiseKnown := true;
 end;
 
 function TNoiseTuner.RemovedBy(const noise: TNoiseSettings): double;
 begin
   if FNoiseThere < 0 then begin
     FErrorThere := Error(DefaultNoise);
+    MeasureNoise(DefaultNoise);
     FNoiseThere := FNoiseLeft;
   end;
   Error(noise);
+  MeasureNoise(noise);
   Result := PartOf(FNoiseLeft, FNoiseThere);
+end;
+
+// enough to change something: the simplest settings remain, when they are the same. The errors can be below zero, because
+// what is subtracted from them is an estimate
+function TNoiseTuner.Better(own, than: double): boolean;
+begin
+  Result := own < than - 0.0005 * Max(0, FErrorThere);
 end;
 
 // the error, and how far it is from what was asked
@@ -764,6 +966,9 @@ var
 begin
   Result := Error(noise);
   if (Goal <= 0) or Stopped or (FProblem <> '') then exit;
+  // farther from the good picture than it was: it is not what anybody wants, whatever it removes
+  if Result > none then Result := Result + SPOILED * (Result - none);
+  MeasureNoise(noise);
   part := PartOf(FNoiseLeft, FNoiseThere);
   if part >= 0 then Result := Result + none * FAR_FROM_GOAL * Sqr(part - Min(Goal, MOST_GOAL) / 100);
 end;
@@ -771,12 +976,15 @@ end;
 function TNoiseTuner.Prepare: boolean;
 var
   i, x, y, size: integer;
-  points: double;
+  points, own: double;
 begin
+  own := 0;
   FBegin := GetTickCount64;
+  FKnown := nil;
   FMiddle := FRenderer.MiddlePoints;
   FReach := REACH;
   if FRenderer.FirstBucket > 0 then FReach := Min(REACH, FRenderer.FirstBucket div FOversample);
+  FRing := Min(RING, FReach);
   ChooseAreas;
   if Length(FAreas) = 0 then exit(false);
   CalculateChecks;
@@ -788,14 +996,24 @@ begin
     FAreas[i].Points := FRenderer.CopyArea(FRenderer.FirstBucket + (FAreas[i].Zone.Left - FReach) * FOversample,
       FRenderer.FirstBucket + (FAreas[i].Zone.Top - FReach) * FOversample, FAreas[i].Zone.Width * FOversample + size, FAreas[i].Zone.Height * FOversample + size);
     FDeep := FAreas[i].Points.Depths <> nil;
-    for y := 0 to High(FFalling[i].Buckets) do
-      for x := 0 to High(FFalling[i].Buckets[y]) do points := points + FFalling[i].Buckets[y][x].Count;
+    size := (FReach - FRing) * FOversample;
+    for y := 0 to High(FFalling[0][i].Buckets) do
+      for x := 0 to High(FFalling[0][i].Buckets[y]) do begin
+        points := points + FFalling[0][i].Buckets[y][x].Count + FFalling[1][i].Buckets[y][x].Count;
+        own := own + FAreas[i].Points.Buckets[size + y][size + x].Count;
+      end;
   end;
-  if points < LEAST_POINTS then exit(false);
+  if (points < LEAST_POINTS) or (own < 1) then exit(false);
+  // They are compared: the least difference of brightness would be an error of every setting. In the same places there are
+  // as many points as the calculation has made, but for the noise
+  if own > LEAST_POINTS then FScale := own / points;
+  // the more points there are besides those of the render, the less of its own are needed
+  FMoved := Max(0, OTHERS * (1 + 1 / FScale) - 1 / FScale);
   FTask := ttPrepare;
   FNoiseThere := -1;
   RunAll(self);
-  FFalling := nil;
+  FFalling[0] := nil;
+  FFalling[1] := nil;
   Result := not Stopped and (FProblem = '');
 end;
 
@@ -828,7 +1046,7 @@ begin
       Show(noise);
       Advance(FPart);
       own := Error(t);
-      if own >= least * 0.9995 then continue;
+      if not Better(own, least) then continue;
       least := own;
       best := value;
     end;
@@ -842,12 +1060,14 @@ end;
 procedure TNoiseTuner.ReachGoal(var noise: TNoiseSettings);
 var
   t: TNoiseSettings;
-  wanted, part, own: double;
+  wanted, part, own, most: double;
   value, low, high: integer;
 begin
   wanted := Min(Goal, MOST_GOAL) / 100;
   part := RemovedBy(noise);
   if (part < 0) or (Abs(part - wanted) <= NEAR_GOAL) then exit;
+  // how far it can go
+  most := Min(0.95 * FErrorThere, Max(MOST_LOSS * FLastError, FLastError + 0.03 * FErrorThere));
   if part < wanted then
     // more of everything
     for value in TArray<integer>.Create(100, 115, 135, 160, 200, 260, 330, 400, MAX_AMOUNT) do begin
@@ -858,6 +1078,7 @@ begin
       t.Limit;
       if (t.Margin(1) > FReach) or Stopped or (FProblem <> '') then break;
       own := RemovedBy(t);
+      if FLastError > most then break;
       if own <= part then continue;
       part := own;
       noise.Values := t.Values;
@@ -885,6 +1106,7 @@ function TNoiseTuner.RunAmount(var noise: TNoiseSettings): boolean;
 const
   AMOUNTS: array[0..11] of integer = (0, 10, 20, 35, 50, 65, 80, 100, 125, 150, 175, USUAL_AMOUNT);
   USUAL = 7;
+  NOT_YET = 1e300;
 var
   errors: array[0..High(AMOUNTS)] of double;
   best: TNoiseSettings;
@@ -895,7 +1117,7 @@ var
   var
     t: TNoiseSettings;
   begin
-    if errors[k] < 0 then begin
+    if errors[k] > NOT_YET / 2 then begin       // not "=": the constant has more digits than a double
       t := best;
       t.Amount := AMOUNTS[k];
       errors[k] := Error(t);
@@ -913,7 +1135,8 @@ begin
   // the parts that matter less: the density decides which they are
   if (FWhere = twSparse) and (best.Balance <= 0) then best.Balance := 50;
   if (FWhere = twDense) and (best.Balance >= 0) then best.Balance := -50;
-  for i := 0 to High(errors) do errors[i] := -1;
+  RemovedBy(DefaultNoise);      // what there is without any reduction
+  for i := 0 to High(errors) do errors[i] := NOT_YET;
   at := USUAL;
   // the curve can have more than one valley, because the values are whole numbers: one step more is always tried
   for way := 0 to 1 do begin
@@ -923,8 +1146,8 @@ begin
       if way = 0 then inc(i) else dec(i);
       if (i < 0) or (i > High(AMOUNTS)) or Stopped or (FProblem <> '') then break;
       best.Amount := AMOUNTS[i];
-      if best.Margin(1) > FReach then break;
-      if ErrorAt(i) < ErrorAt(at) * 0.9995 then begin
+      if (way = 0) and (best.Margin(1) > FReach) then break;       // more of it would need wider discs; less of it does not
+      if Better(ErrorAt(i), ErrorAt(at)) then begin
         at := i;
         value := 0;
       end
@@ -939,7 +1162,7 @@ begin
       before := best.Balance;
       best.Balance := value * IfThen(FWhere = twSparse, 1, -1);
       own := Error(best);
-      if own < least * 0.9995 then least := own
+      if Better(own, least) then least := own
       else best.Balance := before;
     end;
   end;
@@ -964,11 +1187,11 @@ const
     (1, 2, 3, 4, 5, 6, 8, 10),             // radius
     (1, 2, 2, 2, 2, 2, 2, 2),              // patch
     (15, 25, 35, 50, 75, 110, 150, 200),   // falloff
-    (0, 2, 5, 9, 15, 25, 40, 70));         // threshold
-  ALMOST = 1.03;
+    (0, 2, 5, 9, 15, 25, 40, 70),          // threshold
+    (1, 2, 3, 3, 3, 3, 3, 3));             // scales
+  ALMOST = 0.01;
   UNEVEN = 0.1;
   WORTH = 0.97;
-  BETTER = 0.9995;                         // the simplest, when they are the same
 var
   best, try_: TNoiseSettings;
   bestError, own, none, before, keptBest: double;
@@ -989,7 +1212,7 @@ var
     e := Score(settings, none);
     inc(tries);
     // stopped in the middle: the error is only a part of it
-    Result := not Stopped and (e < keptError * BETTER);
+    Result := not Stopped and Better(e, keptError);
     if not Result then exit;
     kept := settings;
     keptError := e;
@@ -1031,7 +1254,7 @@ var
   var
     p: TNoiseParam;
   begin
-    for p in [npStrength, npPoints, npUniform, npSpread, npRadius, npMinimum, npThreshold, npPatch, npFalloff] do Walk(kept, keptError, p);
+    for p in [npStrength, npPoints, npUniform, npSpread, npRadius, npMinimum, npThreshold, npPatch, npFalloff, npScales] do Walk(kept, keptError, p);
   end;
 
 begin
@@ -1051,9 +1274,9 @@ begin
   best.Method := nmNone;
   FHalf := Length(FAreas) > 2;
   // the noise that is there is that of the areas in use
-  none := Error(best);
-  FNoiseThere := FNoiseLeft;
-  FErrorThere := FLastError;
+  FNoiseThere := -1;
+  RemovedBy(best);
+  none := FErrorThere;
   bestError := none;
   if Goal > 0 then bestError := Score(best, none);
   // that method, whatever it is worth
@@ -1099,7 +1322,7 @@ begin
       if (methods[m] < 1e300) and ((second = nmNone) or (methods[m] < methods[second])) then second := m;
     if second = nmNone then continue;
     if k = 0 then begun := methods[second]
-    else if methods[second] > 1.25 * begun then continue;
+    else if methods[second] > begun + 0.25 * Abs(begun) then continue;
     try_ := first;
     try_.Method := second;
     try_.Reset;
@@ -1108,7 +1331,7 @@ begin
     methods[second] := 1e301;
     Refine(try_, own);
     good[k] := try_;
-    if own < bestError * BETTER then begin
+    if Better(own, bestError) then begin
       best := try_;
       bestError := own;
     end;
@@ -1117,9 +1340,9 @@ begin
   FHalf := false;
   try_ := first;
   try_.Method := nmNone;
-  none := Error(try_);
-  FNoiseThere := FNoiseLeft;
-  FErrorThere := FLastError;
+  FNoiseThere := -1;
+  RemovedBy(try_);
+  none := FErrorThere;
   best := try_;
   bestError := none;
   if Goal > 0 then bestError := Score(try_, none);
@@ -1131,9 +1354,9 @@ begin
     if (good[k].Method <> nmNone) and not Stopped and (FProblem = '') then begin
       own := Score(good[k], none);
       inc(tries);
-      value := Ord(not good[k].Has(npUniform));
-      if (own * (1 + UNEVEN * value) >= begun) or (own >= before * BETTER) then continue;
-      begun := own * (1 + UNEVEN * value);
+      value := Ord(not good[k].Has(npUniform) and (good[k].Method <> nmStatistical));
+      if (own + UNEVEN * value * Abs(own) >= begun) or not Better(own, before) then continue;
+      begun := own + UNEVEN * value * Abs(own);
       best := good[k];
       bestError := own;
       Keep(best);
@@ -1183,7 +1406,7 @@ begin
       try_.Params[npUniform] := value;
       if try_.Margin(1) > FReach then continue;
       own := Score(try_, none);
-      if own > bestError * ALMOST then continue;
+      if own > bestError + ALMOST * none then continue;
       if Stopped then break;
       best := try_;
       bestError := own;

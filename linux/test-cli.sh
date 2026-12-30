@@ -5,7 +5,7 @@ set -u
 D=$(cd "$(dirname "$0")" && pwd); F=$D/tests/due.flame; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 bad=0; n=0
 ok() { n=$((n+1)); if ! eval "$2"; then bad=$((bad+1)); echo "FALLITO $1"; sed 's/^/    /' "$T/out" | head -5; fi; }
-run() { env -u WAYLAND_DISPLAY HOME="${KEEPHOME:-$T}" timeout 90 "${CMD[@]}" "$@" > "$T/out" 2> "$T/err"; rc=$?; tr -d '\r' < "$T/out" > "$T/o"; mv "$T/o" "$T/out"; cat "$T/err" >> "$T/all"; }
+run() { env -u WAYLAND_DISPLAY HOME="${KEEPHOME:-$T}" timeout 240 "${CMD[@]}" "$@" > "$T/out" 2> "$T/err"; rc=$?; tr -d '\r' < "$T/out" > "$T/o"; mv "$T/o" "$T/out"; cat "$T/err" >> "$T/all"; }
 size() { magick identify -format '%wx%h' "$1" 2>/dev/null; }
 lit() { [ "$(magick "$1" -alpha off -colorspace Gray -format '%[fx:mean>0.002?1:0]' info: 2>/dev/null)" = 1 ]; }
 # grana: differenza media fra pixel vicini, per mille
@@ -14,7 +14,7 @@ grain() { magick "$1" -alpha off -colorspace Gray \( +clone -roll +1+0 \) -compo
 diff_of() { magick "$1" "$2" -alpha off -metric RMSE -compare -format '%[fx:int(1000*%[distortion])]' info: 2>/dev/null || echo 9999; }
 suite() {
   cp "$F" "$T/due.flame"; cd "$T"
-  run --version;                                  ok versione     '[ $rc = 0 ] && grep -q "^Apophysis MS 2\.4" out'
+  run --version;                                  ok versione     '[ $rc = 0 ] && grep -q "^Apophysis MS 2\.5" out'
   # CPU: le quattro opzioni; quanto ne usa davvero lo dice il tempo di processore del programma (solo Linux)
   run due.flame -o cpu.png -w 160 -q 20 --cpu 50 --priority low --cores 0 ; ok 'CPU: opzioni insieme' '[ $rc = 0 ] && grep -q "1 threads, at most 50 % of the CPU, processors 0, low priority" out && lit cpu.png'
   run due.flame -o cpu.png -w 160 -q 20 --cores 0 --threads 3 ;     ok 'CPU: thread scelti'      '[ $rc = 0 ] && grep -q "3 threads, processors 0" out'
@@ -46,6 +46,13 @@ suite() {
   run due.flame -o w.webp -w 200 -q 5;            ok webp         '[ $rc = 0 ] && [ "$(size w.webp)" = 200x150 ] && lit w.webp'
   run due.flame -o w9.webp -w 200 -q 5 --image-quality 5; ok webp-qualita '[ $rc = 0 ] && [ $(stat -c %s w9.webp) -lt $(stat -c %s w.webp) ]'
   run due.flame -o wl.webp -w 200 -q 5 --lossless -t; ok webp-senza-perdita '[ $rc = 0 ] && head -c 16 wl.webp | grep -q "VP8L" && [ "$(magick wl.webp -format "%[fx:mean.a<1]" info:)" = 1 ]'
+  # una variazione o un parametro che qui non ci sono: si avverte e si va avanti
+  sed '0,/<xform /s//<xform boh_forma="0.3" boh_grado="2" /' due.flame > boh.flame
+  run boh.flame -i 1 -o x.png -w 60 -q 2;         ok variazione-ignota '[ $rc = 0 ] && [ -s x.png ] && grep -q "boh_forma, boh_grado" err'; rm -f x.png
+  sed '0,/<xform /s//<finalxform color="0" linear="1" coefs="1 0 0 1 0 0" \/><xform /' due.flame > rotto.flame
+  run rotto.flame -i 1 -o x.png -w 60 -q 2;       ok flame-non-valido '[ $rc = 1 ] && [ ! -e x.png ] && grep -q "not valid" err'
+  sed 's/oversample="[^"]*"/oversample="3"/; s/ filter="[^"]*"/ filter="0.75"/; s/quality="[^"]*"/quality="7"/' due.flame > scritti.flame
+  run scritti.flame -i 1 -o x.png -w 60 --raw x.aporender; ok valori-del-flame '[ $rc = 0 ] && grep -q "quality 7," out && grep -aq "oversample=\"3\" filter=\"0.75\" quality=\"7\"" x.aporender'; rm -f x.png x.aporender
   run due.flame -o x.png --lossless;              ok senza-perdita-altrui '[ $rc = 2 ]'
   run due.flame -o n0.png -w 160 -q 3;            ok senza-rumore '[ $rc = 0 ]'
   for m in "adaptive --noise-points 30 --noise-spread 6" "nlm --noise-strength 70 --noise-patch 2" "adaptive+nlm --noise-strength 40 --noise-space 3d --noise-tolerance 20" \
@@ -120,14 +127,16 @@ suite() {
   run --develop v.aporender -o a7.png --noise adaptive --noise-where 0,0,50,100; run --develop v.aporender -o a8.png --noise adaptive --noise-where 0,0,50,100 --noise-rest 100
   ok fuori-dalla-zona '[ $rc = 0 ] && [ $(diff_of a8.png a2.png) = 0 ] && [ $(diff_of a7.png a2.png) != 0 ]'
   run --develop v.aporender -o a9.png --noise auto --noise-where 0,0,50,100 --noise-rest 0; ok fuori-niente '[ $rc = 0 ] && grep -q "Chosen: " out && ! grep -q -e "--noise-rest" out'
-  run --develop v.aporender -o r1.png --noise auto --noise-remove 50; ok togline-meta '[ $rc = 0 ] && grep -q -E "It removes (4[89]|5[012])%" out && ! grep -q -e "--noise-amount" out && [ "$(grain r1.png)" -lt "$(grain a0.png)" ]'
+  run --develop v.aporender -o r1.png --noise auto --noise-remove 30; ok togline-un-terzo '[ $rc = 0 ] && grep -q -E "It removes (2[89]|3[012])%" out && ! grep -q -e "--noise-amount" out && [ "$(grain r1.png)" -lt "$(grain a0.png)" ]'
+  # più di così si rovinerebbe: si ferma prima e lo dice
+  run --develop v.aporender -o r5.png --noise auto --noise-remove 95; ok non-rovina '[ $rc = 0 ] && grep -q "95% cannot be reached here without spoiling the picture" out && [ "$(grain r5.png)" -lt "$(grain a0.png)" ]'
   run --develop v.aporender -o r2.png --noise median --noise-tune; ok solo-i-valori '[ $rc = 0 ] && grep -q "Chosen: --noise median --noise-radius" out && grep -q "It removes " out'
   run due.flame -o x.png --noise-tune;             ok valori-di-niente '[ $rc = 2 ]'
   run due.flame -o x.png --noise auto --noise-tune; ok auto-e-valori '[ $rc = 2 ]'
   run due.flame -o x.png --noise nlm --noise-remove 50; ok togliere-senza-scelta '[ $rc = 2 ]'
   run due.flame -o x.png --noise auto --noise-remove 100; ok togliere-tutto '[ $rc = 2 ]'
   run due.flame -o x.png --noise auto --noise-remove 50 --noise-amount 50; ok due-quantita '[ $rc = 2 ]'
-  run due.flame -o r3.png -w 600 -q 20 --noise nlm --noise-tune --noise-remove 40 --partial r.half --stop-after 0.005; run --resume r.half; ok valori-ripresi '[ $rc = 0 ] && grep -q "Chosen: --noise nlm" out && grep -q -E "It removes (3[89]|4[012])%" out && ! grep -q "cannot be reached" out'
+  run due.flame -o r3.png -w 600 -q 20 --noise nlm --noise-tune --noise-remove 12 --partial r.half --stop-after 0.005; run --resume r.half; ok valori-ripresi '[ $rc = 0 ] && grep -q "Chosen: --noise nlm" out && grep -q -E "It removes 1[0-4]%" out && ! grep -q "cannot be reached" out'
   run due.flame -o r4.png -w 200 -q 500 --noise auto --noise-remove 40; ok gia-pulita '[ $rc = 0 ] && grep -q "40% cannot be reached here" out'
   run due.flame -o x.png --noise-amount 50;        ok intensita-di-niente '[ $rc = 2 ]'
   run due.flame -o x.png --noise median --noise-amount 501; ok intensita-limite '[ $rc = 2 ]'

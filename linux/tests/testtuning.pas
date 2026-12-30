@@ -21,9 +21,13 @@ type
     procedure ChoiceIsNearTheBest;
     procedure ChoiceWhereThePointsAreFew;
     procedure CleanFlameIsLeftAlone;
-    procedure ChoiceForAZone; procedure AmountAlone; procedure AsMuchAsAsked; procedure StoppedInTheMiddle; procedure ValuesOfTheGivenMethod;
+    procedure ChoiceForAZone;
     procedure ChoiceWithTheCountersOnTheDisk;
     procedure ChoiceBeforeThePicture;
+  end;
+  TTestGoals = class(TTestCase)
+  published
+    procedure AmountAlone; procedure AsMuchAsAsked; procedure StoppedInTheMiddle; procedure ValuesOfTheGivenMethod;
   end;
 implementation
 uses testmemory, testengine, RenderStore, CounterPacker;
@@ -86,7 +90,7 @@ var cp: TControlPoint; r: TBaseRenderer; o, a: TScanBuffer; m: TNoiseMethod; n: 
 begin
   cp := Flame(3); r := Kept(cp); o := Shown(r, cp, DefaultNoise);
   try
-    for m := nmNone to nmMedian do begin
+    for m := Low(m) to High(m) do begin
       n := Noise(m); if m = nmNone then n.Speckles := 50; before := 0;
       for k in [0, 10, 40, 100, 200] do begin
         n.Amount := k; AssertEquals(k > 0, n.Active); a := Shown(r, cp, n);
@@ -107,7 +111,7 @@ var cp: TControlPoint; r: TBaseRenderer; o, all, z, low: TScanBuffer; m: TNoiseM
 begin
   cp := Flame(3); r := Kept(cp); o := Shown(r, cp, DefaultNoise);
   try
-    for m := nmAdaptive to nmMedian do begin
+    for m := nmStatistical to nmMedian do begin
       n := Noise(m); all := Shown(r, cp, n); n.Amount := 40; low := Shown(r, cp, n); n.Amount := 100; n.Zone.FromText('0,0,50,100'); n.Rest := 40; z := Shown(r, cp, n);
       try
         AssertEquals(NoiseMethodNames[m] + ': dentro', 0, DiffIn(all, z, 0, 0, 80, H), 0); AssertTrue(NoiseMethodNames[m] + ': fuori come al 40%', DiffIn(low, z, 130, 0, W, H) < 0.05); AssertTrue(DiffIn(o, z, 130, 0, W, H) > 0);
@@ -128,15 +132,15 @@ begin
 end;
 
 procedure TTestTuning.ZoneInTheRaw;
-var n, m: TNoiseSettings; s: string; k: TNoiseMethod;
+var n, m: TNoiseSettings; s: string; k: Integer;
 begin
   n := Noise(nmMedian, '10,20,30,40'); n.Balance := -7; n.Amount := 135; n.Rest := 40; s := NoiseToText(n); AssertTrue(NoiseFromText(s, m)); AssertTrue(CompareMem(@n, @m, SizeOf(n)));
   // quelli della 2.1: con la zona, senza intensita'
   AssertEquals(',135,40', Copy(s, Length(s) - 6, 7)); AssertTrue('2.1', NoiseFromText(Copy(s, 1, Length(s) - 7), m)); AssertEquals(100, m.Amount); AssertEquals(0, m.Rest); AssertEquals('10,20,30,40', m.Zone.Text);
   AssertTrue(Pos(',1000,2000,3000,4000', s) > 0); AssertFalse('tronco', NoiseFromText(Copy(s, 1, Pos(',1000,2000', s) - 1), m));
   // quelli della 1.8: senza zona e senza uniformita', che allora non c'era
-  s := '1,0,5,10,0,3,0,-7'; for k := nmNone to nmMedian do s := s + ',20,9,3,40,6,2,70,8';
-  AssertTrue('vecchio', NoiseFromText(s, m)); AssertFalse(m.Zone.Used); AssertEquals('intera', 100, m.Amount); AssertEquals(0, m.Rest); AssertEquals(-7, m.Balance); AssertEquals(20, m.Values[nmAdaptive, npPoints]); AssertEquals(3, m.Values[nmAdaptive, npMinimum]); AssertEquals('come allora', 0, m.Values[nmAdaptive, npUniform]); AssertEquals(40, m.Values[nmNonLocal, npStrength]); AssertEquals(8, m.Values[nmMedian, npThreshold]);
+  s := '1,0,5,10,0,3,0,-7'; for k := 0 to 5 do s := s + Format(',20,9,3,%d,6,2,70,8', [40 + k]);     // sei algoritmi, nell'ordine di allora
+  AssertTrue('vecchio', NoiseFromText(s, m)); AssertFalse(m.Zone.Used); AssertEquals('intera', 100, m.Amount); AssertEquals(0, m.Rest); AssertEquals(-7, m.Balance); AssertEquals(20, m.Values[nmAdaptive, npPoints]); AssertEquals(3, m.Values[nmAdaptive, npMinimum]); AssertEquals('come allora', 0, m.Values[nmAdaptive, npUniform]); AssertEquals(42, m.Values[nmNonLocal, npStrength]); AssertEquals(44, m.Values[nmBilateral, npStrength]); AssertEquals('quello nuovo non c''era', NoiseRanges[nmStatistical, npStrength].Default, m.Values[nmStatistical, npStrength]); AssertEquals(8, m.Values[nmMedian, npThreshold]);
 end;
 
 // quanto dista dal frattale quasi senza rumore: la scelta contro tutti gli algoritmi, con piu' valori
@@ -146,7 +150,7 @@ begin
   cp := Flame(800); r := NewRenderer(cp, 3); r.Render; best := Picture(r); r.Free; cp.sample_density := 4; r := Kept(cp);
   try
     a := Shown(r, cp, DefaultNoise); plain := Diff(best, a); a.Free; least := plain;
-    for m := nmAdaptive to nmMedian do for k := 0 to 2 do begin
+    for m := nmStatistical to nmMedian do for k := 0 to 2 do begin
       n := Noise(m); if n.Has(npPoints) then n.Params[npPoints] := 6 + 20 * k; if n.Has(npStrength) then n.Params[npStrength] := 20 + 30 * k; if m = nmMedian then n.Params[npRadius] := 1 + k;
       a := Shown(r, cp, n); e := Diff(best, a); a.Free; if e < least then least := e;
     end;
@@ -186,8 +190,8 @@ begin
 end;
 
 // solo l'intensita': algoritmo e valori restano, l'errore scende o resta quello, e fuori dalla zona meno che dentro
-procedure TTestChoices.AmountAlone;
-var cp: TControlPoint; r: TBaseRenderer; best, a: TScanBuffer; n, m, k: TNoiseSettings; t: TNoiseTuner; where: TTuneWhere; given, own, none: Double; v: Integer;
+procedure TTestGoals.AmountAlone;
+var cp: TControlPoint; r: TBaseRenderer; best, a: TScanBuffer; n, m, k: TNoiseSettings; t: TNoiseTuner; where: TTuneWhere; given, own, none: Double; v, x: Integer;
 begin
   cp := Flame(800); r := NewRenderer(cp, 3); r.Render; best := Picture(r); r.Free; cp.sample_density := 4; r := Kept(cp);
   try
@@ -196,6 +200,7 @@ begin
     for v := 0 to 1 do begin
       n := Noise(nmAdaptive); if v = 0 then n.Params[npPoints] := 400 else n.Params[npPoints] := 5; if v = 0 then n.Params[npSpread] := 15; k := n; a := Shown(r, cp, n); given := Diff(best, a); a.Free;
       t := TNoiseTuner.Create(r, twWhole, n.Zone, 3); try AssertTrue(t.RunAmount(n)); AssertEquals('', t.Problem); finally t.Free; end;
+      if GetEnvironmentVariable('APO_VERBOSE') <> '' then begin Write('v', v, ' scelta ', n.Amount, ':'); m := k; for x in TArray<Integer>.Create(0, 20, 50, 65, 80, 100, 125, 150, 200) do begin m.Amount := x; a := Shown(r, cp, m); Write(' ', x, '=', Diff(best, a):0:2); a.Free; end; WriteLn; end;
       if v = 0 then AssertTrue('meno: ' + IntToStr(n.Amount), n.Amount < 100) else AssertTrue('di piu'': ' + IntToStr(n.Amount), n.Amount > 100);
       a := Shown(r, cp, n); own := Diff(best, a); a.Free; AssertTrue(Format('%d%%: %.2f, prima %.2f, senza %.2f', [n.Amount, own, given, none]), (own < given) and (own < none));
       m := n; m.Amount := 100; AssertTrue('il resto non cambia', CompareMem(@m, @k, SizeOf(m)));
@@ -209,7 +214,7 @@ begin
 end;
 
 // quanto rumore toglie, contro quello vero: due rendering dello stesso frattale, prima e dopo
-procedure TTestChoices.AsMuchAsAsked;
+procedure TTestGoals.AsMuchAsAsked;
 var cp: TControlPoint; r, s: TBaseRenderer; a, b: TScanBuffer; n: TNoiseSettings; t: TNoiseTuner; goal: Integer; before, after: Double;
 begin
   cp := Flame(4); r := Kept(cp); s := Kept(cp);
@@ -234,7 +239,7 @@ procedure THalter.Watch(p: Double); begin if Tuner.Tried >= After then Tuner.Sto
 procedure THalterThread.Execute; begin Sleep(Delay); Tuner.Stopped := True; end;
 
 // fermato, il migliore fino a quel momento è davvero migliore di niente, e l'originale non cambia
-procedure TTestChoices.StoppedInTheMiddle;
+procedure TTestGoals.StoppedInTheMiddle;
 var cp: TControlPoint; r: TBaseRenderer; best, a: TScanBuffer; n, first: TNoiseSettings; t: TNoiseTuner; h: THalter; k: Integer; plain, own, removed, wrong: Double; q: THalterThread; start: QWord;
 begin
   cp := Flame(800); r := NewRenderer(cp, 3); r.Render; best := Picture(r); r.Free; cp.sample_density := 4; r := Kept(cp); h := THalter.Create;
@@ -259,7 +264,7 @@ begin
 end;
 
 // l'algoritmo resta quello dato, anche se un altro sarebbe migliore; senza, non c'e' niente da fare
-procedure TTestChoices.ValuesOfTheGivenMethod;
+procedure TTestGoals.ValuesOfTheGivenMethod;
 var cp: TControlPoint; r: TBaseRenderer; best, a: TScanBuffer; n: TNoiseSettings; t: TNoiseTuner; m: TNoiseMethod; given, own: Double;
 begin
   cp := Flame(800); r := NewRenderer(cp, 3); r.Render; best := Picture(r); r.Free; cp.sample_density := 4; r := Kept(cp);
@@ -350,5 +355,5 @@ end;
 
 initialization
   RegisterTest('Automatico', TTestTuning.Suite);
-  RegisterTest('Scelte', TTestChoices.Suite);
+  RegisterTest('Scelte', TTestChoices.Suite); RegisterTest('Obiettivi', TTestGoals.Suite);
 end.

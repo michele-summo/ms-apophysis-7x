@@ -1,5 +1,5 @@
 { Test di unita' di Apophysis per Linux. Uso: apotests [gruppo...]
-  Gruppi: Adattatori, Motore, Rumore, Reazioni, Memoria, Raw, Automatico, Scelte, Sfondo, Plugin, Lingue, Interfaccia, Rendering, RenderingAutomatico, Finestre, Editor, ComandiPrincipale, ComandiEditor, ComandiColori, ComandiAltre, ComandiNuovi, Misure100...Misure200 (senza argomenti: tutti). Codice d'uscita 1 se qualcosa fallisce. }
+  Gruppi: Adattatori, Motore, Rumore, Reazioni, Memoria, Raw, Automatico, Scelte, Obiettivi, Sfondo, Plugin, Lingue, Interfaccia, Rendering, RenderingAutomatico, Finestre, Editor, ComandiPrincipale, ComandiEditor, ComandiColori, ComandiAltre, ComandiNuovi, Misure100...Misure200 (senza argomenti: tutti). Codice d'uscita 1 se qualcosa fallisce. }
 program apotests;
 {$ifdef MSWINDOWS}{$APPTYPE CONSOLE}{$endif}
 {$R '../../apophysis7x/Resources/apophysis7x.res'}
