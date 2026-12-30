@@ -25,9 +25,9 @@ type
     procedure NoisePreview;
     procedure NoisePreviewAsUsersOpenIt;
     procedure NoiseAfterTheRender;
-    procedure AutomaticNoise;
+    procedure AutomaticNoise; procedure TuningMovesThePanel;
     procedure FractalAndBackground;
-    procedure ZoneWithTheMouse;
+    procedure ZoneWithTheMouse; procedure ZoomFromAScrolledPicture;
     procedure NoiseInTheRetouchWindow;
     procedure ReactionWindow;
     procedure GroupInTheEditor; procedure ColorsOfAGroup; procedure RetouchWithSliders; procedure PlaceWaitsInTheRetouch;
@@ -433,7 +433,7 @@ end;
 
 function Chosen(w: TNoiseWindow): Boolean;
 var t: QWord;
-begin t := GetTickCount64; while w.Choosing and (GetTickCount64 - t < 60000) do Pump(50); Result := not w.Choosing; Pump(100); end;
+begin t := GetTickCount64; while w.Choosing and (GetTickCount64 - t < 180000) do Pump(50); Result := not w.Choosing; Pump(900); end;
 
 function Preview(const n: TNoiseSettings): TNoiseWindow;
 var t: QWord;
@@ -444,7 +444,7 @@ end;
 
 // il tasto sceglie da solo; si ferma, e si ferma anche se l'utente fa altro
 procedure TTestGui.AutomaticNoise;
-var wide: Integer; w: TNoiseWindow; b: TBitmap; n: TNoiseSettings;
+var wide, i, k: Integer; w: TNoiseWindow; b: TBitmap; n: TNoiseSettings; c: TControl;
 begin
   LastError := ''; w := Preview(DefaultNoise); b := TBitmap.Create;
   try
@@ -453,21 +453,77 @@ begin
     n := w.Noise; w.btnAuto.Click; Pump(100); w.btnAuto.Click; AssertFalse('fermata', w.Choosing); AssertTrue('resta quella di prima', CompareMem(@n, @w.Noise, SizeOf(n)));
     w.btnAuto.Click; Pump(100); w.cbMethod.ItemIndex := Ord(nmMedian); w.SettingsChange(w.cbMethod); AssertFalse('l''utente ha cambiato idea', w.Choosing); Pump(600); AssertTrue(w.Noise.Method = nmMedian);
     w.btnAuto.Click; Pump(100); w.cbDensity.Text := '6'; w.QualityChange(nil); Pump(1000); for wide := 1 to 40 do if w.Choosing then Pump(100); AssertFalse('nuovi punti', w.Choosing); w.Close; AssertEquals('', LastError);
-  finally b.Free; w.Free; end;
-  // quanto ne vuole l'utente resta anche dopo la scelta; «solo intensità» invece la cerca, con l'algoritmo che c'è
+  finally FreeAndNil(b); w.Free; end;
+  // quanto toglierne lo dice l'utente, prima; tutto quello che trova finisce a destra, senza altri numeri nascosti
   w := Preview(DefaultNoise);
   try
-    AssertFalse('niente da regolare', w.btnAmount.Enabled); AssertTrue('si dà anche senza algoritmo', w.tbAmount.Visible); w.tbAmount.Position := 70; w.btnAuto.Click; AssertTrue(Chosen(w)); AssertTrue('partito da nessun algoritmo', w.Noise.Method <> nmNone); AssertEquals('al 70%', 70, w.Noise.Amount); AssertEquals(70, w.tbAmount.Position); w.cbMethod.ItemIndex := Ord(nmMedian); w.SettingsChange(w.cbMethod); Pump(600); AssertTrue(w.btnAmount.Enabled); AssertFalse('nessuna zona', w.tbRest.Visible); w.tbAmount.Position := 60; AssertEquals(60, w.Noise.Amount);
-    w.btnAuto.Click; AssertFalse('una per volta', w.btnAmount.Enabled); AssertTrue(Chosen(w)); AssertEquals('la voleva l''utente', 60, w.Noise.Amount);
-    w.cbMethod.ItemIndex := Ord(nmMedian); w.SettingsChange(w.cbMethod); Pump(600); n := w.Noise; w.btnAmount.Click; AssertTrue(w.Choosing); AssertEquals(TextByKey('noise-auto-stop'), w.btnAuto.Caption); AssertTrue(Chosen(w)); AssertEquals('', LastError);
-    AssertTrue('lo stesso algoritmo', (w.Noise.Method = nmMedian) and CompareMem(@n.Values, @w.Noise.Values, SizeOf(n.Values))); AssertEquals(w.lblAuto.Caption, 1, Pos(Format(TextByKey('noise-amount-done'), [w.Noise.Amount]), w.lblAuto.Caption)); AssertEquals(w.Noise.Amount, w.tbAmount.Position); Photograph(w, '-intensita');
-    w.btnReset.Click; AssertEquals(100, w.Noise.Amount);
+    AssertEquals(TextByKey('noise-auto-idle'), w.lblAuto.Caption); AssertFalse('nessuna intensità', w.tbAmount.Visible); AssertFalse('nessuna zona', w.tbRest.Visible or w.cbPlace.Visible); b := TBitmap.Create; b.Assign(w.Reduced); n := w.Noise;
+    // le richieste da sole non cambiano nulla
+    w.cbGoal.Text := '55'; w.GoalChange(w.cbGoal); w.cbWhere.ItemIndex := 1; w.WhereChange(w.cbWhere); w.cbKeep.ItemIndex := 1; w.WhereChange(w.cbKeep); Pump(700); AssertTrue('ferma', SameBitmap(b, w.Reduced) and CompareMem(@n, @w.Noise, SizeOf(n)) and not w.Waits); AssertEquals(55, NoiseGoal); FreeAndNil(b);
+    w.btnAuto.Click; AssertFalse('serve un algoritmo', w.Choosing); AssertEquals(TextByKey('noise-auto-method'), w.lblAuto.Caption); w.cbWhere.ItemIndex := 0; w.WhereChange(w.cbWhere); w.cbKeep.ItemIndex := 0; w.WhereChange(w.cbKeep);
+    w.btnAuto.Click; AssertTrue(Chosen(w)); AssertTrue('ha un algoritmo', w.Noise.Method <> nmNone); AssertEquals(100, w.Noise.Amount); AssertTrue(w.lblAuto.Caption, (Pos(w.cbMethod.Text, w.lblAuto.Caption) = 1) and (Pos('%', w.lblAuto.Caption) > 0)); Photograph(w, '-obiettivo');
+    w.cbGoal.ItemIndex := 0; w.GoalChange(w.cbGoal); AssertEquals(0, NoiseGoal); w.cbMethod.ItemIndex := Ord(nmMedian); w.SettingsChange(w.cbMethod); Pump(600); w.cbKeep.ItemIndex := 1; w.WhereChange(w.cbKeep); w.btnAuto.Click; AssertTrue(w.Choosing); AssertEquals(TextByKey('noise-auto-stop'), w.btnAuto.Caption); AssertTrue(Chosen(w)); AssertEquals('', LastError);
+    AssertTrue('lo stesso algoritmo', w.Noise.Method = nmMedian); AssertEquals(Ord(nmMedian), w.cbMethod.ItemIndex); AssertEquals('nel cursore', w.Noise.Params[npRadius], w.Sliders[npRadius].Position); Photograph(w, '-stesso-algoritmo');
+    // impostazioni di prima, con un'intensità: si vede, e reimpostando sparisce
+    n := w.Noise; n.Amount := 60; w.Noise := n; w.btnReset.Click; AssertEquals(100, w.Noise.Amount); AssertFalse(w.tbAmount.Visible);
     // stretta: i tasti vanno sotto e restano interi; larga: di nuovo in fila
-    AssertTrue('in fila', w.btnAuto.Top < w.cbWhere.Top + w.cbWhere.Height); wide := w.Width; w.Width := w.Constraints.MinWidth; Pump(200); AssertTrue('sotto', w.btnAuto.Top >= w.cbWhere.Top + w.cbWhere.Height); AssertTrue('dentro', (w.btnAmount.Left + w.btnAmount.Width <= w.pnlWhere.ClientWidth) and (w.btnAuto.Top + w.btnAuto.Height <= w.pnlWhere.ClientHeight)); Photograph(w, '-stretta');
-    w.Width := wide; Pump(200); AssertTrue(Format('di nuovo in fila: tasto a %d, casella %d+%d, riquadro %dx%d, finestra %d', [w.btnAuto.Top, w.cbWhere.Top, w.cbWhere.Height, w.pnlWhere.ClientWidth, w.pnlWhere.Height, w.Width]), w.btnAuto.Top < w.cbWhere.Top + w.cbWhere.Height); w.Close;
+    AssertTrue('in fila', w.btnAuto.Top < w.cbWhere.Top + 2 * w.cbWhere.Height); wide := w.Width; w.Width := w.Constraints.MinWidth; Pump(200); for c in TArray<TControl>.Create(w.lblWhere, w.cbWhere, w.lblGoal, w.cbGoal, w.lblKeep, w.cbKeep, w.btnAuto, w.lblAuto) do AssertTrue('dentro: ' + c.Name, (c.Left >= 0) and (c.Left + c.Width <= w.pnlWhere.ClientWidth) and (c.Top + c.Height <= w.pnlWhere.ClientHeight)); AssertTrue('il messaggio sotto', w.lblAuto.Top >= w.btnAuto.Top + w.btnAuto.Height); Photograph(w, '-stretta');
+    w.Width := wide + 500; Pump(200); AssertTrue('tutto in una fila', Abs(w.btnAuto.Top + w.btnAuto.Height div 2 - w.cbWhere.Top - w.cbWhere.Height div 2) <= 2); Photograph(w, '-larga'); w.Close;
+  finally b.Free; w.Free; NoiseGoal := 0; end;
+  // tutte le righe insieme: stanno sopra quello che c'è sotto, una sotto l'altra
+  n := DefaultNoise; n.Method := nmAdaptiveNonLocal; n.Space := nsDepth; n.Spots := 5; n.Amount := 90; n.Zone.FromText('10,10,60,60'); w := Preview(n);
+  try
+    Photograph(w, '-tutte'); wide := 0; for i := 0 to w.pnlSide.ControlCount - 1 do begin c := w.pnlSide.Controls[i]; if c.Visible and (c.Top > w.lblHint.Top) and (c.Top < w.lblDensity.Top) then begin Inc(wide); AssertTrue(c.Name + ' sotto', c.Top + c.Height <= w.lblDensity.Top + 2);
+      for k := 0 to w.pnlSide.ControlCount - 1 do if w.pnlSide.Controls[k].Visible and (w.pnlSide.Controls[k].ClassType = c.ClassType) and (w.pnlSide.Controls[k].Left = c.Left) and (w.pnlSide.Controls[k].Top > c.Top) and (w.pnlSide.Controls[k].Top < w.lblDensity.Top) then AssertTrue(Format('%s una sotto l''altra: %d+%d, %d', [c.ClassName, c.Top, c.Height, w.pnlSide.Controls[k].Top]), c.Top + c.Height <= w.pnlSide.Controls[k].Top + 1); end; end;
+    AssertTrue('righe: ' + IntToStr(wide), wide > 40); Photograph(w, '-tutte'); w.Close;
   finally w.Free; end;
   // chiusa mentre sceglie
   w := Preview(DefaultNoise); w.btnAuto.Click; Pump(150); w.Close; w.Free; Pump(200); AssertEquals('', LastError);
+end;
+
+// durante il tuning menu', barre e caselle si muovono da soli; fermandolo resta il meglio trovato fin li'
+procedure TTestGui.TuningMovesThePanel;
+var w: TNoiseWindow; n: TNoiseSettings; b: TBitmap; seen, methods: TStringList; t: QWord; k, told: Integer;
+
+  function Panel: string;
+  var p: TNoiseParam;
+  begin
+    Result := IntToStr(w.cbMethod.ItemIndex); for p := Low(TNoiseParam) to High(TNoiseParam) do if w.Sliders[p].Visible then begin Result := Result + ' ' + IntToStr(w.Sliders[p].Position); AssertEquals('casella', w.Sliders[p].Position, w.BoxOf(w.Sliders[p]).Number); end;
+  end;
+
+  // i nomi di quello che la prova cambia hanno un altro colore, e il messaggio li dice
+  function Marked: string;
+  var i: Integer;
+  begin
+    Result := ''; for i := 0 to w.pnlSide.ControlCount - 1 do if w.pnlSide.Controls[i].Visible and (w.pnlSide.Controls[i] is TLabel) and (w.pnlSide.Controls[i].Font.Color = w.MarkColor) then Result := Result + TLabel(w.pnlSide.Controls[i]).Caption + ';';
+  end;
+
+  function Light(c: TColor): Integer; begin c := ColorToRGB(c); Result := (299 * Red(c) + 587 * Green(c) + 114 * Blue(c)) div 1000; end;
+
+  // finché ha trovato qualcosa e ha fatto altre prove
+  procedure Watch(changes: Integer);
+  begin
+    t := GetTickCount64; seen.Clear; methods.Clear;
+    repeat
+      Pump(20); if not w.Choosing then break; seen.Add(Panel); methods.Add(IntToStr(w.cbMethod.ItemIndex)); if Pos('→', w.lblAuto.Caption) > 0 then begin Inc(told); AssertTrue(w.lblAuto.Caption + ' / ' + Marked, (Marked <> '') and (Pos(Copy(Marked, 1, Pos(';', Marked) - 1), w.lblAuto.Caption) > 0)); end; AssertTrue('quelle dell''utente non cambiano', CompareMem(@n, @w.Noise, SizeOf(n))); AssertTrue('nemmeno l''immagine', SameBitmap(b, w.Reduced));
+    until ((seen.Count >= changes) and w.TuningHasBest) or (GetTickCount64 - t > 120000);
+  end;
+
+begin
+  LastError := ''; w := Preview(DefaultNoise); b := TBitmap.Create; seen := TStringList.Create; methods := TStringList.Create; seen.Sorted := True; seen.Duplicates := dupIgnore; methods.Sorted := True; methods.Duplicates := dupIgnore;
+  try
+    b.Assign(w.Reduced); n := w.Noise; AssertTrue('si legge', Abs(Light(w.MarkColor) - Light(clBtnFace)) > 90); told := 0; w.btnAuto.Click; Watch(9); AssertTrue('dice che cosa cambia', told > 0); AssertTrue('lavora ancora', w.Choosing); AssertTrue('barre: ' + IntToStr(seen.Count), seen.Count >= 9); AssertTrue('menù: ' + methods.CommaText, methods.Count >= 4); AssertTrue(w.lblAuto.Caption, Pos('%', w.lblAuto.Caption) > 0); Photograph(w, '-dal-vivo');
+    // il confronto e lo zoom non lo fermano
+    w.chkCompare.Checked := not w.chkCompare.Checked; w.cbZoom.ItemIndex := 1; w.ZoomChange(nil); Pump(50); AssertTrue('continua', w.Choosing);
+    w.btnAuto.Click; AssertFalse('fermato', w.Choosing); AssertTrue('ha dei valori', w.Noise.Method <> nmNone); AssertEquals(Ord(w.Noise.Method), w.cbMethod.ItemIndex); for k := Ord(Low(TNoiseParam)) to Ord(High(TNoiseParam)) do if w.Noise.Has(TNoiseParam(k)) then AssertEquals('barra ' + IntToStr(k), w.Noise.Params[TNoiseParam(k)], w.Sliders[TNoiseParam(k)].Position);
+    Pump(900); AssertFalse('immagine', SameBitmap(b, w.Reduced)); AssertTrue(w.lblAuto.Caption, (Pos(w.cbMethod.Text, w.lblAuto.Caption) = 1) and (Pos('%', w.lblAuto.Caption) > 0)); AssertEquals(TextByKey('noise-auto'), w.btnAuto.Caption); Photograph(w, '-fermato'); AssertEquals('niente di segnato', '', Marked);
+    // l'utente sposta una barra mentre cerca: si ferma, e il resto e' quello trovato
+    w.btnReset.Click; Pump(700); w.cbMethod.ItemIndex := 0; w.SettingsChange(w.cbMethod); Pump(700); b.Assign(w.Reduced); n := w.Noise; w.btnAuto.Click; Watch(4); w.tbSpeckles.Position := 33; AssertFalse('ferma', w.Choosing); AssertEquals(33, w.Noise.Speckles); AssertTrue('col resto', w.Noise.Method <> nmNone); AssertEquals(Ord(w.Noise.Method), w.cbMethod.ItemIndex); Pump(700);
+    // cambia la richiesta: quello che c'era torna nel pannello
+    n := w.Noise; b.Assign(w.Reduced); w.btnAuto.Click; Watch(3); w.cbGoal.Text := '40'; w.GoalChange(w.cbGoal); AssertFalse(w.Choosing); AssertTrue('come prima', CompareMem(@n, @w.Noise, SizeOf(n))); AssertEquals(Ord(n.Method), w.cbMethod.ItemIndex); AssertEquals(33, w.tbSpeckles.Position); w.cbGoal.ItemIndex := 0; w.GoalChange(w.cbGoal);
+    // OK mentre cerca: vale quello che si vede; Annulla no
+    w.btnReset.Click; w.cbMethod.ItemIndex := 0; w.SettingsChange(w.cbMethod); Pump(700); b.Assign(w.Reduced); n := w.Noise; w.btnAuto.Click; Watch(3); w.ModalResult := mrOK; AssertTrue(w.CloseQuery); AssertFalse(w.Choosing); AssertTrue('confermato', w.Noise.Method <> nmNone); AssertEquals('', LastError);
+  finally NoiseGoal := 0; seen.Free; methods.Free; b.Free; w.Free; end;
 end;
 
 // una zona disegnata: il rumore si toglie solo li'
@@ -476,23 +532,50 @@ var w: TNoiseWindow; n: TNoiseSettings; o, r: TScanBuffer; b: TBitmap; x, y, ins
 begin
   LastError := ''; n := DefaultNoise; n.Method := nmAdaptive; w := Preview(n); o := nil; r := nil; b := TBitmap.Create;
   try
-    w.cbWhere.ItemIndex := 3; w.WhereChange(w.cbWhere); AssertEquals(TextByKey('noise-auto-draw'), w.lblAuto.Caption); w.btnAuto.Click; AssertFalse('prima la zona', w.Choosing);
+    b.Assign(w.Reduced); w.cbWhere.ItemIndex := 3; w.WhereChange(w.cbWhere); AssertEquals(TextByKey('noise-auto-draw'), w.lblAuto.Caption); w.btnAuto.Click; AssertFalse('prima la zona', w.Choosing);
     w.chkCompare.Checked := False; w.cbZoom.ItemIndex := 2; w.ZoomChange(nil); w.ViewMouseDown(w.View, mbLeft, [ssLeft], w.View.Width div 2, 10); w.ViewMouseMove(w.View, [ssLeft], w.View.Width - 20, 100); w.ViewMouseMove(w.View, [ssLeft], w.View.Width - 1, w.View.Height - 1); w.ViewMouseUp(w.View, mbLeft, [], w.View.Width - 1, w.View.Height - 1);
-    AssertTrue('zona', w.Noise.Zone.Used); AssertEquals(5000, w.Noise.Zone.Left, 40);
-    // l'immagine resta com'era finché non lo chiede l'utente
-    b.Assign(w.Reduced); Pump(700); AssertTrue('aspetta', w.Waits and w.btnApply.Visible); AssertTrue('ferma', SameBitmap(b, w.Reduced)); AssertEquals(TextByKey('noise-where-waits'), w.lblAuto.Caption); Photograph(w, '-attesa'); w.btnApply.Click; AssertFalse('applicata', w.Waits or w.btnApply.Visible); AssertFalse('cambiata', SameBitmap(b, w.Reduced)); AssertEquals('', w.lblAuto.Caption); Photograph(w, '-zona'); AssertTrue(Pos(TextByKey('noise-summary-zone'), NoiseSummary(w.Noise)) > 0);
+    // disegnata: serve al tuning, e l'immagine non cambia; a destra si sceglie di usarla
+    Pump(700); AssertFalse('zona solo per il tuning', w.Noise.Zone.Used or w.Waits); AssertTrue(SameBitmap(b, w.Reduced)); AssertTrue(w.cbPlace.Visible); AssertFalse(w.tbRest.Visible); w.cbPlace.ItemIndex := 1; w.SettingsChange(w.cbPlace); Pump(700); AssertTrue('zona', w.Noise.Zone.Used); AssertEquals(5000, w.Noise.Zone.Left, 40); AssertFalse('cambiata', SameBitmap(b, w.Reduced)); Photograph(w, '-zona'); AssertTrue(Pos(TextByKey('noise-summary-zone'), NoiseSummary(w.Noise)) > 0);
     o := TScanBuffer.CreateFrom(w.Original); r := TScanBuffer.CreateFrom(w.Reduced); inside := 0; outside := 0;
     for y := 0 to o.Height - 1 do for x := 0 to o.Width * 3 - 1 do if PByte(o[y])[x] <> PByte(r[y])[x] then if x < (o.Width div 2 - 12) * 3 then Inc(outside) else Inc(inside);
     AssertEquals('fuori', 0, outside); AssertTrue('dentro', inside > 100);
     AssertTrue('quanto fuori', w.tbRest.Visible); w.tbRest.Position := 50; Pump(700); AssertEquals(50, w.Noise.Rest); FreeAndNil(r); r := TScanBuffer.CreateFrom(w.Reduced); outside := 0; for y := 0 to o.Height - 1 do for x := 0 to (o.Width div 2 - 12) * 3 - 1 do if PByte(o[y])[x] <> PByte(r[y])[x] then Inc(outside); AssertTrue('adesso anche fuori', outside > 50);
     // un clic non la cancella; la linea del confronto si sposta ancora
     w.ViewMouseDown(w.View, mbLeft, [ssLeft], 30, 30); w.ViewMouseUp(w.View, mbLeft, [], 31, 30); AssertEquals(5000, w.Noise.Zone.Left, 40);
-    w.tbRest.Position := 35; w.tbAmount.Position := 80; w.btnAuto.Click; AssertTrue(w.Choosing); AssertTrue(Chosen(w)); AssertEquals('la zona resta', 5000, w.Noise.Zone.Left, 40); AssertEquals('fuori quanto voleva', 35, w.Noise.Rest); AssertEquals(80, w.Noise.Amount);
-    n := w.Noise; w.Noise := n; w.btnAuto.Click; AssertTrue(Chosen(w)); AssertEquals('anche riaperta', 80, w.Noise.Amount); AssertEquals(35, w.Noise.Rest);
-    b.Assign(w.Reduced); w.cbWhere.ItemIndex := 0; w.WhereChange(w.cbWhere); AssertFalse('dappertutto', w.Noise.Zone.Used); Pump(700); AssertTrue('aspetta anche dalla lista', w.Waits); AssertTrue(SameBitmap(b, w.Reduced)); w.cbWhere.ItemIndex := 3; w.WhereChange(w.cbWhere); AssertTrue('torna quella disegnata', w.Noise.Zone.Used); AssertFalse('come prima: niente da applicare', w.Waits);
-    // un cursore applica tutto; la scelta automatica pure, e parte dalla selezione nuova
-    w.cbWhere.ItemIndex := 0; w.WhereChange(w.cbWhere); AssertTrue(w.Waits); w.tbAmount.Position := 90; AssertFalse('un cursore', w.Waits); Pump(700); AssertFalse(SameBitmap(b, w.Reduced)); w.cbWhere.ItemIndex := 3; w.WhereChange(w.cbWhere); AssertTrue(w.Waits); w.btnAuto.Click; AssertTrue(Chosen(w)); AssertFalse('automatico', w.Waits); AssertTrue(w.Noise.Zone.Used); w.btnReset.Click; AssertFalse(w.Noise.Zone.Used); AssertEquals(0, w.cbWhere.ItemIndex); AssertEquals('', LastError);
+    w.btnAuto.Click; AssertTrue(w.Choosing); AssertTrue(Chosen(w)); AssertEquals('la zona resta', 5000, w.Noise.Zone.Left, 40); AssertTrue('fuori lo trova lui', (w.Noise.Rest <= 75) and (w.tbRest.Position = w.Noise.Rest)); AssertEquals(100, w.Noise.Amount); AssertEquals(1, w.cbPlace.ItemIndex);
+    // la lista in alto non tocca l'immagine
+    b.Assign(w.Reduced); n := w.Noise; w.cbWhere.ItemIndex := 0; w.WhereChange(w.cbWhere); Pump(700); AssertTrue(SameBitmap(b, w.Reduced) and CompareMem(@n, @w.Noise, SizeOf(n)) and not w.Waits);
+    // la zona in uso, ridisegnata, aspetta «Applica»
+    w.ViewMouseDown(w.View, mbLeft, [ssLeft], 4, 4); w.ViewMouseMove(w.View, [ssLeft], 100, 100); w.ViewMouseUp(w.View, mbLeft, [], w.View.Width div 3, w.View.Height - 1); Pump(700); AssertTrue('aspetta', w.Waits and w.btnApply.Visible); AssertTrue('ferma', SameBitmap(b, w.Reduced)); AssertEquals(TextByKey('noise-where-waits'), w.lblAuto.Caption); Photograph(w, '-attesa'); w.btnApply.Click; AssertFalse('applicata', w.Waits or w.btnApply.Visible); AssertFalse(SameBitmap(b, w.Reduced)); AssertEquals(TextByKey('noise-auto-idle'), w.lblAuto.Caption);
+    // tuning su tutta l'immagine: la zona non si usa più, ma resta disegnata
+    w.btnAuto.Click; AssertTrue(Chosen(w)); AssertFalse(w.Noise.Zone.Used); AssertEquals(0, w.cbPlace.ItemIndex); AssertTrue(w.cbPlace.Visible); w.cbPlace.ItemIndex := 1; w.SettingsChange(w.cbPlace); AssertTrue('torna quella disegnata', w.Noise.Zone.Used); w.btnReset.Click; AssertFalse(w.Noise.Zone.Used); AssertEquals('', LastError);
   finally o.Free; r.Free; b.Free; w.Free; end;
+end;
+
+// scorsa in fondo e poi «Adatta»: l'immagine sta tutta nella finestra, al centro; e lo zoom tiene il punto che si guarda
+procedure TTestGui.ZoomFromAScrolledPicture;
+var w: TNoiseWindow; k, times: Integer; x: Double;
+
+  function Middle: Double;
+  begin Result := (w.Scroll.HorzScrollBar.Position + w.Scroll.ClientWidth / 2 - w.View.Left) / w.View.Width; end;
+
+  procedure Fits;
+  begin
+    AssertTrue(Format('dentro: %d,%d %dx%d in %dx%d', [w.View.Left, w.View.Top, w.View.Width, w.View.Height, w.Scroll.ClientWidth, w.Scroll.ClientHeight]), (w.View.Left >= 0) and (w.View.Top >= 0) and (w.View.Left + w.View.Width <= w.Scroll.ClientWidth) and (w.View.Top + w.View.Height <= w.Scroll.ClientHeight));
+    AssertTrue('quanto può', (w.View.Width >= w.Scroll.Width - 8) or (w.View.Height >= w.Scroll.Height - 8)); AssertEquals('al centro', w.Scroll.ClientWidth - w.View.Width - w.View.Left, w.View.Left, 1); AssertEquals(w.Scroll.ClientHeight - w.View.Height - w.View.Top, w.View.Top, 1);
+    AssertEquals(0, w.Scroll.HorzScrollBar.Position); AssertEquals(0, w.Scroll.VertScrollBar.Position);
+  end;
+
+begin
+  LastError := ''; w := Preview(DefaultNoise);
+  try
+    for times := 1 to 2 do for k := 2 to 3 do begin
+      w.cbZoom.ItemIndex := k; w.ZoomChange(nil); Pump(60); w.Scroll.HorzScrollBar.Position := 30000; w.Scroll.VertScrollBar.Position := 30000; Pump(60); AssertTrue('si scorre', (w.Scroll.VertScrollBar.Position > 0) or (w.View.Height <= w.Scroll.ClientHeight)); if k = 3 then AssertTrue(w.Scroll.HorzScrollBar.Position > 0);
+      w.cbZoom.ItemIndex := 0; w.ZoomChange(nil); Pump(60); Photograph(w, '-adatta'); Fits; w.Width := w.Width + 40; Pump(100); Fits;
+    end;
+    w.cbZoom.ItemIndex := 3; w.ZoomChange(nil); Pump(60); w.Scroll.HorzScrollBar.Position := 200; Pump(60); x := Middle; w.cbZoom.ItemIndex := 0; w.ZoomChange(nil); Pump(60); w.cbZoom.ItemIndex := 3; w.ZoomChange(nil); Pump(60); AssertEquals(Format('dal centro: %d su %d', [w.Scroll.HorzScrollBar.Position, w.Scroll.HorzScrollBar.Range]), 0.5, Middle, 0.02);
+    w.Scroll.HorzScrollBar.Position := 200; Pump(60); x := Middle; w.cbZoom.ItemIndex := 2; w.ZoomChange(nil); Pump(60); if w.View.Width > w.Scroll.ClientWidth + 100 then AssertEquals('lo stesso punto', EnsureRange(x, w.Scroll.ClientWidth / 2 / w.View.Width, 1 - w.Scroll.ClientWidth / 2 / w.View.Width), Middle, 0.02); AssertEquals('', LastError);
+  finally w.Free; end;
 end;
 
 procedure TTestGui.NoiseAfterTheRender;
@@ -643,14 +726,15 @@ begin
   try
     n := DefaultNoise; n.Method := nmAdaptive; r := TRenderWorkerST.Create; r.SetCP(MainCp); r.KeepBuckets := True; r.KeepDepths := True; r.Noise := n; r.Render; w.SetRenderer(r); w.SetControlPoint(MainCp); w.SetImageName(f); w.Show; Pump(500);
     AssertTrue('con il rumore ridotto', v.Noise.Method = nmAdaptive); b.Assign(v.Reduced);
-    v.cbWhere.ItemIndex := 3; v.WhereChange(v.cbWhere); Draw(5, 5, v.View.Width div 3, v.View.Height div 3); Pump(700); AssertTrue('aspetta', v.Waits); AssertTrue('ferma', SameBitmap(b, v.Reduced)); AssertFalse(v.Ready.Noise.Zone.Used); Photograph(w, '-attesa');
-    w.Sliders[rtGamma].Position := w.Sliders[rtGamma].Position + 700; Pump(900); AssertFalse('i toni si vedono', SameBitmap(b, v.Reduced)); AssertTrue('ma la zona aspetta', v.Waits and not v.Ready.Noise.Zone.Used); b.Assign(v.Reduced);
-    v.btnApply.Click; AssertTrue('applicata', v.Ready.Noise.Zone.Used and not v.Waits); AssertFalse(SameBitmap(b, v.Reduced));
-    v.cbWhere.ItemIndex := 0; v.WhereChange(v.cbWhere); AssertTrue(v.Waits); w.btnApply.Click; AssertFalse('anche il tasto dei toni', v.Waits or v.Ready.Noise.Zone.Used); AssertTrue('come prima della zona', SameBitmap(b, v.Reduced));
-    v.cbWhere.ItemIndex := 3; v.WhereChange(v.cbWhere); AssertTrue(v.Waits); v.tbAmount.Position := 95; AssertFalse('il cursore', v.Waits); Pump(700); AssertTrue(v.Ready.Noise.Zone.Used);
-    v.cbWhere.ItemIndex := 0; v.WhereChange(v.cbWhere); w.btnSave.Click; AssertFalse('salva quello che è scelto', v.Waits or v.Ready.Noise.Zone.Used); pic.LoadFromFile(f); AssertTrue('nel file', SameBitmap(pic.Bitmap, v.Reduced));
+    v.cbWhere.ItemIndex := 3; v.WhereChange(v.cbWhere); Draw(20, 20, v.View.Width div 2, v.View.Height div 2); Pump(700); AssertFalse('solo per il tuning', v.Waits or v.Noise.Zone.Used); AssertTrue('ferma', SameBitmap(b, v.Reduced)); v.cbPlace.ItemIndex := 1; v.SettingsChange(v.cbPlace); Pump(700); AssertTrue(v.Ready.Noise.Zone.Used); AssertFalse('in uso', SameBitmap(b, v.Reduced)); b.Assign(v.Reduced); n := v.Noise;
+    Draw(5, 5, v.View.Width div 3, v.View.Height div 3); Pump(700); AssertTrue('aspetta', v.Waits); AssertTrue('ferma', SameBitmap(b, v.Reduced)); AssertEquals(n.Zone.Text, v.Ready.Noise.Zone.Text); Photograph(w, '-attesa');
+    w.Sliders[rtGamma].Position := w.Sliders[rtGamma].Position + 700; Pump(900); AssertFalse('i toni si vedono', SameBitmap(b, v.Reduced)); AssertTrue('ma la zona aspetta', v.Waits and (v.Ready.Noise.Zone.Text = n.Zone.Text)); b.Assign(v.Reduced);
+    v.btnApply.Click; AssertTrue('applicata', (v.Ready.Noise.Zone.Text <> n.Zone.Text) and v.Ready.Noise.Zone.Used and not v.Waits); AssertFalse(SameBitmap(b, v.Reduced));
+    Draw(8, 8, v.View.Width div 2, v.View.Height div 2); AssertTrue(v.Waits); w.btnApply.Click; AssertFalse('anche il tasto dei toni', v.Waits); AssertEquals(v.Noise.Zone.Text, v.Ready.Noise.Zone.Text);
+    Draw(12, 12, v.View.Width div 2, v.View.Height div 2); AssertTrue(v.Waits); v.tbDetail.Position := 5; AssertFalse('il cursore', v.Waits); Pump(700); AssertEquals(v.Noise.Zone.Text, v.Ready.Noise.Zone.Text);
+    Draw(16, 16, v.View.Width div 2, v.View.Height div 2); AssertTrue(v.Waits); w.btnSave.Click; AssertFalse('salva quello che è scelto', v.Waits); AssertEquals(v.Noise.Zone.Text, v.Ready.Noise.Zone.Text); pic.LoadFromFile(f); AssertTrue('nel file', SameBitmap(pic.Bitmap, v.Reduced));
     // senza algoritmo non c'è niente da aspettare
-    v.cbMethod.ItemIndex := 0; v.SettingsChange(v.cbMethod); Pump(700); v.cbWhere.ItemIndex := 3; v.WhereChange(v.cbWhere); AssertFalse(v.Waits); w.Close; AssertEquals('', LastError);
+    v.cbMethod.ItemIndex := 0; v.SettingsChange(v.cbMethod); Pump(700); Draw(5, 5, v.View.Width div 2, v.View.Height div 2); AssertFalse(v.Waits); w.Close; AssertEquals('', LastError);
   finally b.Free; pic.Free; DeleteFile(f); end;
 end;
 
@@ -1301,7 +1385,7 @@ begin
     PrepareRender(f, 300, 200, 1); RenderForm.chkPostProcess.Checked := True; RenderForm.btnRender.Click; AssertTrue('finisce', RenderEnds(20000)); AssertTrue('ritocco', frmPostProcess.Visible); v := frmPostProcess.View; Pump(200); first.Assign(v.Reduced); g := frmPostProcess.txtBrightness.Text;
     frmPostProcess.txtGamma.Text := '1'; frmPostProcess.btnApply.Click; frmPostProcess.btnTones.Click; AssertFalse('gamma', frmPostProcess.txtGamma.Text = '1'); AssertFalse('toni', SameBitmap(first, v.Reduced)); AssertFalse('solo i toni', v.Noise.Active or v.Choosing); first.Assign(v.Reduced);
     frmPostProcess.btnTones.Click; AssertTrue('la seconda volta non cambia nulla', SameBitmap(first, v.Reduced));
-    frmPostProcess.btnAll.Click; AssertTrue('anche il rumore', v.Choosing); t := GetTickCount64; while v.Choosing and (GetTickCount64 - t < 60000) do Pump(50); Pump(100); Photograph(frmPostProcess, '-tutto'); AssertTrue('rumore: ' + v.lblAuto.Caption, v.Noise.Active); AssertFalse('immagine', SameBitmap(first, v.Reduced));
+    frmPostProcess.btnAll.Click; AssertTrue('anche il rumore', v.Choosing); t := GetTickCount64; while v.Choosing and (GetTickCount64 - t < 180000) do Pump(50); Pump(1000); Photograph(frmPostProcess, '-tutto'); AssertTrue('rumore: ' + v.lblAuto.Caption, v.Noise.Active); AssertFalse('immagine', SameBitmap(first, v.Reduced));
     // chiuso mentre sceglie
     frmPostProcess.btnAll.Click; Pump(100); frmPostProcess.Close; Pump(200); AssertEquals('', LastError);
   finally first.Free; StopRender; DeleteFile(f); end;
@@ -1319,7 +1403,7 @@ begin
   finally first.Free; own.Free; MainCp.backdrop := old; StopRender; DeleteFile(f); end;
 end;
 
-// solo l'intensita' dell'algoritmo impostato; senza un algoritmo lo dice e il rendering finisce lo stesso
+// solo i valori dell'algoritmo impostato; senza un algoritmo lo dice e il rendering finisce lo stesso
 procedure TTestAutoRendering.AutomaticAmount;
 var f, h: string; p: TPartialRender; n, old: TNoiseSettings; k: Integer;
 begin
@@ -1328,7 +1412,7 @@ begin
     for k := 0 to 1 do begin
       PrepareRender(f, 300, 200, 1); if k = 1 then begin renderNoise.Method := nmNonLocal; renderNoise.Params[npStrength] := 100; end; DeleteFile(h); RenderForm.chkRaw.Checked := True; RenderForm.cbAuto.ItemIndex := 3; RenderForm.cbAutoChange(nil); AssertEquals(3, AutoMode); RenderForm.Output.Clear; RenderForm.btnRender.Click; AssertTrue(RenderEnds(180000)); AssertTrue(FileExists(f));
       AssertEquals('niente da regolare', k = 0, Pos(TextByKey('auto-amount-nothing'), RenderForm.Output.Text) > 0); AssertEquals(k = 1, Pos(TextByKey('auto-noise-chosen'), RenderForm.Output.Text) > 0);
-      p := TPartialRender.Create(h); try AssertTrue(NoiseFromText(p['noise'], n)); finally p.Free; end; AssertTrue(n.Method = renderNoise.Method); if k = 1 then begin AssertEquals(100, n.Params[npStrength]); AssertEquals('quella delle opzioni resta', 100, renderNoise.Amount); end;
+      p := TPartialRender.Create(h); try AssertTrue(NoiseFromText(p['noise'], n)); finally p.Free; end; AssertTrue(n.Method = renderNoise.Method); if k = 1 then begin AssertTrue('trovati', n.Params[npStrength] <> 100); AssertEquals('quelli delle opzioni restano', 100, renderNoise.Params[npStrength]); AssertTrue(RenderForm.Output.Text, Pos(Copy(TextByKey('auto-noise-removed'), 1, 8), RenderForm.Output.Text) > 0); end;
     end;
     AssertEquals('', LastError);
   finally renderNoise := old; RenderForm.cbAuto.ItemIndex := 0; RenderForm.cbAutoChange(nil); StopRender; DeleteFile(f); DeleteFile(h); end;

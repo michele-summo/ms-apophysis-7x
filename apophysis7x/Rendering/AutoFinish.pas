@@ -10,7 +10,8 @@ uses
   Classes, SysUtils, RenderingInterface, NoiseReduction, NoiseTuning, ToneTuning;
 
 type
-  TAutoMode = (amNone, amNoise, amAll, amAmount);     // the last one: only how much, with the method and the values that were given
+  TAutoMode = (amNone, amNoise, amAll, amValues, amAmount);
+    // amValues: those of the method that was given; amAmount: only how much, with the method and the values that were given
 
   TAutoFinish = class
   private
@@ -22,6 +23,8 @@ type
     Tones: boolean;               // with amNone: these alone
     KeepRest: boolean;            // what is done out of the zone was given, even if it is nothing
     Where: TTuneWhere;            // the zone is that of the noise settings
+    Goal: integer;                // noise to remove, %; 0: as much as it is good
+    Removed: double;              // how much of it goes away, 0 to 1; below 0 it is not known
     Threads: integer;
     NoMethod: boolean;            // nothing to have more or less of
     ToneText, NoiseText, Problem: string;    // what was chosen
@@ -31,7 +34,7 @@ type
   end;
 
 const
-  AutoModeNames: array[TAutoMode] of string = ('none', 'noise', 'all', 'amount');
+  AutoModeNames: array[TAutoMode] of string = ('none', 'noise', 'all', 'values', 'amount');
 
 function AutoModeFromName(const s: string): TAutoMode;
 // as it can be written in the command line
@@ -89,6 +92,7 @@ begin
   NoiseText := '';
   Problem := '';
   NoMethod := false;
+  Removed := -1;
   if Tones or (Mode = amAll) then
     if ChooseTones(FRenderer, chosen) then begin
       chosen.Give(FRenderer.Flame);
@@ -97,19 +101,22 @@ begin
     end;
   noise := FRenderer.Noise;
   wanted := noise;
-  if (Mode = amAmount) and not (noise.OnBuckets or noise.OnPixels) then NoMethod := true
+  if ((Mode = amValues) and (noise.Method = nmNone)) or ((Mode = amAmount) and not (noise.OnBuckets or noise.OnPixels)) then NoMethod := true
   else if Mode <> amNone then begin
     FTuner := TNoiseTuner.Create(FRenderer, Where, noise.Zone, Threads);
     try
       FTuner.OnProgress := Watch;
+      FTuner.Goal := Goal;
+      FTuner.KeepMethod := Mode = amValues;
       if Mode = amAmount then found := FTuner.RunAmount(noise)
       else found := FTuner.Run(noise);
       if found then begin
         // the values are the best ones, and the user can want more or less than that
-        if Mode <> amAmount then noise.Amount := EnsureRange(Round(noise.Amount * wanted.Amount / 100), 0, MAX_AMOUNT);
+        if (Mode in [amNoise, amAll]) and (Goal = 0) then noise.Amount := EnsureRange(Round(noise.Amount * wanted.Amount / 100), 0, MAX_AMOUNT);
         if wanted.Zone.Used and (KeepRest or (wanted.Rest > 0)) then noise.Rest := wanted.Rest;
         FRenderer.ChangeNoise(noise);
         NoiseText := NoiseToOptions(noise);
+        Removed := FTuner.Removed;
       end
       else if FTuner.Stopped then exit
       else begin

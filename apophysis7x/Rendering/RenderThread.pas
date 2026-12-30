@@ -237,6 +237,7 @@ begin
   if tones.FromText(FAuto.ToneText) then
     FRenderer.Tell(Format(TextByKey('auto-tones-chosen'), [tones.Brightness, tones.Gamma, tones.Contrast, tones.Vibrancy]));
   if FAuto.NoiseText <> '' then FRenderer.Tell(TextByKey('auto-noise-chosen') + ' ' + FAuto.NoiseText);
+  if FAuto.Removed >= 0 then FRenderer.Tell(Format(TextByKey('auto-noise-removed'), [Round(100 * FAuto.Removed)]));
   if FAuto.NoMethod then FRenderer.Tell(TextByKey('auto-amount-nothing'));
   if FAuto.Problem <> '' then FRenderer.Tell(TextByKey('noise-auto-few'));
 end;

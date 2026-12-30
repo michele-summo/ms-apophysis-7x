@@ -189,6 +189,23 @@ object NoiseWindow: TNoiseWindow
       OnChange = SettingsChange
       TabOrder = 1
     end
+    object lblPlace: TLabel
+      Left = 12
+      Top = 278
+      Width = 130
+      Height = 15
+      AutoSize = False
+      Caption = 'Apply to'
+    end
+    object cbPlace: TComboBox
+      Left = 150
+      Top = 278
+      Width = 196
+      Height = 25
+      Style = csDropDownList
+      OnChange = SettingsChange
+      TabOrder = 7
+    end
     object lblSpace: TLabel
       Left = 12
       Top = 330
@@ -408,22 +425,43 @@ object NoiseWindow: TNoiseWindow
       object btnAuto: TButton
         Left = 338
         Top = 4
-        Width = 104
+        Width = 130
         Height = 27
-        Caption = 'Automatic'
+        Caption = 'Start tuning'
         Enabled = False
-        TabOrder = 1
+        TabOrder = 3
         OnClick = btnAutoClick
       end
-      object btnAmount: TButton
-        Left = 446
-        Top = 4
-        Width = 104
-        Height = 27
-        Caption = 'Amount only'
-        Enabled = False
+      object lblGoal: TLabel
+        Left = 8
+        Top = 40
+        Width = 100
+        Height = 15
+        Caption = 'Noise to remove:'
+      end
+      object cbGoal: TComboBox
+        Left = 120
+        Top = 36
+        Width = 130
+        Height = 25
+        TabOrder = 1
+        OnChange = GoalChange
+      end
+      object lblKeep: TLabel
+        Left = 260
+        Top = 40
+        Width = 60
+        Height = 15
+        Caption = 'Algorithm:'
+      end
+      object cbKeep: TComboBox
+        Left = 330
+        Top = 36
+        Width = 160
+        Height = 25
+        Style = csDropDownList
         TabOrder = 2
-        OnClick = btnAmountClick
+        OnChange = WhereChange
       end
       object btnApply: TButton
         Left = 554
@@ -431,7 +469,7 @@ object NoiseWindow: TNoiseWindow
         Width = 84
         Height = 27
         Caption = 'Apply'
-        TabOrder = 3
+        TabOrder = 4
         Visible = False
         OnClick = btnApplyClick
       end

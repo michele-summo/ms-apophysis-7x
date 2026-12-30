@@ -21,7 +21,7 @@ type
     procedure ChoiceIsNearTheBest;
     procedure ChoiceWhereThePointsAreFew;
     procedure CleanFlameIsLeftAlone;
-    procedure ChoiceForAZone; procedure AmountAlone;
+    procedure ChoiceForAZone; procedure AmountAlone; procedure AsMuchAsAsked; procedure StoppedInTheMiddle; procedure ValuesOfTheGivenMethod;
     procedure ChoiceWithTheCountersOnTheDisk;
     procedure ChoiceBeforeThePicture;
   end;
@@ -151,6 +151,7 @@ begin
       a := Shown(r, cp, n); e := Diff(best, a); a.Free; if e < least then least := e;
     end;
     AssertTrue('scelta', Choose(r, twWhole, n)); a := Shown(r, cp, n); own := Diff(best, a); a.Free;
+    if GetEnvironmentVariable('APO_VERBOSE') <> '' then WriteLn(NoiseMethodNames[n.Method], ' ', own:0:2, ' senza ', plain:0:2, ' a mano ', least:0:2);
     AssertTrue(Format('%.2f, senza %.2f, la migliore a mano %.2f (%s)', [own, plain, least, NoiseMethodNames[n.Method]]), (own < plain * 0.7) and (own < least * 1.35));
   finally best.Free; r.Free; cp.Free; end;
 end;
@@ -204,6 +205,70 @@ begin
       case where of twSparse: AssertTrue(n.Balance > 0); twDense: AssertTrue(n.Balance < 0); else AssertTrue((n.Balance = 0) and (n.Rest <= 75)); end; AssertTrue(CompareMem(@n.Values, @k.Values, SizeOf(n.Values)) and (n.Method = k.Method)); AssertEquals(k.Zone.Text, n.Zone.Text);
     end;
     n := Noise(nmNone); t := TNoiseTuner.Create(r, twWhole, n.Zone, 3); try AssertFalse('niente da regolare', t.RunAmount(n)); finally t.Free; end;
+  finally best.Free; r.Free; cp.Free; end;
+end;
+
+// quanto rumore toglie, contro quello vero: due rendering dello stesso frattale, prima e dopo
+procedure TTestChoices.AsMuchAsAsked;
+var cp: TControlPoint; r, s: TBaseRenderer; a, b: TScanBuffer; n: TNoiseSettings; t: TNoiseTuner; goal: Integer; before, after: Double;
+begin
+  cp := Flame(4); r := Kept(cp); s := Kept(cp);
+  try
+    a := Shown(r, cp, DefaultNoise); b := Shown(s, cp, DefaultNoise); before := Diff(a, b); a.Free; b.Free;
+    for goal in TArray<Integer>.Create(40, 70, 0) do begin
+      n := Noise(nmNone); t := TNoiseTuner.Create(r, twWhole, n.Zone, 3); t.Goal := goal;
+      try
+        AssertTrue(t.Run(n)); AssertEquals('', t.Problem); AssertEquals(100, n.Amount); AssertTrue(n.Active); if goal > 0 then AssertEquals('quanto chiesto', goal / 100, t.Removed, 0.03);
+        a := Shown(r, cp, n); b := Shown(s, cp, n); after := Diff(a, b); a.Free; b.Free; AssertEquals(Format('%d: dice %.2f', [goal, t.Removed]), 1 - after / before, t.Removed, 0.15);
+      finally t.Free; end;
+    end;
+  finally r.Free; s.Free; cp.Free; end;
+end;
+
+type
+  // lo ferma dopo un certo numero di prove, anche a metà di una
+  THalter = class Tuner: TNoiseTuner; After: Integer; procedure Watch(p: Double); end;
+  THalterThread = class(TThread) Tuner: TNoiseTuner; Delay: Integer; procedure Execute; override; end;
+
+procedure THalter.Watch(p: Double); begin if Tuner.Tried >= After then Tuner.Stopped := True; end;
+procedure THalterThread.Execute; begin Sleep(Delay); Tuner.Stopped := True; end;
+
+// fermato, il migliore fino a quel momento è davvero migliore di niente, e l'originale non cambia
+procedure TTestChoices.StoppedInTheMiddle;
+var cp: TControlPoint; r: TBaseRenderer; best, a: TScanBuffer; n, first: TNoiseSettings; t: TNoiseTuner; h: THalter; k: Integer; plain, own, removed, wrong: Double; q: THalterThread; start: QWord;
+begin
+  cp := Flame(800); r := NewRenderer(cp, 3); r.Render; best := Picture(r); r.Free; cp.sample_density := 4; r := Kept(cp); h := THalter.Create;
+  try
+    a := Shown(r, cp, DefaultNoise); plain := Diff(best, a); a.Free;
+    for k in TArray<Integer>.Create(0, 6, 15) do begin
+      n := Noise(nmNone); first := n; t := TNoiseTuner.Create(r, twWhole, n.Zone, 3); h.Tuner := t; h.After := k; t.OnProgress := h.Watch;
+      try
+        AssertFalse('fermato', t.Run(n)); AssertTrue('non cambia da solo', CompareMem(@n, @first, SizeOf(n))); AssertEquals('ne ha trovato uno', k > 0, t.BestSoFar(n, removed, wrong)); if k = 0 then continue;
+        AssertTrue(n.Method <> nmNone); AssertTrue(Format('toglie %.2f', [removed]), (removed > 0.2) and (removed <= 1)); a := Shown(r, cp, n); own := Diff(best, a); a.Free; AssertTrue(Format('%d prove: %.2f, senza %.2f', [k, own, plain]), own < 0.7 * plain);
+      finally t.Free; end;
+    end;
+    // da un altro thread, in un momento qualsiasi: subito, e senza prendere per buona una prova lasciata a metà
+    for k in TArray<Integer>.Create(700, 1100, 1700, 2300) do begin
+      n := Noise(nmNone); t := TNoiseTuner.Create(r, twWhole, n.Zone, 3); q := THalterThread.Create(True); q.Tuner := t; q.Delay := k; start := GetTickCount64; q.Start;
+      try
+        AssertFalse('fermato', t.Run(n)); start := GetTickCount64 - start; AssertTrue(Format('si ferma in %d ms', [start - k]), start < k + 3000); if not t.BestSoFar(n, removed, wrong) then continue;
+        a := Shown(r, cp, n); own := Diff(best, a); a.Free; AssertTrue(Format('%d ms: %.2f, senza %.2f', [k, own, plain]), own < 0.8 * plain);
+      finally q.WaitFor; q.Free; t.Free; end;
+    end;
+  finally h.Free; r.Free; best.Free; cp.Free; end;
+end;
+
+// l'algoritmo resta quello dato, anche se un altro sarebbe migliore; senza, non c'e' niente da fare
+procedure TTestChoices.ValuesOfTheGivenMethod;
+var cp: TControlPoint; r: TBaseRenderer; best, a: TScanBuffer; n: TNoiseSettings; t: TNoiseTuner; m: TNoiseMethod; given, own: Double;
+begin
+  cp := Flame(800); r := NewRenderer(cp, 3); r.Render; best := Picture(r); r.Free; cp.sample_density := 4; r := Kept(cp);
+  try
+    for m in TArray<TNoiseMethod>.Create(nmAdaptive, nmBilateral, nmNone) do begin
+      n := Noise(m); if n.Has(npPoints) then n.Params[npPoints] := 3; if n.Has(npStrength) then n.Params[npStrength] := 3; a := Shown(r, cp, n); given := Diff(best, a); a.Free;
+      t := TNoiseTuner.Create(r, twWhole, n.Zone, 3); t.KeepMethod := True; try AssertEquals(NoiseMethodNames[m], m <> nmNone, t.Run(n)); AssertEquals('', t.Problem); AssertTrue(n.Method = m); finally t.Free; end;
+      if m = nmNone then continue; a := Shown(r, cp, n); own := Diff(best, a); a.Free; AssertTrue(Format('%s: %.2f, prima %.2f', [NoiseMethodNames[m], own, given]), own < given); if GetEnvironmentVariable('APO_VERBOSE') <> '' then WriteLn(NoiseMethodNames[m], ' ', own:0:2, ' prima ', given:0:2);
+    end;
   finally best.Free; r.Free; cp.Free; end;
 end;
 

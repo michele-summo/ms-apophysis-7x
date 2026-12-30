@@ -41,12 +41,13 @@ type
     // the parameters depend on the method, which can come after them
     FNoiseValues: array[TNoiseParam] of string;
     FNoiseOption: string;
-    FToleranceGiven, FNoiseMethodGiven, FNoiseAuto, FAmountAuto, FAmountGiven, FRestGiven, FWhereGiven, FTonesAuto, FTonesGiven: boolean;
+    FToleranceGiven, FNoiseMethodGiven, FNoiseAuto, FValuesAuto, FAmountAuto, FAmountGiven, FRestGiven, FWhereGiven, FTonesAuto, FTonesGiven: boolean;
     FTones: TTones;
     FBackdrop: TBackdrop;
     FBackdropGiven, FBackdropAuto: boolean;
     FAuto: TAutoFinish;
     FNoiseWhere: TTuneWhere;
+    FNoiseGoal: integer;           // 0: as much as it is good
     FReactions: TReactions;
     FReactionsGiven: boolean;    // instead of those of the flame
     FSettings: TRegistry;
@@ -257,6 +258,8 @@ begin
       FAmountAuto := SameText(value, 'auto');
       if not FAmountAuto then FNoise.Amount := ToInt(key, value, 0, MAX_AMOUNT);
     end
+    else if key = '--noise-tune' then FValuesAuto := true
+    else if key = '--noise-remove' then FNoiseGoal := ToInt(key, Next, 1, 99)
     else if key = '--noise-rest' then begin
       FNoise.Rest := ToInt(key, Next, 0, 100);
       FRestGiven := true;
@@ -336,7 +339,7 @@ begin
   if FResume <> '' then begin
     // the picture is what it was: only how it is calculated can change
     if (FInput <> '') or FInfo or FAll or (FIndex > 0) or (FName <> '') or (FWidth > 0) or (FHeight > 0) or (FDensity > 0) or (FOversample > 0)
-      or (FFilter > 0) or FReactionsGiven or FTransparent or FNoise.Active or FNoiseAuto or FAmountGiven or FWhereGiven or FTonesGiven or (FNoiseOption <> '') then
+      or (FFilter > 0) or FReactionsGiven or FTransparent or FNoise.Active or FNoiseAuto or FValuesAuto or (FNoiseGoal > 0) or FAmountGiven or FWhereGiven or FTonesGiven or (FNoiseOption <> '') then
       raise TUsageError.Create('with --resume the flame and its settings are those of the file: only -o, -j, --memory, --partial, --raw, ' +
         '--save-every, --stop-after, --image-quality, --lossless and --quiet can be given');
     if FPartial = '' then FPartial := FResume;
@@ -363,12 +366,16 @@ var
   key: string;
 begin
   if FAmountAuto and FNoiseAuto then raise TUsageError.Create('--noise auto and --noise-amount auto: only one of them can choose');
+  if FValuesAuto and (FNoiseAuto or (FNoise.Method = nmNone)) then raise TUsageError.Create('--noise-tune needs a method in --noise: with auto the method is chosen too');
+  if FValuesAuto and FAmountGiven then raise TUsageError.Create('--noise-tune finds the values by itself: --noise-amount cannot be given');
+  if (FNoiseGoal > 0) and not FNoiseAuto and not FValuesAuto then raise TUsageError.Create('--noise-remove needs --noise auto or --noise-tune');
+  if (FNoiseGoal > 0) and FAmountGiven then raise TUsageError.Create('--noise-remove and --noise-amount: only one of them can say how much');
   if FAmountGiven and not FNoiseAuto and not (FNoise.OnBuckets or FNoise.OnPixels) then raise TUsageError.Create('--noise-amount needs --noise');
   if FRestGiven and not FNoise.Zone.Used then raise TUsageError.Create('--noise-rest needs a zone in --noise-where');
   FNoiseGiven := FNoise.Active or FNoiseMethodGiven or FAmountGiven;
   if FNoiseAuto and (FNoiseOption <> '') then raise TUsageError.Create('--noise auto chooses the values by itself: ' + FNoiseOption + ' cannot be given');
-  if FWhereGiven and not FNoiseAuto and not FAmountAuto and (FNoiseWhere in [twSparse, twDense]) then
-    raise TUsageError.Create('--noise-where ' + TuneWhereNames[FNoiseWhere] + ' needs --noise auto or --noise-amount auto: with the other methods there is --noise-balance');
+  if FWhereGiven and not FNoiseAuto and not FValuesAuto and not FAmountAuto and (FNoiseWhere in [twSparse, twDense]) then
+    raise TUsageError.Create('--noise-where ' + TuneWhereNames[FNoiseWhere] + ' needs --noise auto, --noise-tune or --noise-amount auto: with the other methods there is --noise-balance');
   if FWhereGiven and not FNoiseAuto and not (FNoise.OnBuckets or FNoise.OnPixels) then raise TUsageError.Create('--noise-where needs --noise');
   if (FNoiseOption <> '') and (FNoise.Method = nmNone) then raise TUsageError.Create(FNoiseOption + ' needs --noise');
   for param := Low(TNoiseParam) to High(TNoiseParam) do begin
@@ -389,6 +396,9 @@ begin
     if FQuiet then exit;
     if ToneText <> '' then Say('Chosen: --tones ' + StringReplace(ToneText, ' ', ',', [rfReplaceAll]));
     if NoiseText <> '' then Say('Chosen: ' + NoiseText);
+    if Removed < 0 then exit;
+    Say(Format('It removes %d%% of the noise', [Round(100 * Removed)]));
+    if Round(100 * Removed) < Goal - 1 then Say(Format('%d%% cannot be reached here without spoiling the picture', [Goal]));
   end;
 end;
 
@@ -457,7 +467,10 @@ begin
     Say(Format('    %-14s%s', [NoiseMethodNames[m], line]));
   end;
   Say('      --noise auto       the method and its values are chosen by trial for this flame, when the points are ready');
-  Say('      --noise-where W    where the noise has to go away: whole, sparse or dense parts (with --noise auto), or a zone,');
+  Say('      --noise-tune       the values of the given method are chosen by trial, starting from those that are given too');
+  Say('      --noise-remove N   noise to remove, 1 to 99 %, with --noise auto or --noise-tune (default: as much as it is good).');
+  Say('                         100 would be two renders of the same flame without any difference');
+  Say('      --noise-where W    where the noise has to go away: whole, sparse or dense parts (when it is automatic), or a zone,');
   Say('                         LEFT,TOP,RIGHT,BOTTOM in percentages of the picture: 0,50,50,100 is the lower left quarter');
   Say('      --noise-amount N   how much noise reduction, %: 100 is what the values say, less is weaker, up to 500 stronger; auto:');
   Say('                         found by trial with the given method. With --noise auto: compared with what is chosen');
@@ -791,7 +804,7 @@ begin
     FRenderer := renderer;
     renderer.MaxMem := FMemory;
     renderer.Noise := FNoise;
-    if FNoiseAuto or FAmountAuto then begin
+    if FNoiseAuto or FValuesAuto or FAmountAuto then begin
       renderer.ReserveMargin := MAX_NOISE_MARGIN;
       renderer.KeepDepths := true;
     end;
@@ -810,7 +823,9 @@ begin
       whole := partial.Whole;
       if not FDevelop and not whole and TuneWhereFromName(partial['noise-auto'], FNoiseWhere) then begin
         FAmountAuto := partial.Int('amount-auto') = 1;
-        FNoiseAuto := not FAmountAuto;
+        FValuesAuto := partial.Int('values-auto') = 1;
+        FNoiseAuto := not FAmountAuto and not FValuesAuto;
+        FNoiseGoal := EnsureRange(partial.Int('noise-goal'), 0, 99);
         FRestGiven := partial.Int('rest-given') = 1;
         NoiseFromText(partial['noise'], FNoise);
       end;
@@ -820,9 +835,11 @@ begin
       renderer.AsItIs := FDevelop;
       if FDevelop and FNoiseGiven then renderer.Noise := FNoise;
     end;
-    if FNoiseAuto or FAmountAuto or FTonesAuto then begin
+    if FNoiseAuto or FValuesAuto or FAmountAuto or FTonesAuto then begin
       FAuto := TAutoFinish.Create;
       if FNoiseAuto then FAuto.Mode := amNoise;
+      if FValuesAuto then FAuto.Mode := amValues;
+      FAuto.Goal := FNoiseGoal;
       if FAmountAuto then FAuto.Mode := amAmount;
       FAuto.KeepRest := FRestGiven;
       FAuto.Tones := FTonesAuto;
@@ -857,8 +874,10 @@ begin
       renderer.FlameText := MainForm.RetrieveXML(cp);
       DescribeHalf(cp, fileName, false, renderer.Extra);
       // whoever completes it has to choose
-      if FNoiseAuto or FAmountAuto then renderer.Extra.Values['noise-auto'] := TuneWhereNames[FNoiseWhere];
+      if FNoiseAuto or FValuesAuto or FAmountAuto then renderer.Extra.Values['noise-auto'] := TuneWhereNames[FNoiseWhere];
       if FAmountAuto then renderer.Extra.Values['amount-auto'] := '1';
+      if FValuesAuto then renderer.Extra.Values['values-auto'] := '1';
+      if FNoiseGoal > 0 then renderer.Extra.Values['noise-goal'] := IntToStr(FNoiseGoal);
       if FRestGiven then renderer.Extra.Values['rest-given'] := '1';
       if FTonesAuto then renderer.Extra.Values['tones-auto'] := '1';
     end;

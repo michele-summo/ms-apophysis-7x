@@ -872,7 +872,7 @@ begin
   chkRaw.Caption := TextByKey('render-raw-save');
   chkRaw.Hint := TextByKey('render-raw-save-tip');
   btnRaw.Hint := TextByKey('render-raw-browse');
-  for auto := Low(TAutoMode) to High(TAutoMode) do cbAuto.Items.Add(TextByKey('auto-mode-' + AutoModeNames[auto]));
+  for auto := Low(TAutoMode) to amValues do cbAuto.Items.Add(TextByKey('auto-mode-' + AutoModeNames[auto]));
   cbAuto.ItemIndex := 0;
   cbAuto.Hint := TextByKey('auto-mode-tip');
   chkTransparent.Hint := TextByKey('render-output-transparent-tip');
@@ -1653,6 +1653,7 @@ begin
   Renderer.Noise := renderNoise;
   // The noise settings can be changed after it, and also while it calculates: if there is room, for that too
   if not FRetouchOnly then Renderer.Auto.Mode := TAutoMode(Max(0, cbAuto.ItemIndex));
+  Renderer.Auto.Goal := NoiseGoal;
   if chkPostProcess.Checked or chkRaw.Checked or Renderer.Auto.Used or (SlicesFor(true, memory) = 1) then begin
     Renderer.ReserveMargin := MAX_NOISE_MARGIN;
     Renderer.KeepBuckets := chkPostProcess.Checked;
@@ -1673,6 +1674,7 @@ begin
   Renderer.FlameText := MainForm.RetrieveXML(cp);
   DescribeHalf(cp, FileName, chkPostProcess.Checked, Renderer.Extra);
   Renderer.Extra.Values['auto'] := AutoModeNames[TAutoMode(Max(0, cbAuto.ItemIndex))];
+  Renderer.Extra.Values['noise-goal'] := IntToStr(NoiseGoal);
   Renderer.RawFile := raw;
   Renderer.SaveRaw := chkRaw.Checked and not FRetouchOnly;
   if FHalf = nil then exit;
@@ -1765,9 +1767,10 @@ begin
   txtOversample.Text := IntToStr(half.Oversample);
   if not FRetouchOnly then begin
     SetQuietly(chkPostProcess, half.Retouch);
-    if partial['auto'] <> '' then cbAuto.ItemIndex := Ord(AutoModeFromName(partial['auto']))
-    else if partial.Int('amount-auto') = 1 then cbAuto.ItemIndex := Ord(amAmount)
+    if partial['auto'] <> '' then cbAuto.ItemIndex := Min(Ord(amValues), Ord(AutoModeFromName(partial['auto'])))      // the amount alone is of the command line
+    else if (partial.Int('amount-auto') = 1) or (partial.Int('values-auto') = 1) then cbAuto.ItemIndex := Ord(amValues)
     else if partial['noise-auto'] <> '' then cbAuto.ItemIndex := 1 + Ord(partial.Int('tones-auto') = 1);     // of the command line
+    if partial['noise-goal'] <> '' then NoiseGoal := EnsureRange(partial.Int('noise-goal'), 0, 99);
   end;
   ShowNoise;
   ImageWidth := half.Width;

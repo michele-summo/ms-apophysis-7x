@@ -5,7 +5,7 @@ If you are interested in Fractals, please visit https://www.michelesummo.it
 
 Fork of: https://github.com/xyrus02/apophysis-7x and https://github.com/xyrus02/apophysis-plugins
 
-Version 2.3. Adds pre-linked transforms, xaos between groups, more plugins, noise reduction with automatic settings, compressed RAW renders, filters between fractal and background, color reactions, WebP images, a new look that follows the scale of the screen, seven languages, a limit for the CPU, a command line and builds for Windows and Linux.
+Version 2.4. Adds pre-linked transforms, xaos between groups, more plugins, noise reduction with automatic settings, compressed RAW renders, filters between fractal and background, color reactions, WebP images, a new look that follows the scale of the screen, seven languages, a limit for the CPU, a command line and builds for Windows and Linux.
 
 ## Command line
 
@@ -198,29 +198,33 @@ cloud, with points at every distance in the same place, and in flat flames, the 
 
     ApophysisMS flame.flame -o image.png -w 1920 -q 200 --noise adaptive --noise-points 30 --noise-space 3d
 
-**Automatic choice.** *Automatic*, in the noise window and in the retouch, tries the algorithms and their parameters on the flame and takes the best ones:
-it calculates some more points in a few areas, and looks at which settings foresee them best. It usually takes less than half a minute, and can be stopped.
-The values that it finds can then be changed; a picture that has almost no noise is left as it is. *Remove the noise from* says where: the whole picture, the parts with few points, the
-dense ones, or an area drawn with the mouse on the picture. Changing it, or drawing another area, leaves the picture as it is: the choice is applied by *Apply*, *Automatic*, *Amount only*
-or by moving a slider, and in any case when the window is confirmed or the picture is saved. From the command line:
+**Tuning.** *Start tuning*, in the noise window and in the retouch, tries the algorithms and their parameters on the flame and writes the best ones in the panel on the right:
+what is in that panel is all that acts on the picture, and can then be changed. It calculates some more points in a few areas, makes from them a picture without noise, adds to it the noise of this render,
+and looks at which settings bring it back nearest to the clean one; while it searches, the lists and the sliders of the panel follow its trials, and the message says which settings are the best until then.
+It can take a minute or more; *Stop* ends it at any time and keeps the best ones found. Moving a slider does the same, and starts from them. The row above the picture only says what to look for, and changes nothing by itself:
+
+- *Where the noise is*: the whole picture, the parts with few points, the dense ones, or a zone drawn with the mouse on the picture;
+- *Noise to remove*: *as much as it is good*, which stops where the details would be lost, or a percentage from 1 to 99. It is measured: 100 % would be two renders of the same flame
+  without any difference between them. More of it also blurs the fine details. At the end the window says how much noise the chosen settings remove, also when what was asked cannot be reached;
+- *Algorithm*: the most suitable, or the one on the right, of which only the values are found.
+
+A picture that has almost no noise is left as it is, also when a percentage is asked for, if reaching it would only spoil the picture: the message says so. From the command line:
 
     ApophysisMS flame.flame -o image.png --noise auto --noise-where sparse
-    ApophysisMS flame.flame -o image.png --noise adaptive --noise-where 0,0,50,100    # left, top, right, bottom, in percent
+    ApophysisMS flame.flame -o image.png --noise auto --noise-remove 80                 # percentage of the noise
+    ApophysisMS flame.flame -o image.png --noise nlm --noise-tune                       # only the values of this algorithm
 
-**How much.** *Amount* is the noise reduction as a whole: 100 % is what the values below it say, less is weaker everywhere, 0 leaves the picture as it is, more
-(the slider ends at 200, the box takes up to 500) raises the values themselves. *Amount only* finds it by trial, and leaves the algorithm and its values as they are.
-Both are also what *Automatic* starts from: with an amount of 60 % its result is applied at 60 %, and what is set out of the zone stays. In the command line:
-`--noise auto --noise-amount 60`.
+**In a zone.** Once a zone has been drawn, *Apply to* in the panel says whether the correction is for the whole picture or only for the zone, and *Out of the zone* how much of it the rest
+receives: 0 % leaves it as it is, 100 % treats it in the same way. The tuning looks at the rest on its own and never gives it more than 75 %, because it matters less.
+If the zone in use is drawn again, the picture waits for *Apply*. With *parts with few points* and *parts with many points* the same is done by `--noise-balance`.
 
-With an area, *Out of the zone* is the amount for the rest of the picture, compared with that of the area: 0 % leaves it as it is, 100 % treats it in the same way.
-The automatic choices look at the rest on its own and never give it more than 75 %, because it matters less. With *parts with few points* and
-*parts with many points* the same is done by `--noise-balance`.
+    ApophysisMS flame.flame -o image.png --noise adaptive --noise-where 0,0,50,100 --noise-rest 25    # left, top, right, bottom, in percent
 
-    ApophysisMS flame.flame -o image.png --noise adaptive --noise-amount 60 --noise-where 0,0,50,100 --noise-rest 25
-    ApophysisMS flame.flame -o image.png --noise nlm --noise-amount auto                # only the amount is chosen
+In the command line there is also `--noise-amount`, for the correction as a whole: 100 % is what the values say, less is weaker everywhere, more (up to 500) raises the values themselves,
+`auto` finds it by trial for the given values. Settings saved with another amount than 100 show it in the window too, until they are tuned or reset.
 
 **Everything automatic.** The retouch has *Automatic tones*, which chooses brightness, gamma, contrast and vibrancy, and *All automatic*, which goes on with the noise.
-The render window can do it alone at the end of each render (*Automatic*, under *At the end*): noise, tones and noise, or only the amount of the noise reduction that is set. The flame is not changed.
+The render window can do it alone at the end of each render (*Automatic*, under *At the end*): noise, tones and noise, or noise with the algorithm that is set. How much noise to remove is what was asked in the noise window. The flame is not changed.
 From the command line it is `--tones auto`, or `--tones 4,4,1,1` to give them. The program writes the options that it has
 chosen, to use them again. The filter radius is always up to the user.
 

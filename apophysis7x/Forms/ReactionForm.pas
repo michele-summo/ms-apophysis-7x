@@ -681,6 +681,7 @@ begin
   View.Canvas.FillRect(0, 0, View.Width, View.Height);
   if (FCP = nil) or (FResult.Width = 0) then exit;
   r := Picture;
+  SmoothPictures(View.Canvas, r.Width < FResult.Width);
   View.Canvas.StretchDraw(r, FResult);
   if chkCompare.Checked then begin
     // the original up to a whole pixel, so that the two halves match
@@ -688,6 +689,7 @@ begin
     line := r.Left + Round(cut * (r.Right - r.Left) / FOriginal.Width);
     if cut > 0 then
       View.Canvas.CopyRect(Rect(r.Left, r.Top, line, r.Bottom), FOriginal.Canvas, Rect(0, 0, cut, FOriginal.Height));
+    SmoothPictures(View.Canvas, false);
     View.Canvas.Pen.Color := clWhite;
     View.Canvas.Line(line, r.Top, line, r.Bottom);
   end;

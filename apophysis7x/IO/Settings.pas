@@ -706,6 +706,8 @@ begin
       SaveRawRenders := Registry.ValueExists('SaveRawRenders') and Registry.ReadBool('SaveRawRenders');
       AutoMode := 0;
       if Registry.ValueExists('AutoMode') then AutoMode := EnsureRange(Registry.ReadInteger('AutoMode'), 0, 3);
+      NoiseGoal := 0;
+      if Registry.ValueExists('NoiseGoal') then NoiseGoal := EnsureRange(Registry.ReadInteger('NoiseGoal'), 0, 99);
       if Registry.ValueExists('SaveIncompleteRenders') then begin
         SaveIncompleteRenders := Registry.ReadBool('SaveIncompleteRenders');
       end else begin
@@ -875,6 +877,7 @@ begin
       ShowProgress := true;
       SaveRawRenders := false;
       AutoMode := 0;
+      NoiseGoal := 0;
       SaveIncompleteRenders := false;
       LowerRenderPriority := false;
       ShowRenderStats := false;
@@ -1380,6 +1383,7 @@ begin
       Registry.WriteBool('SaveIncompleteRenders', SaveIncompleteRenders);
       Registry.WriteBool('SaveRawRenders', SaveRawRenders);
       Registry.WriteInteger('AutoMode', AutoMode);
+      Registry.WriteInteger('NoiseGoal', NoiseGoal);
       Registry.WriteBool('ShowRenderStats', ShowRenderStats);
       Registry.WriteBool('LowerRenderPriority', LowerRenderPriority);
 

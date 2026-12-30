@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Prova la riga di comando. Uso: linux/test-cli.sh [comando...]   (default: linux/build/ApophysisMS)
-# Gira senza schermo e con una home temporanea. Per Windows: linux/test-cli.sh wine linux/build/win64/ApophysisMS.exe
+# Gira senza schermo e con una home temporanea. Per Windows (Wine vuole uno schermo): xvfb-run -a linux/test-cli.sh wine linux/build/win64/ApophysisMS.exe
 set -u
 D=$(cd "$(dirname "$0")" && pwd); F=$D/tests/due.flame; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 bad=0; n=0
@@ -14,7 +14,7 @@ grain() { magick "$1" -alpha off -colorspace Gray \( +clone -roll +1+0 \) -compo
 diff_of() { magick "$1" "$2" -alpha off -metric RMSE -compare -format '%[fx:int(1000*%[distortion])]' info: 2>/dev/null || echo 9999; }
 suite() {
   cp "$F" "$T/due.flame"; cd "$T"
-  run --version;                                  ok versione     '[ $rc = 0 ] && grep -q "^Apophysis MS 2\.3" out'
+  run --version;                                  ok versione     '[ $rc = 0 ] && grep -q "^Apophysis MS 2\.4" out'
   # CPU: le quattro opzioni; quanto ne usa davvero lo dice il tempo di processore del programma (solo Linux)
   run due.flame -o cpu.png -w 160 -q 20 --cpu 50 --priority low --cores 0 ; ok 'CPU: opzioni insieme' '[ $rc = 0 ] && grep -q "1 threads, at most 50 % of the CPU, processors 0, low priority" out && lit cpu.png'
   run due.flame -o cpu.png -w 160 -q 20 --cores 0 --threads 3 ;     ok 'CPU: thread scelti'      '[ $rc = 0 ] && grep -q "3 threads, processors 0" out'
@@ -120,6 +120,15 @@ suite() {
   run --develop v.aporender -o a7.png --noise adaptive --noise-where 0,0,50,100; run --develop v.aporender -o a8.png --noise adaptive --noise-where 0,0,50,100 --noise-rest 100
   ok fuori-dalla-zona '[ $rc = 0 ] && [ $(diff_of a8.png a2.png) = 0 ] && [ $(diff_of a7.png a2.png) != 0 ]'
   run --develop v.aporender -o a9.png --noise auto --noise-where 0,0,50,100 --noise-rest 0; ok fuori-niente '[ $rc = 0 ] && grep -q "Chosen: " out && ! grep -q -e "--noise-rest" out'
+  run --develop v.aporender -o r1.png --noise auto --noise-remove 50; ok togline-meta '[ $rc = 0 ] && grep -q -E "It removes (4[89]|5[012])%" out && ! grep -q -e "--noise-amount" out && [ "$(grain r1.png)" -lt "$(grain a0.png)" ]'
+  run --develop v.aporender -o r2.png --noise median --noise-tune; ok solo-i-valori '[ $rc = 0 ] && grep -q "Chosen: --noise median --noise-radius" out && grep -q "It removes " out'
+  run due.flame -o x.png --noise-tune;             ok valori-di-niente '[ $rc = 2 ]'
+  run due.flame -o x.png --noise auto --noise-tune; ok auto-e-valori '[ $rc = 2 ]'
+  run due.flame -o x.png --noise nlm --noise-remove 50; ok togliere-senza-scelta '[ $rc = 2 ]'
+  run due.flame -o x.png --noise auto --noise-remove 100; ok togliere-tutto '[ $rc = 2 ]'
+  run due.flame -o x.png --noise auto --noise-remove 50 --noise-amount 50; ok due-quantita '[ $rc = 2 ]'
+  run due.flame -o r3.png -w 600 -q 20 --noise nlm --noise-tune --noise-remove 40 --partial r.half --stop-after 0.005; run --resume r.half; ok valori-ripresi '[ $rc = 0 ] && grep -q "Chosen: --noise nlm" out && grep -q -E "It removes (3[89]|4[012])%" out && ! grep -q "cannot be reached" out'
+  run due.flame -o r4.png -w 200 -q 500 --noise auto --noise-remove 40; ok gia-pulita '[ $rc = 0 ] && grep -q "40% cannot be reached here" out'
   run due.flame -o x.png --noise-amount 50;        ok intensita-di-niente '[ $rc = 2 ]'
   run due.flame -o x.png --noise median --noise-amount 501; ok intensita-limite '[ $rc = 2 ]'
   run due.flame -o x.png --noise median --noise-rest 20; ok fuori-senza-zona '[ $rc = 2 ]'

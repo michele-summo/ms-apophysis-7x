@@ -27,6 +27,7 @@ type
     FOwner: TObject;
     FTuner: TNoiseTuner;
     FShown: integer;
+    FZone: TNoiseZone;
     FNumber: PtrInt;       // an old message must not be taken for that of the next one
     procedure Advance(prog: double);
   protected
@@ -35,7 +36,6 @@ type
     Noise: TNoiseSettings;
     Found: boolean;
     Problem: string;
-    OnlyAmount: boolean;   // the method and its values stay
     Part: integer;         // 0 to 100
     constructor Create(owner: TObject; renderer: TBaseRenderer; where: TTuneWhere; const start: TNoiseSettings);
     destructor Destroy; override;
@@ -62,6 +62,8 @@ type
     tbSpots: TTrackBar;
     lblSpotSize: TLabel;
     tbSpotSize: TTrackBar;
+    lblPlace: TLabel;
+    cbPlace: TComboBox;
     lblSpace: TLabel;
     cbSpace: TComboBox;
     lblTolerance: TLabel;
@@ -85,8 +87,11 @@ type
     lblWhere: TLabel;
     cbWhere: TComboBox;
     btnAuto: TButton;
-    btnAmount: TButton;
-    btnApply: TButton;            // only while a change of the place waits
+    lblGoal: TLabel;
+    cbGoal: TComboBox;            // a number can be typed too
+    lblKeep: TLabel;
+    cbKeep: TComboBox;
+    btnApply: TButton;            // only while a new zone waits
     lblAuto: TLabel;
     Scroll: TScrollBox;
     View: TPaintBox;
@@ -109,15 +114,17 @@ type
     procedure ViewMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure WhereChange(Sender: TObject);
     procedure btnAutoClick(Sender: TObject);
-    procedure btnAmountClick(Sender: TObject);
+    procedure GoalChange(Sender: TObject);
+    procedure ScrollResize(Sender: TObject);
     procedure btnApplyClick(Sender: TObject);
   private
+    FShownAt: QWord;             // when the panel was changed by the tuning
     FChooser: TNoiseChooser;      // nil: nothing is being chosen
-    FWanted: integer;             // amount that the user asked for: an automatic choice starts from it
-    FWantedRest: integer;         // the same out of the zone; below 0 it can be chosen
+    FBoxHeight, FSliderHeight: integer;
+    FHasAmount: boolean;          // settings of before, or of the command line: the amount is not 100 %
     FDrawing: boolean;
     FStartPoint: TPoint;
-    FZone: TNoiseZone;            // the last one that was drawn
+    FZone, FZoneBefore: TNoiseZone;   // the last one that was drawn, and that before it
     FThread: TRenderThread;       // calculates the preview
     FRenderer: TBaseRenderer;     // the finished one: ours, or that of the caller
     FOwned: boolean;
@@ -125,7 +132,7 @@ type
     FOriginal, FResult: TBitmap;
     FNoise: TNoiseSettings;
     FSeen: TNoiseSettings;        // those of the picture that is shown
-    FWaits: boolean;              // where to remove it has changed, and nobody asked to apply it yet
+    FWaits: boolean;              // the zone in use was drawn again, and nobody asked to apply it yet
     FSplit: double;               // position of the line, 0 to 1
     FLoading: boolean;
     FReserve: integer;            // pixels around the picture that the points of the preview have
@@ -137,15 +144,18 @@ type
     FSliders: array[TNoiseParam] of TTrackBar;
     FBoxes: array of TNumberBox;          // the value of each slider: the tag is the slider
     procedure SetNoise(const value: TNoiseSettings);
-    procedure StartChoice(onlyAmount: boolean);
+    procedure StartChoice;
+    procedure Say(const text: string);
+    procedure ShowIdle;
+    function ZoneSeen: boolean;
     procedure PlaceWhere;
     procedure WhereResize(Sender: TObject);
     procedure ShowWhere;
+    function Changes(const old, new: TNoiseSettings): string;
     procedure ShowChoice(Data: PtrInt);
     procedure TakeChoice(Data: PtrInt);
     function Drawn(X, Y: integer): TNoiseZone;
     procedure AddBox(slider: TTrackBar; name: TLabel);
-    function BoxOf(slider: TControl): TNumberBox;
     procedure BoxChange(Sender: TObject);
     function ValueOf(slider: TControl; out most: integer): integer;
     procedure SetValue(slider: TControl; value: integer);
@@ -181,9 +191,13 @@ type
     // what waits counts from the next development
     procedure Accept;
     property Waits: boolean read FWaits;
-    procedure StopChoice;
+    // "keep": the best values that it has found until now remain. True if there were
+    function StopChoice(keep: boolean = false): boolean;
     procedure Choose;             // as with the button
     function Choosing: boolean;
+    function BoxOf(slider: TControl): TNumberBox;
+    function MarkColor: TColor;                // of what a trial changes
+    function TuningHasBest: boolean;           // stopping it now would leave something
     property Noise: TNoiseSettings read FNoise write SetNoise;
     property Ready: TBaseRenderer read FRenderer;
     property Original: TBitmap read FOriginal;
@@ -245,12 +259,6 @@ begin
   end;
 end;
 
-function AmountText(const noise: TNoiseSettings): string;
-begin
-  Result := Format(TextByKey('noise-amount-done'), [noise.Amount]);
-  if noise.Zone.Used then Result := Result + ', ' + Format(TextByKey('noise-rest-done'), [noise.Rest]);
-end;
-
 { TNoiseChooser }
 
 var
@@ -263,6 +271,7 @@ begin
   FNumber := Choosers;
   FOwner := owner;
   Noise := start;
+  FZone := start.Zone;
   FTuner := TNoiseTuner.Create(renderer, where, start.Zone, PreviewThreads);
   FTuner.OnProgress := Advance;
 end;
@@ -281,16 +290,16 @@ end;
 procedure TNoiseChooser.Advance(prog: double);
 begin
   Part := Round(100 * prog);
-  if Part = FShown then exit;
-  FShown := Part;
+  // each trial is told, also when the progress is the same
+  if FTuner.Tried * 1000 + Part = FShown then exit;
+  FShown := FTuner.Tried * 1000 + Part;
   Application.QueueAsyncCall((FOwner as TNoiseWindow).ShowChoice, 0);
 end;
 
 procedure TNoiseChooser.Execute;
 begin
   try
-    if OnlyAmount then Found := FTuner.RunAmount(Noise)
-    else Found := FTuner.Run(Noise);
+    Found := FTuner.Run(Noise);
     Problem := FTuner.Problem;
   except
     on E: Exception do Problem := E.Message;
@@ -300,31 +309,99 @@ end;
 
 { TNoiseWindow }
 
+function TNoiseWindow.TuningHasBest: boolean;
+var
+  best: TNoiseSettings;
+  removed, wrong: double;
+begin
+  Result := Choosing and FChooser.Tuner.BestSoFar(best, removed, wrong);
+end;
+
 function TNoiseWindow.Choosing: boolean;
 begin
   Result := FChooser <> nil;
 end;
 
 // The renderer is about to change, or somebody has something else to do
-procedure TNoiseWindow.StopChoice;
+function TNoiseWindow.StopChoice(keep: boolean): boolean;
+var
+  best: TNoiseSettings;
+  removed, wrong: double;
+  tried: integer;
 begin
+  Result := false;
   if FChooser = nil then exit;
   FChooser.Stop;
   WaitOnly(FChooser);
+  // it may have ended just now
+  if FChooser.Found then begin
+    best := FChooser.Noise;
+    removed := FChooser.Tuner.Removed;
+    wrong := FChooser.Tuner.ErrorLeft;
+    Result := keep;
+  end
+  else Result := FChooser.Tuner.BestSoFar(best, removed, wrong) and keep;
+  tried := FChooser.Tuner.Tried;
   FreeAndNil(FChooser);
+  if Result then begin
+    FNoise := best;
+    FHasAmount := false;
+    FCurrent := false;
+    Accept;
+  end;
   Progress.Position := 0;
-  lblAuto.Caption := '';
-  ShowWhere;
+  ShowIdle;
+  ShowSettings;       // the panel had the values of the last trial
+  Changes(FNoise, FNoise);
+  if not keep then exit;
+  if not Result then Say(TextByKey('noise-auto-early'))
+  else if best.Method = nmNone then Say(TextByKey('noise-auto-nothing'))
+  else Say(TextByKey('noise-method-' + MethodKeys[best.Method]) + ': ' + Format(TextByKey('noise-auto-stopped'), [Max(0, Round(100 * removed)), Round(100 * wrong), tried]));
 end;
 
 procedure TNoiseWindow.btnAutoClick(Sender: TObject);
 begin
-  StartChoice(false);
+  StartChoice;
 end;
 
-procedure TNoiseWindow.btnAmountClick(Sender: TObject);
+procedure TNoiseWindow.Say(const text: string);
 begin
-  StartChoice(true);
+  lblAuto.Caption := text;
+  lblAuto.Hint := text;
+end;
+
+// what there is to do before it starts
+procedure TNoiseWindow.ShowIdle;
+begin
+  if FWaits then Say(TextByKey('noise-where-waits'))
+  else if (cbWhere.ItemIndex = Ord(twZone)) and not FZone.Used then Say(TextByKey('noise-auto-draw'))
+  else Say(TextByKey('noise-auto-idle'));
+end;
+
+// the user can draw it, and sees it
+function TNoiseWindow.ZoneSeen: boolean;
+begin
+  Result := (cbWhere.ItemIndex = Ord(twZone)) or FNoise.Zone.Used;
+end;
+
+// "80", "80 %"; whatever is not a number leaves the choice to the program
+function GoalOf(const text: string): integer;
+var
+  c: char;
+begin
+  Result := 0;
+  for c in text do
+    if (c in ['0'..'9']) and (Result < 1000) then Result := 10 * Result + Ord(c) - Ord('0')
+    else if (Result > 0) and (c in [',', '.']) then break;
+  Result := EnsureRange(Result, 0, 99);
+end;
+
+procedure TNoiseWindow.GoalChange(Sender: TObject);
+begin
+  if FLoading then exit;
+  StopChoice;
+  NoiseGoal := GoalOf(cbGoal.Text);
+  ShowIdle;
 end;
 
 procedure TNoiseWindow.btnApplyClick(Sender: TObject);
@@ -332,21 +409,35 @@ begin
   Apply;
 end;
 
-procedure TNoiseWindow.StartChoice(onlyAmount: boolean);
+procedure TNoiseWindow.StartChoice;
+var
+  start: TNoiseSettings;
+  where: TTuneWhere;
 begin
   if Choosing then begin
-    StopChoice;
+    // first the panel is seen, then the picture follows: a large one takes some seconds
+    if StopChoice(true) then Timer.Enabled := true;
     exit;
   end;
   if FRenderer = nil then exit;
-  if (cbWhere.ItemIndex = Ord(twZone)) and not FNoise.Zone.Used then begin
-    lblAuto.Caption := TextByKey('noise-auto-draw');
+  where := TTuneWhere(Max(0, cbWhere.ItemIndex));
+  if (where = twZone) and not FZone.Used then begin
+    Say(TextByKey('noise-auto-draw'));
+    exit;
+  end;
+  if (cbKeep.ItemIndex = 1) and (FNoise.Method = nmNone) then begin
+    Say(TextByKey('noise-auto-method'));
     exit;
   end;
   Timer.Enabled := false;
-  FChooser := TNoiseChooser.Create(self, FRenderer, TTuneWhere(Max(0, cbWhere.ItemIndex)), FNoise);
-  FChooser.OnlyAmount := onlyAmount;
-  lblAuto.Caption := TextByKey('noise-auto-working');
+  start := FNoise;
+  start.Everywhere;
+  if where = twZone then start.Zone := FZone;
+  FChooser := TNoiseChooser.Create(self, FRenderer, where, start);
+  FChooser.Tuner.Goal := GoalOf(cbGoal.Text);
+  FChooser.Tuner.KeepMethod := cbKeep.ItemIndex = 1;
+  Say(TextByKey('noise-auto-working'));
+  FShownAt := 0;
   ShowWhere;
   FChooser.Start;
 end;
@@ -356,88 +447,208 @@ begin
   if not Choosing then btnAutoClick(btnAuto);
 end;
 
-procedure TNoiseWindow.ShowChoice(Data: PtrInt);
+// the system has colours for this, but they cannot be read on every theme
+function TNoiseWindow.MarkColor: TColor;
+var
+  back: TColor;
 begin
-  if Choosing then Progress.Position := EnsureRange(FChooser.Part, 0, 100);
+  back := ColorToRGB(clBtnFace);
+  if 299 * Red(back) + 587 * Green(back) + 114 * Blue(back) > 128000 then Result := RGBToColor(0, 84, 180)
+  else Result := RGBToColor(120, 190, 255);
+end;
+
+// "Strength 12 → 5", with the names of those that changed in another colour. Empty if they are too many to be told
+function TNoiseWindow.Changes(const old, new: TNoiseSettings): string;
+var
+  p: TNoiseParam;
+  count: integer;
+
+  procedure Look(name: TLabel; const before, after: string); overload;
+  begin
+    if (before = after) or (old.Method <> new.Method) then begin
+      name.Font.Color := clDefault;
+      name.Font.Style := [];
+      exit;
+    end;
+    name.Font.Color := MarkColor;
+    name.Font.Style := [fsBold];
+    inc(count);
+    if Result <> '' then Result := Result + ', ';
+    Result := Result + name.Caption + ' ' + before + ' → ' + after;
+  end;
+
+  procedure Look(name: TLabel; before, after: integer); overload;
+  begin
+    Look(name, IntToStr(before), IntToStr(after));
+  end;
+
+begin
+  Result := '';
+  count := 0;
+  for p := Low(TNoiseParam) to High(TNoiseParam) do
+    if new.Has(p) then Look(FLabels[p], old.Params[p], new.Params[p]);
+  Look(lblDetail, old.Detail, new.Detail);
+  Look(lblBalance, old.Balance, new.Balance);
+  Look(lblSpace, UpperCase(NoiseSpaceNames[old.Space]), UpperCase(NoiseSpaceNames[new.Space]));
+  if new.InDepth then Look(lblTolerance, old.Tolerance, new.Tolerance);
+  Look(lblSpeckles, old.Speckles, new.Speckles);
+  Look(lblSpots, old.Spots, new.Spots);
+  if new.Spots > 0 then Look(lblSpotSize, old.SpotSize, new.SpotSize);
+  if new.Zone.Used then Look(lblRest, old.Rest, new.Rest);
+  if count > 3 then Result := '';
+end;
+
+// the lists and the sliders follow the trials; what the user has remains his until the end
+procedure TNoiseWindow.ShowChoice(Data: PtrInt);
+const
+  PAUSE = 120;       // ms: with small pictures the trials are faster than the eyes
+var
+  trial, from, best, own: TNoiseSettings;
+  removed, wrong: double;
+  text: string;
+  i: integer;
+begin
+  if not Choosing then exit;
+  Progress.Position := EnsureRange(FChooser.Part, 0, 100);
+  if not FChooser.Tuner.Trial(trial, from) or (GetTickCount64 - FShownAt < PAUSE) then exit;
+  FShownAt := GetTickCount64;
+  // what it changes is marked in the panel too
+  text := Changes(from, trial);
+  if text = '' then text := TextByKey('noise-method-' + MethodKeys[trial.Method]);
+  text := Format(TextByKey('noise-auto-trying'), [FChooser.Tuner.Tried + 1, text]);
+  if FChooser.Tuner.BestSoFar(best, removed, wrong) then
+    text := text + '. ' + Format(TextByKey('noise-auto-best'), [Max(0, Round(100 * removed)), Round(100 * wrong)]);
+  Say(text);
+  // somebody is using them: the change will stop the tuning
+  if cbMethod.DroppedDown or cbSpace.DroppedDown or cbPlace.DroppedDown then exit;
+  for i := 0 to High(FBoxes) do
+    if FBoxes[i].Focused and FBoxes[i].Modified then exit;
+  own := FNoise;
+  trial.Zone := FChooser.FZone;
+  FNoise := trial;
+  try
+    ShowSettings;
+  finally
+    FNoise := own;
+  end;
 end;
 
 procedure TNoiseWindow.TakeChoice(Data: PtrInt);
 var
   found: boolean;
   text: string;
+  goal, removed: integer;
 begin
   if (FChooser = nil) or (FChooser.FNumber <> Data) then exit;
   WaitOnly(FChooser);
   found := FChooser.Found;
   if found then begin
+    // everything that it found is in the panel, and nowhere else
     FNoise := FChooser.Noise;
-    if FChooser.OnlyAmount then begin
-      FWanted := 100;
-      FWantedRest := -1;
-    end
-    else begin
-      FNoise.Amount := EnsureRange(Round(FNoise.Amount * FWanted / 100), 0, MAX_AMOUNT);
-      if (FWantedRest >= 0) and FNoise.Zone.Used then FNoise.Rest := FWantedRest;
-    end;
-    if FChooser.OnlyAmount then text := AmountText(FNoise)
-    else if FNoise.OnBuckets or FNoise.OnPixels then text := Format(TextByKey('noise-auto-done'), [FChooser.Tuner.Tried])
-    else text := TextByKey('noise-auto-nothing');
+    FHasAmount := false;
+    goal := FChooser.Tuner.Goal;
+    removed := Round(100 * FChooser.Tuner.Removed);
+    if not FNoise.Active then text := TextByKey('noise-auto-nothing')
+    else if removed < 0 then text := Format(TextByKey('noise-auto-done'), [FChooser.Tuner.Tried])
+    else if (goal > 0) and (removed < goal - 1) then text := Format(TextByKey('noise-auto-less'), [removed, goal])
+    else text := Format(TextByKey('noise-auto-removed'), [removed, Round(100 * FChooser.Tuner.ErrorLeft), FChooser.Tuner.Tried]);
+    if FNoise.Method <> nmNone then text := TextByKey('noise-method-' + MethodKeys[FNoise.Method]) + ': ' + text;
   end
   else if FChooser.Problem <> '' then text := FChooser.Problem
   else text := TextByKey('noise-auto-few');
   FreeAndNil(FChooser);
   Progress.Position := 0;
   if found then begin
+    Accept;
     ShowSettings;
-    Apply;
+    Changes(FNoise, FNoise);
+    Timer.Enabled := true;      // the panel first, then the picture
   end;
-  lblAuto.Caption := text;
-  lblAuto.Hint := text;
+  Say(text);
   ShowWhere;
 end;
 
-// one after the other, however long their texts are; in a narrow window the buttons go below
+// one after the other, however long their texts are, in as many rows as they need; the message is below them
 procedure TNoiseWindow.PlaceWhere;
 var
-  narrow: boolean;
-  needed: integer;
+  x, height, line: integer;
+  previous, row: TControl;
 
-  procedure After(c, previous, row: TControl; gap: integer);
+  procedure Put(c: TControl; gap: integer);
   begin
     c.AnchorSideLeft.Control := previous;
     if previous = pnlWhere then c.AnchorSideLeft.Side := asrLeft else c.AnchorSideLeft.Side := asrRight;
     c.BorderSpacing.Left := Scale96ToForm(gap);
-    if row <> nil then begin
-      c.AnchorSideTop.Control := row;
-      c.AnchorSideTop.Side := asrCenter;
-      c.BorderSpacing.Top := 0;
+    c.BorderSpacing.Top := 0;
+    if row = nil then begin
+      c.AnchorSideTop.Control := pnlWhere;
+      c.AnchorSideTop.Side := asrTop;
+      c.BorderSpacing.Top := height + Max(0, (line - c.Height) div 2);
+      row := c;
     end
     else begin
-      c.AnchorSideTop.Control := cbWhere;
-      c.AnchorSideTop.Side := asrBottom;
-      c.BorderSpacing.Top := Scale96ToForm(5);
+      c.AnchorSideTop.Control := row;
+      c.AnchorSideTop.Side := asrCenter;
     end;
     c.Anchors := c.Anchors + [akLeft, akTop];
+    previous := c;
+  end;
+
+  // the name and its box stay together
+  procedure Add(name, box: TControl);
+  var
+    needed: integer;
+  begin
+    needed := box.Width + Scale96ToForm(14);
+    if name <> nil then inc(needed, name.Width + Scale96ToForm(6));
+    if (x > 0) and (x + needed > pnlWhere.ClientWidth) then begin
+      x := 0;
+      inc(height, line);
+      previous := pnlWhere;
+      row := nil;
+    end;
+    // the box is the highest: the row is where it is
+    if row = nil then begin
+      if name <> nil then begin
+        Put(box, 0);
+        previous := pnlWhere;
+        Put(name, 8);
+        previous := name;
+        box.AnchorSideLeft.Control := name;
+        box.AnchorSideLeft.Side := asrRight;
+        box.BorderSpacing.Left := Scale96ToForm(6);
+        previous := box;
+      end
+      else Put(box, 8);
+    end
+    else begin
+      if name <> nil then Put(name, 14);
+      Put(box, 6 + 8 * Ord(name = nil));
+    end;
+    inc(x, needed);
   end;
 
 begin
-  // always with the place of the third button: the picture must not move when it appears
-  needed := lblWhere.Width + cbWhere.Width + btnAuto.Width + btnAmount.Width + btnApply.Width + Scale96ToForm(8 + 8 + 8 + 6 + 6 + 8 + 90);
-  narrow := needed > pnlWhere.ClientWidth;
-  if narrow then pnlWhere.Height := Scale96ToForm(68) else pnlWhere.Height := Scale96ToForm(36);
-  cbWhere.AnchorSideTop.Control := pnlWhere;
-  cbWhere.AnchorSideTop.Side := asrTop;
-  cbWhere.BorderSpacing.Top := Max(0, (Scale96ToForm(36) - cbWhere.Height) div 2);
-  cbWhere.AnchorSideLeft.Control := lblWhere;
-  cbWhere.AnchorSideLeft.Side := asrRight;
-  cbWhere.BorderSpacing.Left := Scale96ToForm(8);
-  cbWhere.Anchors := cbWhere.Anchors + [akLeft, akTop];
-  lblWhere.AnchorSideTop.Control := cbWhere;
-  lblWhere.AnchorSideTop.Side := asrCenter;
-  if narrow then After(btnAuto, pnlWhere, nil, 8) else After(btnAuto, cbWhere, cbWhere, 8);
-  After(btnAmount, btnAuto, btnAuto, 6);
-  After(btnApply, btnAmount, btnAuto, 6);
-  if btnApply.Visible then After(lblAuto, btnApply, btnAuto, 8) else After(lblAuto, btnAmount, btnAuto, 8);
+  line := Scale96ToForm(32);
+  height := Scale96ToForm(2);
+  x := 0;
+  previous := pnlWhere;
+  row := nil;
+  Add(lblWhere, cbWhere);
+  Add(lblGoal, cbGoal);
+  Add(lblKeep, cbKeep);
+  Add(nil, btnAuto);
+  inc(height, line);
+  // always with the height of the button: the picture must not move when it appears
+  previous := pnlWhere;
+  row := nil;
+  Put(btnApply, 8);
+  if not btnApply.Visible then previous := pnlWhere;
+  // on its own: a control that is not seen holds nothing in its place
+  row := nil;
+  Put(lblAuto, 8);
+  inc(height, line);
+  if pnlWhere.Height <> height then pnlWhere.Height := height;
 end;
 
 procedure TNoiseWindow.WhereResize(Sender: TObject);
@@ -450,49 +661,40 @@ begin
   if Choosing then btnAuto.Caption := TextByKey('noise-auto-stop')
   else btnAuto.Caption := TextByKey('noise-auto');
   btnAuto.Enabled := FRenderer <> nil;
-  // one button stops both; without a method there is nothing to have more or less of
-  btnAmount.Enabled := (FRenderer <> nil) and not Choosing and (FNoise.OnBuckets or FNoise.OnPixels);
-  if FNoise.Zone.Used then begin
-    FZone := FNoise.Zone;
-    cbWhere.ItemIndex := Ord(twZone);
-  end
-  else if (cbWhere.ItemIndex < 0) then cbWhere.ItemIndex := 0;
-  if cbWhere.ItemIndex = Ord(twZone) then View.Cursor := crCross else View.Cursor := crDefault;
+  if cbWhere.ItemIndex < 0 then cbWhere.ItemIndex := 0;
+  if ZoneSeen then View.Cursor := crCross else View.Cursor := crDefault;
   if btnApply.Visible <> FWaits then begin
     btnApply.Visible := FWaits;
     PlaceWhere;
   end;
 end;
 
-// Drawing an area, or looking for the right place, needs the picture as it is: it changes when the user asks for it
+// Drawing an area again needs the picture as it is: it changes when the user asks for it
 procedure TNoiseWindow.WaitForUser;
 begin
   StopChoice;
   Timer.Enabled := false;
   FWaits := (FNoise.Active or FSeen.Active) and not CompareMem(@FNoise, @FSeen, SizeOf(FNoise));
-  lblAuto.Caption := '';
-  if (cbWhere.ItemIndex = Ord(twZone)) and not FNoise.Zone.Used then lblAuto.Caption := TextByKey('noise-auto-draw')
-  else if FWaits then lblAuto.Caption := TextByKey('noise-where-waits');
-  lblAuto.Hint := lblAuto.Caption;
+  ShowIdle;
 end;
 
 procedure TNoiseWindow.Accept;
+var
+  waited: boolean;
 begin
-  if FWaits then lblAuto.Caption := '';
+  waited := FWaits;
   FWaits := false;
   FSeen := FNoise;
+  if waited then ShowIdle;
   ShowWhere;
 end;
 
+// it only says where the automatic choice will look
 procedure TNoiseWindow.WhereChange(Sender: TObject);
-var
-  chosen: integer;
 begin
   if FLoading then exit;
-  chosen := cbWhere.ItemIndex;
-  FNoise.Everywhere;
-  if chosen = Ord(twZone) then FNoise.Zone := FZone;
-  WaitForUser;
+  StopChoice;
+  ShowIdle;
   ShowSettings;
   View.Invalidate;
 end;
@@ -513,6 +715,7 @@ var
   w: TTuneWhere;
   m: TNoiseMethod;
   p: TNoiseParam;
+  goal: integer;
 begin
   Noise := DefaultNoise;
   FSplit := 0.5;
@@ -544,6 +747,11 @@ begin
   AddBox(tbSpeckles, lblSpeckles);
   AddBox(tbSpots, lblSpots);
   AddBox(tbSpotSize, lblSpotSize);
+  lblPlace.Caption := TextByKey('noise-place');
+  cbPlace.Items.Add(TextByKey('noise-where-whole'));
+  cbPlace.Items.Add(TextByKey('noise-place-zone'));
+  lblPlace.Hint := TextByKey('noise-place-tip');
+  cbPlace.Hint := lblPlace.Hint;
   lblSpace.Caption := TextByKey('noise-space');
   cbSpace.Items.Add(TextByKey('noise-space-flat'));
   cbSpace.Items.Add(TextByKey('noise-space-depth'));
@@ -555,8 +763,6 @@ begin
   tbAmount.Hint := lblAmount.Hint;
   lblRest.Hint := TextByKey('noise-rest-tip');
   tbRest.Hint := lblRest.Hint;
-  btnAmount.Caption := TextByKey('noise-amount-auto');
-  btnAmount.Hint := TextByKey('noise-amount-auto-tip');
   lblBalance.Hint := TextByKey('noise-balance-tip');
   tbBalance.Hint := lblBalance.Hint;
   lblSpots.Hint := TextByKey('noise-spots-tip');
@@ -579,11 +785,28 @@ begin
   for w := Low(TTuneWhere) to High(TTuneWhere) do cbWhere.Items.Add(TextByKey('noise-where-' + TuneWhereNames[w]));
   cbWhere.ItemIndex := 0;
   cbWhere.Hint := TextByKey('noise-where-tip');
+  lblWhere.Hint := cbWhere.Hint;
+  lblGoal.Caption := TextByKey('noise-goal');
+  lblGoal.Hint := TextByKey('noise-goal-tip');
+  cbGoal.Hint := lblGoal.Hint;
+  cbGoal.Items.Add(TextByKey('noise-goal-best'));
+  for goal in TArray<integer>.Create(50, 70, 80, 90, 95) do cbGoal.Items.Add(IntToStr(goal) + ' %');
+  FLoading := true;
+  if NoiseGoal = 0 then cbGoal.Text := cbGoal.Items[0] else cbGoal.Text := IntToStr(NoiseGoal) + ' %';
+  FLoading := false;
+  lblKeep.Caption := TextByKey('noise-keep');
+  lblKeep.Hint := TextByKey('noise-keep-tip');
+  cbKeep.Hint := lblKeep.Hint;
+  cbKeep.Items.Add(TextByKey('noise-keep-best'));
+  cbKeep.Items.Add(TextByKey('noise-keep-own'));
+  cbKeep.ItemIndex := 0;
   btnAuto.Hint := TextByKey('noise-auto-tip');
   btnApply.Caption := TextByKey('common-apply');
   btnApply.Hint := TextByKey('noise-where-apply-tip');
   PlaceWhere;
   pnlWhere.OnResize := WhereResize;
+  Scroll.OnResize := ScrollResize;
+  ShowIdle;
   ShowWhere;
 end;
 
@@ -595,6 +818,7 @@ begin
   box := TNumberBox.Create(self);
   box.Tag := PtrInt(slider);
   box.Parent := slider.Parent;
+  box.AutoSize := false;
   box.Width := Scale96ToForm(46);
   box.Left := slider.Left;
   box.TabOrder := slider.TabOrder;
@@ -655,9 +879,10 @@ begin
   FNoise := value;
   FSeen := value;
   FWaits := false;
-  FWanted := value.Amount;
-  FWantedRest := -1;
-  if value.Rest > 0 then FWantedRest := value.Rest;
+  FHasAmount := value.Amount <> 100;
+  if not value.Zone.Used then exit;
+  FZone := value.Zone;
+  cbWhere.ItemIndex := Ord(twZone);
 end;
 
 procedure TNoiseWindow.SetValue(slider: TControl; value: integer);
@@ -668,14 +893,8 @@ begin
     if (slider = FSliders[p]) and FNoise.Has(p) then FNoise.Params[p] := value;
   if slider = tbSpeckles then FNoise.Speckles := value
   else if slider = tbDetail then FNoise.Detail := value
-  else if slider = tbRest then begin
-    FNoise.Rest := value;
-    FWantedRest := value;
-  end
-  else if slider = tbAmount then begin
-    FNoise.Amount := value;
-    FWanted := value;
-  end
+  else if slider = tbRest then FNoise.Rest := value
+  else if slider = tbAmount then FNoise.Amount := value
   else if slider = tbSpots then FNoise.Spots := value
   else if slider = tbBalance then FNoise.Balance := value
   else if slider = tbTolerance then FNoise.Tolerance := value
@@ -683,9 +902,13 @@ begin
 end;
 
 procedure TNoiseWindow.BoxChange(Sender: TObject);
+var
+  value: integer;
 begin
   if FLoading then exit;
-  SetValue(TControl((Sender as TNumberBox).Tag), TNumberBox(Sender).Number);
+  value := TNumberBox(Sender).Number;
+  StopChoice(true);
+  SetValue(TControl((Sender as TNumberBox).Tag), value);
   ShowSettings;
   Later;
 end;
@@ -719,7 +942,7 @@ procedure TNoiseWindow.FormCloseQuery(Sender: TObject; var CanClose: Boolean);
 begin
   Timer.Enabled := false;
   RenderTimer.Enabled := false;
-  StopChoice;
+  StopChoice(ModalResult = mrOK);
   StopThread;
 end;
 
@@ -800,7 +1023,7 @@ end;
 
 procedure TNoiseWindow.ChangeFlame(cp: TControlPoint);
 begin
-  StopChoice;
+  StopChoice(true);
   FCP.Free;
   FCP := cp.Clone;
   ShowQuality(false);
@@ -811,6 +1034,7 @@ end;
 
 procedure TNoiseWindow.Finish;
 begin
+  StopChoice(true);
   if (FRenderer <> nil) and (Timer.Enabled or FWaits or not FCurrent) then Apply;
 end;
 
@@ -886,7 +1110,6 @@ begin
   FOwned := false;
   Progress.Position := 0;
   btnAuto.Enabled := false;
-  btnAmount.Enabled := false;
   StartThread;          // the old picture stays until the new one is ready
 end;
 
@@ -943,7 +1166,8 @@ end;
 // only when it is looked at
 procedure TNoiseWindow.NeedOriginal;
 begin
-  if FHasOriginal or (FRenderer = nil) or not chkCompare.Checked then exit;
+  // the tuning uses the renderer: the original comes when it has finished
+  if FHasOriginal or (FRenderer = nil) or Choosing or not chkCompare.Checked then exit;
   Screen.Cursor := crHourGlass;
   try
     DevelopOriginal;
@@ -961,6 +1185,7 @@ end;
 procedure TNoiseWindow.Apply;
 begin
   Accept;
+  NeedOriginal;      // asked during a tuning
   Develop;
 end;
 
@@ -1008,39 +1233,67 @@ end;
 // The lines of the method in use, one below the other, then those common to all
 procedure TNoiseWindow.PlaceLines;
 var
-  p: TNoiseParam;
-  y, step: integer;
+  y, step, count, bottom: integer;
+  counting: boolean;
 
   procedure Place(l: TLabel; c: TControl; shown: boolean);
   var
     box: TNumberBox;
+    high_: integer;
   begin
+    if counting then begin
+      // the lists are as high as the system wants
+      if shown and (c is TComboBox) then dec(bottom, c.Height) else inc(count, Ord(shown));
+      exit;
+    end;
     l.Visible := shown;
     c.Visible := shown;
     box := BoxOf(c);
     if box <> nil then box.Visible := shown;
     if not shown then exit;
-    if (c is TTrackBar) and (c.Height > step) then c.Height := step;
-    c.Top := y;
-    if box <> nil then box.Top := y + (c.Height - box.Height) div 2;
-    l.Top := y + (c.Height - l.Height) div 2;
-    inc(y, step);
+    if c is TTrackBar then c.Height := Min(FSliderHeight, step);
+    high_ := step;
+    if c is TComboBox then high_ := Max(step, c.Height);
+    c.Top := y + (high_ - c.Height) div 2;
+    if box <> nil then begin
+      box.Height := Min(FBoxHeight, step);
+      box.Top := y + (step - box.Height) div 2;
+    end;
+    l.Top := y + (high_ - l.Height) div 2;
+    inc(y, high_);
+  end;
+
+  procedure AllLines;
+  var
+    p: TNoiseParam;
+  begin
+    Place(lblAmount, tbAmount, FHasAmount);
+    for p := Low(TNoiseParam) to High(TNoiseParam) do Place(FLabels[p], FSliders[p], FNoise.Has(p));
+    Place(lblDetail, tbDetail, FNoise.Method <> nmNone);
+    Place(lblBalance, tbBalance, FNoise.Method <> nmNone);
+    Place(lblSpace, cbSpace, FNoise.Method <> nmNone);
+    Place(lblTolerance, tbTolerance, FNoise.InDepth);
+    Place(lblSpeckles, tbSpeckles, true);
+    Place(lblSpots, tbSpots, true);
+    Place(lblSpotSize, tbSpotSize, FNoise.Spots > 0);
+    Place(lblPlace, cbPlace, FZone.Used);
+    Place(lblRest, tbRest, FNoise.Zone.Used);
   end;
 
 begin
-  step := Scale96ToForm(24);
-  y := lblHint.Top + lblHint.Height + step div 6;
-  // also without an algorithm: they are what the automatic choice starts from
-  Place(lblAmount, tbAmount, true);
-  Place(lblRest, tbRest, cbWhere.ItemIndex = Ord(twZone));
-  for p := Low(TNoiseParam) to High(TNoiseParam) do Place(FLabels[p], FSliders[p], FNoise.Has(p));
-  Place(lblDetail, tbDetail, FNoise.Method <> nmNone);
-  Place(lblBalance, tbBalance, FNoise.Method <> nmNone);
-  Place(lblSpace, cbSpace, FNoise.Method <> nmNone);
-  Place(lblTolerance, tbTolerance, FNoise.InDepth);
-  Place(lblSpeckles, tbSpeckles, true);
-  Place(lblSpots, tbSpots, true);
-  Place(lblSpotSize, tbSpotSize, FNoise.Spots > 0);
+  // the first time they are as high as the system makes them
+  if FBoxHeight = 0 then FBoxHeight := FBoxes[0].Height;
+  if FSliderHeight = 0 then FSliderHeight := tbSpeckles.Height;
+  // with many lines they are nearer: what is below them stays where it is
+  y := lblHint.Top + lblHint.Height + Scale96ToForm(4);
+  bottom := lblZoom.Top;
+  if lblDensity.Visible then bottom := lblDensity.Top;
+  count := 0;
+  counting := true;
+  AllLines;
+  counting := false;
+  step := Min(Scale96ToForm(24), Max(Scale96ToForm(17), (bottom - y) div Max(1, count)));
+  AllLines;
   cbSpace.Parent.Invalidate;     // the combo box leaves its picture where it was
 end;
 
@@ -1067,6 +1320,7 @@ begin
   tbSpots.Position := FNoise.Spots;
   tbSpotSize.Position := FNoise.SpotSize;
   cbSpace.ItemIndex := Ord(FNoise.Space);
+  cbPlace.ItemIndex := Ord(FNoise.Zone.Used);
   tbTolerance.Position := FNoise.Tolerance;
   FLoading := false;
   ShowWhere;
@@ -1103,13 +1357,25 @@ begin
 end;
 
 procedure TNoiseWindow.SettingsChange(Sender: TObject);
+var
+  value: integer;
 begin
   if FLoading then exit;
+  // during the tuning: it stops, and what it has found is where the change begins
+  value := 0;
+  if Sender is TTrackBar then value := TTrackBar(Sender).Position
+  else if Sender is TComboBox then value := Max(0, TComboBox(Sender).ItemIndex);
+  StopChoice(true);
   // each method comes back with the values it had
-  if Sender = cbMethod then FNoise.Method := TNoiseMethod(Max(0, cbMethod.ItemIndex))
-  else if Sender = cbSpace then FNoise.Space := TNoiseSpace(Max(0, cbSpace.ItemIndex))
+  if Sender = cbMethod then FNoise.Method := TNoiseMethod(value)
+  else if Sender = cbSpace then FNoise.Space := TNoiseSpace(value)
+  else if Sender = cbPlace then begin
+    FNoise.Everywhere;
+    if value = 1 then FNoise.Zone := FZone;
+    View.Invalidate;
+  end
   // only the one that moved: the others may stand for a value beyond their end
-  else if Sender is TTrackBar then SetValue(TTrackBar(Sender), TTrackBar(Sender).Position);
+  else if Sender is TTrackBar then SetValue(TTrackBar(Sender), value);
   ShowSettings;
   Later;
 end;
@@ -1127,20 +1393,18 @@ procedure TNoiseWindow.btnResetClick(Sender: TObject);
 begin
   StopChoice;
   FNoise.Reset;
-  FWanted := 100;
-  FWantedRest := -1;
+  FHasAmount := false;
   FNoise.Everywhere;
-  cbWhere.ItemIndex := 0;
-  lblAuto.Caption := '';
   View.Invalidate;
   ShowSettings;
   Later;
+  ShowIdle;
 end;
 
 procedure TNoiseWindow.ZoomChange(Sender: TObject);
 var
   w, h: integer;
-  scale: double;
+  scale, x, y: double;
 begin
   if FCP = nil then exit;       // the window is being created
   w := Max(1, FCP.Width);
@@ -1149,6 +1413,14 @@ begin
     w := FResult.Width;
     h := FResult.Height;
   end;
+  // the same point stays in the middle
+  x := (Scroll.HorzScrollBar.Position + Scroll.ClientWidth / 2 - View.Left) / Max(1, View.Width);
+  y := (Scroll.VertScrollBar.Position + Scroll.ClientHeight / 2 - View.Top) / Max(1, View.Height);
+  // the place of a control does not follow the bars: what was scrolled must not be counted in it
+  Scroll.HorzScrollBar.Position := 0;
+  Scroll.VertScrollBar.Position := 0;
+  // a picture that fits needs no bars, and they would take room from it
+  Scroll.AutoScroll := cbZoom.ItemIndex <> 0;
   case cbZoom.ItemIndex of
     0: scale := Min(Max(50, Scroll.ClientWidth) / w, Max(50, Scroll.ClientHeight) / h);
     2: scale := 2;
@@ -1157,9 +1429,20 @@ begin
   end;
   w := Max(1, Round(w * scale));
   h := Max(1, Round(h * scale));
-  View.SetBounds(Max(0, (Scroll.ClientWidth - w) div 2) - Scroll.HorzScrollBar.Position,
-    Max(0, (Scroll.ClientHeight - h) div 2) - Scroll.VertScrollBar.Position, w, h);
+  View.SetBounds(Max(0, (Scroll.ClientWidth - w) div 2), Max(0, (Scroll.ClientHeight - h) div 2), w, h);
+  if Scroll.AutoScroll then begin
+    Scroll.InvalidatePreferredSize;     // the size of before would limit the position
+    Scroll.UpdateScrollbars;
+    Scroll.HorzScrollBar.Position := Max(0, Round(x * w - Scroll.ClientWidth / 2));
+    Scroll.VertScrollBar.Position := Max(0, Round(y * h - Scroll.ClientHeight / 2));
+  end;
   View.Invalidate;
+end;
+
+// also when the row above it takes more or less room
+procedure TNoiseWindow.ScrollResize(Sender: TObject);
+begin
+  if cbZoom.ItemIndex = 0 then ZoomChange(Sender);
 end;
 
 procedure TNoiseWindow.ViewPaint(Sender: TObject);
@@ -1170,7 +1453,7 @@ var
   var
     r: TRect;
   begin
-    if (cbWhere.ItemIndex <> Ord(twZone)) or not FZone.Used then exit;
+    if not ZoneSeen or not FZone.Used then exit;
     r := FZone.GetRect(View.Width, View.Height);
     View.Canvas.Brush.Style := bsClear;
     // seen on any colour
@@ -1190,8 +1473,11 @@ begin
     View.Canvas.FillRect(0, 0, View.Width, View.Height);
     exit;
   end;
+  // smaller: every pixel counts; larger: they are seen one by one
+  SmoothPictures(View.Canvas, View.Width < FResult.Width);
   View.Canvas.StretchDraw(Rect(0, 0, View.Width, View.Height), FResult);
   if not chkCompare.Checked or not FHasOriginal then begin
+    SmoothPictures(View.Canvas, false);
     DrawZone;
     exit;
   end;
@@ -1200,6 +1486,7 @@ begin
   line := Round(cut * View.Width / FOriginal.Width);
   if cut > 0 then
     View.Canvas.CopyRect(Rect(0, 0, line, View.Height), FOriginal.Canvas, Rect(0, 0, cut, FOriginal.Height));
+  SmoothPictures(View.Canvas, false);
   View.Canvas.Pen.Color := clWhite;
   View.Canvas.Line(line, 0, line, View.Height);
   DrawZone;
@@ -1207,9 +1494,10 @@ end;
 
 procedure TNoiseWindow.ViewMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 begin
-  if (cbWhere.ItemIndex = Ord(twZone)) and (Button = mbLeft) and (FResult.Width > 0)
+  if ZoneSeen and (Button = mbLeft) and (FResult.Width > 0)
     and not (chkCompare.Checked and FHasOriginal and (Abs(X - FSplit * View.Width) <= Scale96ToForm(6))) then begin
     FDrawing := true;
+    FZoneBefore := FZone;
     FStartPoint := Point(X, Y);
     exit;
   end;
@@ -1221,11 +1509,16 @@ begin
   if not FDrawing then exit;
   FDrawing := false;
   if (Abs(X - FStartPoint.X) >= 4) and (Abs(Y - FStartPoint.Y) >= 4) then begin
-    FNoise.Zone := Drawn(X, Y);
-    WaitForUser;
-  end;
+    FZone := Drawn(X, Y);
+    StopChoice;
+    if FNoise.Zone.Used then begin
+      FNoise.Zone := FZone;
+      WaitForUser;
+    end;
+    ShowIdle;
+  end
   // a click changes nothing
-  FZone := FNoise.Zone;
+  else FZone := FZoneBefore;
   ShowSettings;
   View.Invalidate;
 end;

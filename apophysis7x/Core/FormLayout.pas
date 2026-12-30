@@ -13,7 +13,7 @@ unit FormLayout;
 interface
 
 uses
-  Classes, Controls, Forms, Registry;
+  Classes, Controls, Forms, Graphics, Registry;
 
 const
   // around the pictures, dark whatever the theme (also in the form files, as 3025447)
@@ -49,6 +49,8 @@ function WindowPPI: integer;
 function ScaledSize(size: integer): integer;
 // in the group boxes, what is bound to the right side goes back inside when the borders are thicker
 procedure KeepInside(form: TCustomForm);
+// a picture drawn smaller than it is: with the mean of its pixels, and not with some of them
+procedure SmoothPictures(canvas: TCanvas; smooth: boolean);
 
 implementation
 
@@ -58,6 +60,11 @@ uses
 const
   MARGIN = 6;
   SCROLLING = $5C011;     // the tag of the boxes made by MakeScrollable
+
+procedure SmoothPictures(canvas: TCanvas; smooth: boolean);
+begin
+  if smooth then canvas.AntialiasingMode := amOn else canvas.AntialiasingMode := amOff;
+end;
 
 function WindowPPI: integer;
 begin
