@@ -11,7 +11,7 @@ uses
   varBlurPixelize, varFalloff2, varRectangles, varSplits, varSeparation, varBipolar, varLoonie, varEscher, varScry,
   varNGon, varFoci, varLazysusan, varMobius, varCrop, varElliptic, varWaves2, varAuger, varPreSpherical,
   varPreSinusoidal, varPreDisc, varPreBwraps, varPreCrop, varPreFalloff2, varPostBwraps, varPostCurl, varPostCurl3D,
-  varPostCrop, varPostFalloff2;
+  varPostCrop, varPostFalloff2, varClassic;
 type
   TReport = class(TInterfacedObject, ITestListener)
     Bad: Integer;

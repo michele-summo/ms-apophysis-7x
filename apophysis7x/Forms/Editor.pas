@@ -30,7 +30,7 @@ unit Editor;
 interface
 
 uses
-  LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Graphics, Controls, Forms, FormLayout, Dialogs,
+  VariationGroups, LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Graphics, Controls, Forms, FormLayout, Dialogs,
   ExtCtrls, StdCtrls, ComCtrls, Math, Menus, ToolWin, Registry,
   Grids, ValEdit, Buttons, ImgList, Types,  StrUtils , Curves,
   ControlPoint, XForm, cmap, CustomDrawControl,
@@ -479,12 +479,22 @@ type
     // as if the mouse were on it; -1 = none
     procedure HighlightTriangle(n: integer);
   private
+    FVariationRow: array of integer;     // the row of each variation in its list
+    FVariationOfRow: array of integer;   // -1 - group for the title of a group
+    FGroupClosed: array[0..OTHER_VARIATIONS] of boolean;
     FVariableRow: array of integer;      // the row of each parameter in the list
     FRowHead: array of integer;          // see HeadOfRow
     FCanRandomize: array of boolean;     // for each variation
     FPressedHead: integer;               // row of the button held down, 0 = none
     procedure FillVariables;
     function HeadOfRow(row: integer): integer;
+    procedure FillVariations;
+    function VariationOfRow(row: integer): integer;
+    function GroupOfRow(row: integer): integer;
+    procedure ToggleGroup(group: integer);
+    procedure DrawGroup(ACol, ARow: integer; const place: TRect; State: TGridDrawState);
+    procedure VEVarsSelectEditor(Sender: TObject; ACol, ARow: Integer; var Editor: TWinControl);
+    procedure VEVarsKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure RandomizeVariables(variation: integer);
     procedure PressRandom(row: integer);
     procedure ShowRandomHint(const cell: TGridCoord);
@@ -1016,7 +1026,7 @@ begin
       if v <> VarsCache[i] then
       begin
         VarsCache[i]:=v;
-        VEVars.Cells[1, i + 1] := Format('%.6g', [v]);
+        VEVars.Cells[1, FVariationRow[i]] := Format('%.6g', [v]);
       end;
     end;
 
@@ -2087,10 +2097,7 @@ begin
   TriangleView.OnExit       := TriangleViewExit;
   TriangleView.OnMouseLeave := TriangleViewmouseLeave;
 
-  for i:= 0 to NRVAR - 1 do begin
-    vn := Varnames(i);
-    VEVars.InsertRow(vn, '0', True);
-  end;
+  FillVariations;
   FillVariables;
 
   cbXaosOf.Items.Add(TextByKey('editor-tab-chaos-transforms'));
@@ -3707,7 +3714,8 @@ var
   i: integer;
   NewVal, OldVal: double;
 begin
-  i := VEVars.Row - 1;
+  i := VariationOfRow(VEVars.Row);
+  if i < 0 then exit;
   OldVal := Round6(cp.xform[SelectedTriangle].GetVariation(i));
   try
     NewVal := Round6(StrToFloat(VEVars.Values[VarNames(i)]));
@@ -3805,6 +3813,11 @@ begin
 
     varDragIndex := cell.Y-1;
 
+    if (Sender = VEVars) and (GroupOfRow(cell.Y) >= 0) then begin
+      if VEVars.Row <> cell.Y then VEVars.Row := cell.Y;
+      ToggleGroup(GroupOfRow(cell.Y));
+      exit;
+    end;
     if (Sender = vleVariables) and (HeadOfRow(cell.Y) >= 0) then begin
       // the head of a variation: only its button does something
       if vleVariables.Row <> cell.Y then vleVariables.Row := cell.Y;
@@ -3825,8 +3838,10 @@ begin
     varDragPos:=0;
     varMM := false;
     SetCaptureControl(TValueListEditor(Sender));
-    if Sender = VEVars then
-      varDragValue := cp.xform[SelectedTriangle].GetVariation(varDragIndex)
+    if Sender = VEVars then begin
+      varDragIndex := VariationOfRow(cell.Y);
+      varDragValue := cp.xform[SelectedTriangle].GetVariation(varDragIndex);
+    end
     else if Sender = vleVariables then
       cp.xform[SelectedTriangle].GetVariable(vleVariables.Keys[varDragIndex+1], varDragValue)
     else Assert(false);
@@ -3844,6 +3859,7 @@ begin
   cell := TValueListEditor(Sender).MouseCoord(x, y);
   if Sender = vleVariables then ShowRandomHint(cell);
   if (Sender = vleVariables) and (HeadOfRow(cell.Y) >= 0) then vleVariables.Cursor := crDefault
+  else if (Sender = VEVars) and (GroupOfRow(cell.Y) >= 0) then VEVars.Cursor := crDefault
   else if (cell.Y > 0) and (cell.X = 0) then TValueListEditor(Sender).Cursor := crHandPoint
   else TValueListEditor(Sender).Cursor := crDefault;
 
@@ -3921,6 +3937,10 @@ begin
   assert(n >= 0);
   assert(n < TValueListEditor(Sender).rowCount);
   if (Sender = vleVariables) and (HeadOfRow(n + 1) >= 0) then exit;
+  if Sender = VEVars then begin
+    n := VariationOfRow(n + 1);
+    if n < 0 then exit;
+  end;
 
   //changed := false;
   if (SelectedTriangle < 0) or (SelectedTriangle > High(cp.xform)) then
@@ -4616,6 +4636,104 @@ begin
   chkCollapseVariablesClick(nil);
 end;
 
+// The rows of the variations: each group has its title, that opens and closes it
+procedure TEditForm.FillVariations;
+var
+  i, n: integer;
+begin
+  SetLength(FVariationRow, NRVAR);
+  SetLength(FVariationOfRow, 1);
+  FVariationOfRow[0] := 0;
+  for i in GroupedVariations do begin
+    n := Length(FVariationOfRow);
+    SetLength(FVariationOfRow, n + 1);
+    FVariationOfRow[n] := i;
+    if i < 0 then VEVars.InsertRow(VariationGroupName(-1 - i), '', True)
+    else begin
+      VEVars.InsertRow(Varnames(i), '0', True);
+      FVariationRow[i] := n;
+    end;
+  end;
+  VEVars.OnSelectEditor := VEVarsSelectEditor;
+  VEVars.OnKeyDown := VEVarsKeyDown;
+end;
+
+// -1 for the titles
+function TEditForm.VariationOfRow(row: integer): integer;
+begin
+  if (row >= 1) and (row <= High(FVariationOfRow)) then Result := Max(-1, FVariationOfRow[row]) else Result := -1;
+end;
+
+// -1 for the variations
+function TEditForm.GroupOfRow(row: integer): integer;
+begin
+  if (row >= 1) and (row <= High(FVariationOfRow)) then Result := Max(-1, -1 - FVariationOfRow[row]) else Result := -1;
+end;
+
+procedure TEditForm.ToggleGroup(group: integer);
+begin
+  FGroupClosed[group] := not FGroupClosed[group];
+  chkCollapseVariationsClick(nil);
+  VEVars.Invalidate;
+end;
+
+procedure TEditForm.DrawGroup(ACol, ARow: integer; const place: TRect; State: TGridDrawState);
+var
+  c: TCanvas;
+  s: string;
+  side, x, y, i, used, right: integer;
+begin
+  c := VEVars.Canvas;
+  if VEVars.Row = ARow then c.Brush.Color := clHighlight else c.Brush.Color := clBtnFace;
+  c.FillRect(place);
+  if VEVars.Row = ARow then c.Font.Color := clHighlightText else c.Font.Color := clBtnText;
+  // the title goes on over both the columns
+  x := place.Left + Scale96ToForm(4);
+  if ACol = 1 then x := x - VEVars.ColWidths[0];
+  y := (place.Top + place.Bottom) div 2;
+  side := Scale96ToForm(4);
+  if ACol = 0 then begin
+    c.Pen.Color := c.Font.Color;
+    c.Brush.Color := c.Font.Color;
+    if FGroupClosed[GroupOfRow(ARow)] and (Trim(txtSearchBox.Text) = '') then
+      c.Polygon([Point(x + side div 2, y - side), Point(x + side div 2, y + side), Point(x + side div 2 + side, y)])
+    else c.Polygon([Point(x, y - side div 2), Point(x + 2 * side, y - side div 2), Point(x + side, y - side div 2 + side)]);
+    if VEVars.Row = ARow then c.Brush.Color := clHighlight else c.Brush.Color := clBtnFace;
+  end;
+  right := place.Right;
+  if ACol = 1 then begin
+    // how many of them the transform uses
+    used := 0;
+    if (SelectedTriangle >= 0) and (SelectedTriangle <= High(cp.xform)) then
+      for i := ARow + 1 to High(FVariationOfRow) do begin
+        if FVariationOfRow[i] < 0 then break;
+        if cp.xform[SelectedTriangle].GetVariation(FVariationOfRow[i]) <> 0 then inc(used);
+      end;
+    if used > 0 then begin
+      s := '(' + IntToStr(used) + ')';
+      right := place.Right - c.TextWidth(s) - Scale96ToForm(4);
+      c.TextRect(place, right, (place.Top + place.Bottom - c.TextHeight(s)) div 2, s);
+    end;
+  end;
+  s := VEVars.Cells[0, ARow];
+  c.Font.Style := [fsBold];
+  c.TextRect(Types.Rect(place.Left, place.Top, right, place.Bottom), x + 2 * side + Scale96ToForm(4), (place.Top + place.Bottom - c.TextHeight(s)) div 2, s);
+  c.Font.Style := [];
+end;
+
+procedure TEditForm.VEVarsSelectEditor(Sender: TObject; ACol, ARow: Integer; var Editor: TWinControl);
+begin
+  if GroupOfRow(ARow) >= 0 then Editor := nil;
+end;
+
+// space or Enter on the title of a group: it opens or closes
+procedure TEditForm.VEVarsKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+begin
+  if (GroupOfRow(VEVars.Row) < 0) or not (Key in [VK_SPACE, VK_RETURN]) then exit;
+  Key := 0;
+  ToggleGroup(GroupOfRow(VEVars.Row));
+end;
+
 // The rows of the list: before the parameters of each variation there is its name, with the button for random values
 procedure TEditForm.FillVariables;
 var
@@ -5211,10 +5329,16 @@ procedure TEditForm.VEVarsDrawCell(Sender: TObject; ACol, ARow: Integer;
 var
   supports3D, supportsDC : boolean;
   col : TColor; frect : TRect;
+  vari: integer;
 begin
-  if (ARow > NRLOCVAR) and not (gdSelected in	State) then
+  if GroupOfRow(ARow) >= 0 then begin
+    DrawGroup(ACol, ARow, Rect, State);
+    exit;
+  end;
+  vari := VariationOfRow(ARow);
+  if (vari >= NRLOCVAR) and not (gdSelected in	State) then
   begin
-    if Arow > NumBuiltinVars then
+    if vari >= NumBuiltinVars then
       col := $e0ffff
     else
       col := $ffe0e0;
@@ -5226,7 +5350,7 @@ begin
     VEVars.Canvas.Font.Name := 'Arial';
     VEVars.Canvas.Font.Size := 5;
 
-    VarSupports(Arow - 1, supports3D, supportsDC);
+    VarSupports(vari, supports3D, supportsDC);
 
     frect.Left := Rect.Right - Scale96ToForm(12);
     frect.Right := Rect.Right;
@@ -6061,16 +6185,30 @@ end;
 // the unused variations and those that are not looked for have no height: with a negative one the grid gives the usual
 procedure TEditForm.chkCollapseVariationsClick(Sender: TObject);
 var
-  i, h: integer;
+  i, h, group: integer;
   s: string;
+  some: boolean;
 begin
+  if Length(FVariationOfRow) = 0 then exit;
   s := LowerCase(Trim(txtSearchBox.Text));
   VEVars.BeginUpdate;
   try
-    for i := 1 to VEVars.RowCount - 1 do begin
+    // from the last one: a title is there if something is there under it
+    some := false;
+    for i := VEVars.RowCount - 1 downto 1 do begin
       h := VEVars.DefaultRowHeight;
-      if chkCollapseVariations.Checked and (StrToFloatDef(VEVars.Cells[1, i], 1) = 0) then h := 0;
-      if (s <> '') and (Pos(s, LowerCase(VEVars.Cells[0, i])) = 0) then h := 0;
+      group := GroupOfRow(i);
+      if group >= 0 then begin
+        if not some then h := 0;
+        some := false;
+      end
+      else begin
+        if chkCollapseVariations.Checked and (StrToFloatDef(VEVars.Cells[1, i], 1) = 0) then h := 0;
+        if (s <> '') and (Pos(s, LowerCase(VEVars.Cells[0, i])) = 0) then h := 0;
+        some := some or (h > 0);
+        // who looks for a name wants to see it
+        if (s = '') and FGroupClosed[GroupOfVariation(Varnames(VariationOfRow(i)))] then h := 0;
+      end;
       if VEVars.RowHeights[i] <> h then VEVars.RowHeights[i] := h;
     end;
     if Sender <> nil then VEVars.TopRow := 1;

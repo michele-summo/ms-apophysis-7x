@@ -5,7 +5,7 @@ interface
 uses {$ifdef windows}Windows, {$endif}Classes, SysUtils, Registry, RndFlame, XFormMan, Math, ImgList, IntfGraphics, FPImage, TypInfo, Forms, FormLayout, Controls, StdCtrls, ComCtrls, Buttons, ExtCtrls, Menus, Graphics, LCLIntf, LCLType, ValEdit, Types, fpcunit, testregistry, ScanBuf, RenderStore,
   Main, Tracer, About, Adjust, Browser, Editor, FormExport, formPostProcess, FormRender, Fullscreen, ImageColoring,
   LoadTracker, Mutate, Options, Save, SavePreset, SplashForm, Template, Curves, Global, varGenericPlugin,
-  Translation, NoiseForm, ReactionForm, BackdropForm, BackdropPanel, BackdropFilter, ColorReactions, ControlPoint, Settings, testengine, NoiseReduction, NumberBox, ToneTuning, RenderingInterface, RenderingImplementation, Icons, ImageFormats, CpuLimit{$ifdef LCLQt5}, qt5{$endif};
+  Translation, NoiseForm, ReactionForm, BackdropForm, BackdropPanel, BackdropFilter, ColorReactions, ControlPoint, Settings, testengine, NoiseReduction, NumberBox, ToneTuning, RenderingInterface, RenderingImplementation, Icons, ImageFormats, CpuLimit{$ifdef LCLQt5}, qt5{$endif}, VariationGroups, CheckLst;
 type
   TErrorSink = class procedure Handle(Sender: TObject; E: Exception); end;
   TFormCase = class(TTestCase)
@@ -74,6 +74,7 @@ type
     procedure ListsFillTheirPage;
     procedure RandomValuesFromTheHead;
     procedure UnusedVariationsAreHidden;
+    procedure OptionsTurnOnAWholeGroup;
     procedure VariationTextIsReadable;
     procedure SavedPlaceFollowsTheScale;
   end;
@@ -1007,7 +1008,9 @@ begin
   EditForm.Show; EditForm.UpdateDisplay; Pump(100);
   try
     // ogni valore e' nella riga del suo nome
-    for k := 0 to NRVAR - 1 do AssertEquals(VarNames(k), EditForm.VEVars.Cells[0, k + 1]);
+    r := 0; for k in GroupedVariations do begin
+      Inc(r); if k < 0 then AssertEquals(VariationGroupName(-1 - k), EditForm.VEVars.Cells[0, r]) else AssertEquals(VarNames(k), EditForm.VEVars.Cells[0, r]); end;
+    AssertEquals(r + 1, EditForm.VEVars.RowCount);
     r := 0; last := -1;
     for k := 0 to GetNrVariableNames - 1 do begin
       Inc(r); if GetVariationIndexFromVariableNameIndex(k) <> last then begin
@@ -1068,19 +1071,44 @@ begin
   finally MainCp.Copy(cp); cp.Free; EditForm.UpdateDisplay; EditForm.PageControl.ActivePage := EditForm.tabVariations; EditForm.Close; end;
 end;
 
+procedure TTestEditor.OptionsTurnOnAWholeGroup;
+var l: TCheckListBox; g: TGroupedVariations; i, next: Integer; old: array of Boolean;
+begin
+  g := GroupedVariations; SetLength(old, NrVar); for i := 0 to NrVar - 1 do old[i] := Variations[i];
+  OptionsForm.Show; Pump(100); l := OptionsForm.clbVarEnabled; OptionsForm.Tabs.ActivePage := l.Parent as TTabSheet; Pump(100);
+  try
+    AssertEquals(Length(g), l.Items.Count);
+    for i := 0 to High(g) do if g[i] >= 0 then AssertEquals(VarNames(g[i]), Variations[g[i]], l.Checked[i]);
+    next := 1; while g[next] >= 0 do Inc(next);
+    l.Checked[0] := False; l.OnItemClick(l, 0); for i := 1 to next - 1 do AssertFalse(l.Checked[i]);
+    l.Checked[0] := True; l.OnItemClick(l, 0); for i := 1 to next - 1 do AssertTrue(l.Checked[i]);
+    l.Checked[2] := False; l.OnItemClick(l, 2); AssertTrue('una parte', l.State[0] = cbGrayed); Pump(100); Photograph(OptionsForm, '-groups');
+    l.Checked[2] := True; l.OnItemClick(l, 2); AssertTrue('tutto', l.State[0] = cbChecked);
+  finally OptionsForm.Close; for i := 0 to NrVar - 1 do Variations[i] := old[i]; end;
+end;
+
 procedure TTestEditor.UnusedVariationsAreHidden;
-var i, used, shown: Integer;
+var i, used, shown, titles, all: Integer; ed: TValueListEditor; area: TRect;
   procedure Count;
   var k: Integer;
   begin
-    shown := 0; for k := 1 to EditForm.VEVars.RowCount - 1 do if EditForm.VEVars.RowHeights[k] > 0 then Inc(shown);
+    shown := 0; titles := 0;
+    for k := 1 to EditForm.VEVars.RowCount - 1 do if EditForm.VEVars.RowHeights[k] > 0 then
+      if EditForm.VEVars.Cells[1, k] = '' then Inc(titles) else Inc(shown);
   end;
 begin
   EditForm.Show; EditForm.UpdateDisplay; EditForm.PageControl.ActivePage := EditForm.tabVariations; Pump(100);
   used := 0; for i := 0 to NRVAR - 1 do if MainCp.xform[EditForm.cbTransforms.ItemIndex].GetVariation(i) <> 0 then Inc(used);
   AssertTrue(used > 0);
   try
-    Count; AssertEquals('tutte', NRVAR, shown);
+    Count; AssertEquals('tutte', NRVAR, shown); all := titles; AssertTrue(all >= 10); Photograph(EditForm, '-groups');
+    // un clic sul titolo chiude il gruppo, un altro lo riapre; chi cerca un nome lo trova anche li'
+    ed := EditForm.VEVars; area := ed.CellRect(0, 1);
+    EditForm.VEVarsMouseDown(ed, mbLeft, [], area.Left + 5, area.Top + 3); EditForm.VEVarsMouseUp(ed, mbLeft, [], area.Left + 5, area.Top + 3); Pump(50);
+    Count; AssertTrue('chiuso', (shown < NRVAR) and (shown > NRVAR - 60)); AssertEquals(all, titles); Photograph(EditForm, '-closed');
+    EditForm.txtSearchBox.Text := 'linear'; Pump(50); Count; AssertTrue('si trova', ed.RowHeights[2] + ed.RowHeights[ed.Cols[0].IndexOf('linear')] > 0); AssertTrue((shown > 0) and (titles < all)); EditForm.txtSearchBox.Text := '';
+    EditForm.VEVarsMouseDown(ed, mbLeft, [], area.Left + 5, area.Top + 3); EditForm.VEVarsMouseUp(ed, mbLeft, [], area.Left + 5, area.Top + 3); Pump(50);
+    Count; AssertEquals('riaperto', NRVAR, shown);
     EditForm.chkCollapseVariations.Checked := True; Pump(100); Count; AssertEquals('solo quelle usate', used, shown);
     Photograph(EditForm, '-used');
     EditForm.chkCollapseVariations.Checked := False; EditForm.txtSearchBox.Text := 'SPHER'; Pump(100); Count;

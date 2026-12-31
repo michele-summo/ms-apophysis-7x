@@ -21,6 +21,7 @@ typedef struct
 {
 		double hole_a;
 		int hole_inside;
+		double hole_radius;   /* the plugin of 2010 had only this: weight * radius with hole_a = 0 */
 } Variables;
 
 #define _USE_MATH_DEFINES
@@ -32,7 +33,8 @@ APO_PLUGIN("hole");
 // Define the Variables
 APO_VARIABLES(
 	VAR_REAL(hole_a, 1.0),
-	VAR_INTEGER_RANGE( hole_inside, 0, 1, 0)
+	VAR_INTEGER_RANGE( hole_inside, 0, 1, 0),
+	VAR_REAL(hole_radius, 1.0)
 );
 
 // You must call the argument "vp".
@@ -55,7 +57,7 @@ int PluginVarCalc(Variation* vp)
 	*/
 	
 	double a = atan2(FTy, FTx);
-	double delta = pow( a/M_PI + 1.0, VAR(hole_a));
+	double delta = VAR(hole_radius) * pow( a/M_PI + 1.0, VAR(hole_a));
 	double r;
 	
 	if(VAR(hole_inside))
@@ -117,7 +119,7 @@ int PluginVarCalc(Variation* vp)
 #ifdef APO_RANDOMIZE
 APO_RANDOMIZE
 {
-    VAR(hole_a) = RND(0, 3); VAR(hole_inside) = RND_OR(0.25, 1, 0);
+    VAR(hole_a) = RND(0, 3); VAR(hole_inside) = RND_OR(0.25, 1, 0); VAR(hole_radius) = RND(0.4, 1.8);
     return TRUE;
 }
 #endif

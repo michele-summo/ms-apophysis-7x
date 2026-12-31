@@ -26,9 +26,8 @@ int PluginVarPrepare(Variation* vp)
 	VAR(petx) = MIN(
               VAR(bwrands_minpetals),
               VAR(bwrands_maxpetals));
-	VAR(pety) = ABS2((
-              VAR(bwrands_maxpetals) - 
-              VAR(bwrands_minpetals) ));
+	// not with ABS2: SGN has no brackets, so every negative difference became -1, and then there was a division by 0
+	VAR(pety) = abs(VAR(bwrands_maxpetals) - VAR(bwrands_minpetals));
     // if (VAR(pety) >= EPS) VAR(pety) += 1;
 	
     return TRUE; // Always return TRUE.

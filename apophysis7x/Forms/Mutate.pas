@@ -118,7 +118,7 @@ var
 implementation
 
 uses
-  Main, Global, Registry, Editor, Adjust, XFormMan;
+  VariationGroups, Main, Global, Registry, Editor, Adjust, XFormMan;
 
 {$R *.lfm}
 
@@ -389,9 +389,9 @@ begin
 	mnuBack.Caption := TextByKey('mutation-previous');
   cmbTrend.Items.clear;
   cmbTrend.AddItem(TextByKey('mutation-randomtrend'), Tobject(vRandom));
-  for i:= 0 to NRVAR -1 do begin
-    cmbTrend.AddItem(varnames(i), Tobject(i));
-  end;
+  for i in GroupedVariations do
+    if i < 0 then cmbTrend.AddItem('- ' + VariationGroupName(-1 - i) + ' -', TObject(PtrInt(i)))
+    else cmbTrend.AddItem(varnames(i), TObject(PtrInt(i)));
 
   bm := TBitMap.Create;
   case MutatePrevQual of
@@ -565,6 +565,8 @@ procedure TMutateForm.cmbTrendChange(Sender: TObject);
 var
   i: integer;
 begin
+  // the title of a group stands for its first variation
+  if PtrInt(cmbTrend.Items.Objects[cmbTrend.ItemIndex]) < 0 then cmbTrend.ItemIndex := cmbTrend.ItemIndex + 1;
   for i := 1 to 8 do begin
     cps[i].SetVariation(TVariation(cmbTrend.Items.Objects[cmbTrend.ItemIndex]));
   end;

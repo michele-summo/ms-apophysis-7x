@@ -2,12 +2,14 @@
 unit testplugins;
 {$mode delphi}{$H+}
 interface
-uses Classes, SysUtils, Math, Generics.Collections, fpcunit, testregistry, ControlPoint, XForm, XFormMan, BaseVariation, Global, varGenericPlugin;
+uses Classes, SysUtils, Math, Generics.Collections, fpcunit, testregistry, ControlPoint, XForm, XFormMan, BaseVariation, Global, varGenericPlugin, VariationGroups, Main;
 type
   TTestPluginSet = class(TTestCase)
   published
     procedure EveryLibraryIsLoaded;
     procedure NamesAreUnique;
+    procedure EveryVariationHasItsGroup;
+    procedure ClassicVariationsFollowTheFormulas;
     procedure PluginsLoadWhenUsed;
     procedure PluginsLoadFromAnotherThread;
     procedure RandomPluginsLoadAtStart;
@@ -15,6 +17,8 @@ type
     procedure UnusableFileIsReportedOnce;
     procedure RandomValuesMakeSense;
     procedure RandomValuesAreOptional;
+    procedure OldHoleIsConverted;      // usa un plugin: dopo quelli che li contano
+    procedure PetalsInAnyOrder;
   end;
   TPluginCase = class(TTestCase)
   private
@@ -45,6 +49,96 @@ begin
     l.Sorted := True; l.Duplicates := dupError;
     for i := 0 to NrVar - 1 do begin AssertTrue('nome vuoto', VarNames(i) <> ''); l.Add(VarNames(i)); end;
   finally l.Free; end;
+end;
+
+procedure TTestPluginSet.EveryVariationHasItsGroup;
+var i, n, g: Integer; seen: array of Boolean; l: TGroupedVariations;
+begin
+  l := GroupedVariations; SetLength(seen, NrVar); n := 0; g := -1;
+  for i in l do if i < 0 then begin AssertTrue('gruppi in ordine', -1 - i > g); g := -1 - i; AssertTrue(VariationGroupName(g) <> ''); end
+    else begin AssertFalse(VarNames(i), seen[i]); seen[i] := True; Inc(n); AssertEquals(VarNames(i), g, GroupOfVariation(VarNames(i)));
+      AssertTrue(VarNames(i) + ' non ha un gruppo', g <> OTHER_VARIATIONS); end;
+  AssertEquals('ci sono tutte', NrVar, n);
+  AssertEquals(OTHER_VARIATIONS, GroupOfVariation('mai_vista')); AssertEquals(GroupOfVariation('julian'), GroupOfVariation('post_julian'));
+end;
+
+// quelle di Apophysis 2.09, su un triangolo che non e' quello di partenza: alcune usano i suoi numeri
+procedure TTestPluginSet.ClassicVariationsFollowTheFormulas;
+const w = 0.8; c = 0.3; d = 1.1; e = 0.7; f = -0.4;
+var cp: TControlPoint;
+  procedure One(const name: string; tx, ty, x, y: Double; other: Boolean = False);
+  var k, v: Integer; p: TCPpoint; ix, iy: Double;
+  begin
+    v := GetVariationIndex(name); AssertTrue(name + ' manca', v >= 0);
+    for k := 0 to NrVar - 1 do cp.xform[0].SetVariation(k, 0); cp.xform[0].SetVariation(v, w);
+    cp.xform[0].c[0, 0] := 1; cp.xform[0].c[0, 1] := 0; cp.xform[0].c[1, 0] := c; cp.xform[0].c[1, 1] := d; cp.xform[0].c[2, 0] := e; cp.xform[0].c[2, 1] := f;
+    cp.xform[0].Prepare;
+    iy := (ty - f) / d; ix := tx - e - c * iy;       // il triangolo porta questo punto in (tx, ty)
+    p.x := ix; p.y := iy; p.z := 0; p.c := 0; cp.xform[0].NextPoint(p);
+    if other and (Abs(p.x - w * x) > 1e-9) then begin x := -x; y := -y; end;     // julia: una delle due radici, a caso
+    AssertEquals(name + ' x', w * x, p.x, 1e-9); AssertEquals(name + ' y', w * y, p.y, 1e-9);
+  end;
+  procedure All(x, y: Double);
+  var r, a, t, dx: Double; v: Double;
+  begin
+    r := Sqrt(x * x + y * y); a := ArcTan2(x, y);
+    One('heart', x, y, r * Sin(r * a), -r * Cos(r * a));
+    One('julia', x, y, Sqrt(r) * Cos(a / 2), Sqrt(r) * Sin(a / 2), True);
+    One('bent', x, y, IfThen(x < 0, 2 * x, x), IfThen(y < 0, y / 2, y));
+    One('waves', x, y, x + c * Sin(y / (e * e)), y + d * Sin(x / (f * f)));
+    One('popcorn', x, y, x + e * Sin(Tan(3 * y)), y + f * Sin(Tan(3 * x)));
+    One('exponential', x, y, Exp(x - 1) * Cos(Pi * y), Exp(x - 1) * Sin(Pi * y));
+    One('power', x, y, Power(r, x / r) * y / r, Power(r, x / r) * x / r);
+    One('cosine', x, y, Cos(Pi * x) * Cosh(y), -Sin(Pi * x) * Sinh(y));
+    dx := e * e; t := 2 * r - dx * (2 * Int((r / dx + 1) / 2) + r);
+    One('rings', x, y, t * y / r, t * x / r);
+    dx := Pi * e * e; if Frac((a + f) / dx) > 0.5 then t := a - dx / 2 else t := a + dx / 2;
+    One('fan', x, y, r * Cos(t), r * Sin(t));
+    One('sinq', x, y, Sin(x) * Cosh(y), Cos(x) * Sinh(Abs(y)) * Sign(y));
+    v := 0.4; cp.xform[0].SetVariable('blob_low', v); v := 1.2; cp.xform[0].SetVariable('blob_high', v); v := 3; cp.xform[0].SetVariable('blob_waves', v);
+    t := 0.4 + 0.8 * (0.5 + 0.5 * Sin(3 * a)); One('blob', x, y, t * x, t * y);
+    v := 0.5; cp.xform[0].SetVariable('perspective_angle', v); v := 2; cp.xform[0].SetVariable('perspective_dist', v);
+    t := 2 / (2 - y * Sin(Pi / 4)); One('perspective', x, y, x * t, y * Cos(Pi / 4) * t);
+  end;
+begin
+  cp := TControlPoint.Create;
+  try cp.xform[0].density := 1; All(0.37, 0.61); All(-0.9, 0.25); All(0.5, -1.3); All(-0.2, -0.45);
+  finally cp.Free; end;
+end;
+
+// il plugin del 2010 aveva solo il raggio, e il peso valeva anche per quello
+procedure TTestPluginSet.OldHoleIsConverted;
+  procedure One(const what: string; x, y, radius: Double);
+  var cp: TControlPoint; p: TCPpoint; r: Double;
+  begin
+    cp := TControlPoint.Create;
+    try
+      MainForm.ParseXML(cp, '<flame name="a" size="100 100" center="0 0" scale="25" background="0 0 0" brightness="4" gamma="4">' +
+        '<xform weight="1" color="0" ' + what + ' coefs="1 0 0 1 0 0"/></flame>', True);
+      cp.Prepare; cp.xform[0].Prepare; p.x := x; p.y := y; p.z := 0; p.c := 0; r := Sqrt(x * x + y * y); cp.xform[0].NextPoint(p);
+      AssertEquals(what, radius * x / r, p.x, 1e-9); AssertEquals(what, radius * y / r, p.y, 1e-9);
+    finally cp.Free; end;
+  end;
+begin
+  if GetVariationIndex('hole') < 0 then exit;
+  One('hole="0.5" hole_radius="0.6"', 0.3, 0.4, 0.5 * (0.5 + 0.6));
+  One('hole="0.5" hole_radius="0.6"', -0.3, -0.4, 0.5 * (0.5 + 0.6));
+  One('hole="0.5" hole_a="0" hole_inside="0" hole_radius="0.6"', 0.3, 0.4, 0.5 * 0.5 + 0.6);      // salvato da noi: resta com'e'
+  One('hole="0.5" hole_a="0" hole_inside="0"', 0.3, 0.4, 0.5 * 0.5 + 1);
+end;
+
+// col minimo piu' grande del massimo bwrands divideva per zero
+procedure TTestPluginSet.PetalsInAnyOrder;
+var cp: TControlPoint; i, v: Integer; d: Double; p: TCPpoint;
+begin
+  v := GetVariationIndex('bwrands'); if v < 0 then exit;
+  cp := TControlPoint.Create;
+  try
+    cp.xform[0].density := 1; cp.xform[0].SetVariation(0, 0); cp.xform[0].SetVariation(v, 1);
+    d := 7; cp.xform[0].SetVariable('bwrands_minpetals', d); d := 3; cp.xform[0].SetVariable('bwrands_maxpetals', d);
+    d := 0; cp.xform[0].SetVariable('bwrands_loonie_chance', d); d := 1; cp.xform[0].SetVariable('bwrands_petals_chance', d); cp.xform[0].Prepare;
+    for i := 0 to 400 do begin p.x := i / 100 - 2; p.y := i / 57 - 3; p.z := 0; p.c := 0; cp.xform[0].NextPoint(p); AssertFalse(IsNan(p.x) or IsNan(p.y)); end;
+  finally cp.Free; end;
 end;
 
 // I test di questo insieme girano prima di quelli dei singoli plugin: nessuno e' ancora stato usato

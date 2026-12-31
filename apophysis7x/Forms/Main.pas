@@ -168,8 +168,6 @@ type
     mnuSaveAllAs: TMenuItem;
     View1: TMenuItem;
     mnuRenderAll: TMenuItem;
-    mnuBuiltinVars: TMenuItem;
-    mnuPluginVars: TMenuItem;
     Thumbnails: TImageList;
     Image1: TImage;
     Splitter: TSplitter;
@@ -323,6 +321,7 @@ type
     procedure tbQualityBoxKeyPress(Sender: TObject; var Key: Char);
     procedure tbQualityBoxSet(Sender: TObject);
     procedure tbQualityBoxSelect(Sender: TObject);
+    procedure CheckVariation(item: TMenuItem);
     procedure ApplyQuality(const text: string; always: boolean);
     procedure ImageDblClick(Sender: TObject);
     procedure tbShowAlphaClick(Sender: TObject);
@@ -483,7 +482,7 @@ var
 implementation
 
 uses
-  Editor, Options, Settings, Template,
+  VariationGroups, Editor, Options, Settings, Template,
   Fullscreen, FormRender, Mutate, Adjust, Browser, Save, About, cmapdata,
   {$ifdef LCLqt5}qt5, qtwidgets,{$endif}
   FormExport, RndFlame, Tracer, Types, SplashForm, varGenericPlugin, ConsoleArgs, ColorReactions, ReactionForm, BackdropFilter, Icons, ImageFormats, RenderStore;
@@ -720,8 +719,6 @@ begin
 	mnuReportFlame.Caption := TextByKey('main-menu-flame-generatereport');
 	mnuVar.Caption := TextByKey('main-menu-variation-title');
 	mnuVRandom.Caption := TextByKey('main-menu-variation-random');
-	mnuBuiltinVars.Caption := TextByKey('main-menu-variation-builtin');
-	mnuPluginVars.Caption := TextByKey('main-menu-variation-plugins');
 	mnuView.Caption := TextByKey('main-menu-options-title');
 	mnuToolbar.Caption := TextByKey('main-menu-options-togglemaintoolbar');
 	mnuStatusBar.Caption := TextByKey('main-menu-options-togglestatusbar');
@@ -3505,7 +3502,7 @@ begin
         begin
         { Open *.ifs File }
           Variation := vLinear;
-          VarMenus[0].Checked := True;
+          CheckVariation(VarMenus[0]);
           StringToIFS(IFSStrings.Text);
           SetVariation(maincp);
           maincp.CalcBoundBox;
@@ -4962,6 +4959,15 @@ begin
         end;
       end;
 
+      // the plugin "hole" of 2010 had only the radius: a round hole as wide as the weight says
+      if (Attributes.Value('hole_radius') <> '') and (Attributes.Value('hole_a') = '') and (Attributes.Value('hole') <> '') then begin
+        d := StrToFloat(String(Attributes.Value('hole_radius'))) * StrToFloat(String(Attributes.Value('hole')));
+        SetVariable('hole_radius', d);
+        d := 0;
+        SetVariable('hole_a', d);
+        SetVariable('hole_inside', d);
+      end;
+
       // legacy variation/variable notation
       v := Attributes.Value('var1');
       if v <> '' then
@@ -5618,11 +5624,19 @@ procedure TMainForm.FillVariantMenu;
 var
   i: integer;
   s: string;
-  NewMenuItem : TMenuItem;
+  NewMenuItem, group: TMenuItem;
 begin
   SetLength(VarMenus, NrVar);
 
-  for i := 0 to NRVAR - 1 do begin
+  group := nil;
+  for i in GroupedVariations do begin
+    if i < 0 then begin
+      group := TMenuItem.Create(self);
+      group.Caption := VariationGroupName(-1 - i);
+      group.Name := 'varGroup' + IntToStr(-1 - i);
+      mnuVar.Add(group);
+      continue;
+    end;
     NewMenuItem := TMenuItem.Create(self);
     s := varnames(i);
     NewMenuItem.Caption    := uppercase(s[1]) + copy(s, 2, length(s)-1);
@@ -5633,18 +5647,25 @@ begin
     NewMenuItem.GroupIndex := 2;
     NewMenuItem.RadioItem  := True;
     VarMenus[i] := NewMenuItem;
-    if i < NumBuiltinVars then
-      mnuBuiltinVars.Add(NewMenuItem)
-    else
-      mnuPluginVars.Add(NewMenuItem);
+    group.Add(NewMenuItem);
   end;
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
 
+// only one in all the groups: each menu knows only its own
+procedure TMainForm.CheckVariation(item: TMenuItem);
+var
+  i: integer;
+begin
+  for i := 0 to High(VarMenus) do
+    if VarMenus[i] <> item then VarMenus[i].Checked := False;
+  item.Checked := True;
+end;
+
 procedure TMainForm.VariantMenuClick(Sender: TObject);
 begin
-  TMenuItem(Sender).Checked := True;
+  CheckVariation(TMenuItem(Sender));
   UpdateUndo;
   Variation := TVariation(TMenuItem(Sender).Tag);
   SetVariation(maincp);

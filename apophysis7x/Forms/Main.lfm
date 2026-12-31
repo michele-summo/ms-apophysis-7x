@@ -3176,14 +3176,6 @@ object MainForm: TMainForm
         Caption = '-'
         GroupIndex = 2
       end
-      object mnuBuiltinVars: TMenuItem
-        Caption = 'Built-in'
-        GroupIndex = 2
-      end
-      object mnuPluginVars: TMenuItem
-        Caption = 'Plugins'
-        GroupIndex = 2
-      end
     end
     object mnuView: TMenuItem
       Caption = 'Options'

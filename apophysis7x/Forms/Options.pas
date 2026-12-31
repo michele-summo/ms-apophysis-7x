@@ -26,7 +26,7 @@ unit Options;
 interface
 
 uses
-  LCLIntf, LCLType, WinCompat, Math, LMessages, SysUtils, Classes, Graphics, Controls, Forms, FormLayout, Dialogs,
+  VariationGroups, LCLIntf, LCLType, WinCompat, Math, LMessages, SysUtils, Classes, Graphics, Controls, Forms, FormLayout, Dialogs,
   StdCtrls, ComCtrls, ExtCtrls, Spin, Buttons, Registry, MaskEdit, CheckLst,
   MMSystem, Translation, RegexHelper, FileCtrl, StrUtils;
 
@@ -304,6 +304,9 @@ type
     procedure btnPluginPathClick(Sender: TObject);
 
   private
+    FVariationItems: TGroupedVariations;    // the variation of each item of the list
+    procedure ShowGroupChecks;
+    procedure clbVarEnabledItemClick(Sender: TObject; Index: integer);
     { Private declarations }
   public
     { Public declarations }
@@ -462,8 +465,9 @@ begin
 
   { Variations tab }
   //UnpackVariations(VariationOptions);
-  for i := 0 to NRVAR -1 do
-    clbVarEnabled.Checked[i] := Variations[i];
+  for i := 0 to High(FVariationItems) do
+    if FVariationItems[i] >= 0 then clbVarEnabled.Checked[i] := Variations[FVariationItems[i]];
+  ShowGroupChecks;
 
   { Gradient tab }
   grpGradient.ItemIndex := randGradient;
@@ -531,9 +535,10 @@ begin
   { Variations tab }
   { Get option values from controls. Disallow bad values }
   vars := false;
-  for i := 0 to NRVAR-1 do begin
-    Variations[i] := clbVarEnabled.Checked[i];
-    vars := vars or Variations[i];
+  for i := 0 to High(FVariationItems) do begin
+    if FVariationItems[i] < 0 then continue;
+    Variations[FVariationItems[i]] := clbVarEnabled.Checked[i];
+    vars := vars or clbVarEnabled.Checked[i];
   end;
 
   if vars = false then begin
@@ -750,7 +755,7 @@ procedure TOptionsForm.btnSetAllClick(Sender: TObject);
 var
   i: integer;
 begin
-  for i := 0 to NRVAR - 1 do
+  for i := 0 to High(FVariationItems) do
     clbVarEnabled.Checked[i] := True;
 end;
 
@@ -758,8 +763,55 @@ procedure TOptionsForm.btnClearAllClick(Sender: TObject);
 var
   i: integer;
 begin
-  for i := 0 to NRVAR - 1 do
+  for i := 0 to High(FVariationItems) do
     clbVarEnabled.Checked[i] := False;
+end;
+
+// the title of a group: all of it, nothing, or a part
+procedure TOptionsForm.ShowGroupChecks;
+var
+  i, title, count, on_: integer;
+
+  procedure Close;
+  begin
+    if title < 0 then exit;
+    if on_ = 0 then clbVarEnabled.State[title] := cbUnchecked
+    else if on_ = count then clbVarEnabled.State[title] := cbChecked
+    else clbVarEnabled.State[title] := cbGrayed;
+  end;
+
+begin
+  title := -1;
+  count := 0;
+  on_ := 0;
+  for i := 0 to High(FVariationItems) do
+    if FVariationItems[i] < 0 then begin
+      Close;
+      title := i;
+      count := 0;
+      on_ := 0;
+    end
+    else begin
+      inc(count);
+      if clbVarEnabled.Checked[i] then inc(on_);
+    end;
+  Close;
+end;
+
+procedure TOptionsForm.clbVarEnabledItemClick(Sender: TObject; Index: integer);
+var
+  i: integer;
+  all: boolean;
+begin
+  if (Index < 0) or (Index > High(FVariationItems)) then exit;
+  if FVariationItems[Index] < 0 then begin
+    all := clbVarEnabled.State[Index] <> cbUnchecked;
+    for i := Index + 1 to High(FVariationItems) do begin
+      if FVariationItems[i] < 0 then break;
+      clbVarEnabled.Checked[i] := all;
+    end;
+  end;
+  ShowGroupChecks;
 end;
 
 procedure TOptionsForm.txtMinNodesChange(Sender: TObject);
@@ -1005,9 +1057,11 @@ begin
   cbc64.Enabled := false;
   cbc64.Font.Color := clGrayText;  }
 
-  for i:= 0 to NRVAR - 1 do begin
-    clbVarEnabled.AddItem(varnames(i),nil);
-  end;
+  FVariationItems := GroupedVariations;
+  for i in FVariationItems do
+    if i < 0 then clbVarEnabled.AddItem(AnsiUpperCase(VariationGroupName(-1 - i)), nil)
+    else clbVarEnabled.AddItem(varnames(i), nil);
+  clbVarEnabled.OnItemClick := clbVarEnabledItemClick;
 end;
 
 procedure TOptionsForm.pnlCenterLineClick(Sender: TObject);
