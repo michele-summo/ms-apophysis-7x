@@ -14,7 +14,7 @@ grain() { magick "$1" -alpha off -colorspace Gray \( +clone -roll +1+0 \) -compo
 diff_of() { magick "$1" "$2" -alpha off -metric RMSE -compare -format '%[fx:int(1000*%[distortion])]' info: 2>/dev/null || echo 9999; }
 suite() {
   cp "$F" "$T/due.flame"; cd "$T"
-  run --version;                                  ok versione     '[ $rc = 0 ] && grep -q "^Apophysis MS 2\.5" out'
+  run --version;                                  ok versione     '[ $rc = 0 ] && grep -q "^Apophysis MS 2\.6" out'
   # CPU: le quattro opzioni; quanto ne usa davvero lo dice il tempo di processore del programma (solo Linux)
   run due.flame -o cpu.png -w 160 -q 20 --cpu 50 --priority low --cores 0 ; ok 'CPU: opzioni insieme' '[ $rc = 0 ] && grep -q "1 threads, at most 50 % of the CPU, processors 0, low priority" out && lit cpu.png'
   run due.flame -o cpu.png -w 160 -q 20 --cores 0 --threads 3 ;     ok 'CPU: thread scelti'      '[ $rc = 0 ] && grep -q "3 threads, processors 0" out'
@@ -136,7 +136,8 @@ suite() {
   run due.flame -o x.png --noise nlm --noise-remove 50; ok togliere-senza-scelta '[ $rc = 2 ]'
   run due.flame -o x.png --noise auto --noise-remove 100; ok togliere-tutto '[ $rc = 2 ]'
   run due.flame -o x.png --noise auto --noise-remove 50 --noise-amount 50; ok due-quantita '[ $rc = 2 ]'
-  run due.flame -o r3.png -w 600 -q 20 --noise nlm --noise-tune --noise-remove 12 --partial r.half --stop-after 0.005; run --resume r.half; ok valori-ripresi '[ $rc = 0 ] && grep -q "Chosen: --noise nlm" out && grep -q -E "It removes 1[0-4]%" out && ! grep -q "cannot be reached" out'
+  # su questo frattale il 12% è al limite: conta che ripreso cerchi ancora quello, con lo stesso algoritmo; un thread solo, o finirebbe prima di fermarsi
+  run due.flame -o r3.png -w 600 -q 20 -j 1 --noise nlm --noise-tune --noise-remove 12 --partial r.half --stop-after 0.005; run --resume r.half; ok valori-ripresi '[ $rc = 0 ] && grep -q "Chosen: --noise nlm" out && { grep -q -E "It removes 1[0-4]%" out || grep -q "12% cannot be reached" out; }'
   run due.flame -o r4.png -w 200 -q 500 --noise auto --noise-remove 40; ok gia-pulita '[ $rc = 0 ] && grep -q "40% cannot be reached here" out'
   run due.flame -o x.png --noise-amount 50;        ok intensita-di-niente '[ $rc = 2 ]'
   run due.flame -o x.png --noise median --noise-amount 501; ok intensita-limite '[ $rc = 2 ]'

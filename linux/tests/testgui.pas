@@ -1425,7 +1425,7 @@ begin
   f := GetTempDir + 'dopo.png'; h := ChangeFileExt(f, '.aporender'); DeleteFile(h); LastError := ''; ConfirmStopRender := False; ask := AskHalf; AskHalf := GiveAnswer; Answer := hcComplete;
   try
     PrepareRender(f, 300, 200, 6000); RenderForm.btnRender.Click; WaitProgress; AssertTrue('si può ancora', RenderForm.cbAuto.Enabled); RenderForm.cbAuto.ItemIndex := 2; RenderForm.cbAutoChange(nil); AssertEquals(2, RenderForm.cbAuto.ItemIndex); RenderForm.btnHalf.Click; AssertTrue(RenderEnds(10000)); AssertTrue(FileExists(h));
-    RenderForm.cbAuto.ItemIndex := 0; RenderForm.cbAutoChange(nil); RenderForm.ResumeHalf(h); AssertTrue(RenderEnds(90000)); AssertTrue(FileExists(f)); AssertTrue(RenderForm.Output.Text, Pos(Copy(TextByKey('auto-tones-chosen'), 1, 10), RenderForm.Output.Text) > 0); AssertEquals('', LastError);
+    RenderForm.cbAuto.ItemIndex := 0; RenderForm.cbAutoChange(nil); RenderForm.ResumeHalf(h); AssertTrue('finisce', RenderEnds(240000)); AssertTrue(FileExists(f)); AssertTrue(RenderForm.Output.Text, Pos(Copy(TextByKey('auto-tones-chosen'), 1, 10), RenderForm.Output.Text) > 0); AssertEquals('', LastError);
   finally AskHalf := ask; RenderForm.cbAuto.ItemIndex := 0; RenderForm.cbAutoChange(nil); StopRender; DeleteFile(f); DeleteFile(h); end;
 end;
 

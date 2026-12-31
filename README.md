@@ -5,7 +5,7 @@ If you are interested in Fractals, please visit https://www.michelesummo.it
 
 Fork of: https://github.com/xyrus02/apophysis-7x and https://github.com/xyrus02/apophysis-plugins
 
-Version 2.5. Adds pre-linked transforms, xaos between groups, more plugins, noise reduction with automatic settings, compressed RAW renders, filters between fractal and background, color reactions, WebP images, a new look that follows the scale of the screen, seven languages, a limit for the CPU, a command line and builds for Windows and Linux.
+Version 2.6. Adds pre-linked transforms, xaos between groups, more plugins, noise reduction with automatic settings, compressed RAW renders, filters between fractal and background, color reactions, WebP images, a new look that follows the scale of the screen, seven languages, a limit for the CPU, a command line and builds for Windows and Linux.
 
 ## Command line
 
@@ -201,7 +201,7 @@ cloud, with points at every distance in the same place, and in flat flames, the 
     ApophysisMS flame.flame -o image.png -w 1920 -q 200 --noise adaptive --noise-points 30 --noise-space 3d
 
 **Tuning.** *Start tuning*, in the noise window and in the retouch, tries the algorithms and their parameters on the flame and writes the best ones in the panel on the right:
-what is in that panel is all that acts on the picture, and can then be changed. It calculates some more points in a few areas and keeps them aside, with a part of those of the render when they are too few. Then it looks at which settings bring the render nearest
+what is in that panel is all that acts on the picture, and can then be changed. It calculates some more points in a few areas, the noisiest ones and those with most small details, and keeps them aside, with a part of those of the render when they are too few. Then it looks at which settings bring the render nearest
 to these points, which the reduction has never seen: noise that was left and details that were erased count in the same way; while it searches, the lists and the sliders of the panel follow its trials, and the message says which settings are the best until then.
 It can take a minute or more; *Stop* ends it at any time and keeps the best ones found. Moving a slider does the same, and starts from them. The row above the picture only says what to look for, and changes nothing by itself:
 

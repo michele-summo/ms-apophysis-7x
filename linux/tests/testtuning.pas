@@ -20,7 +20,7 @@ type
   published
     procedure ChoiceIsNearTheBest;
     procedure ChoiceWhereThePointsAreFew;
-    procedure CleanFlameIsLeftAlone;
+    procedure CleanFlameIsLeftAlone; procedure SmallThingsAreLookedAt;
     procedure ChoiceForAZone;
     procedure ChoiceWithTheCountersOnTheDisk;
     procedure ChoiceBeforeThePicture;
@@ -176,6 +176,30 @@ var cp: TControlPoint; r: TBaseRenderer; n: TNoiseSettings; o, a: TScanBuffer;
 begin
   cp := Flame(1200); r := Kept(cp); o := Shown(r, cp, DefaultNoise); a := nil;
   try AssertTrue(Choose(r, twWhole, n)); a := Shown(r, cp, n); AssertTrue(Format('%.2f %s', [Diff(o, a), NoiseMethodNames[n.Method]]), Diff(o, a) < 3); finally o.Free; a.Free; r.Free; cp.Free; end;
+end;
+
+// una nebbia larga e rumorosa, e una trama piccola e nitida: chi sceglie deve guardare anche quella, e non rovinarla
+procedure TTestChoices.SmallThingsAreLookedAt;
+const
+  TEXT = '<flame name="nebbia e trama" size="576 384" center="0 0" scale="96" oversample="1" filter="0.4" quality="%d" background="0 0 0" brightness="12" gamma="3" new_linear="1">' +
+    '<xform weight="6" color="0.7" gaussian_blur="0.9" coefs="1 0 0 1 0 0" post="1 0 0 1 -1 0" chaos="1 0.02 0.02 0.02" /><xform weight="1" color="0.3" linear="1" coefs="0.5 0 0 0.5 1.2 0.4" chaos="0.002 1 1 1" />' +
+    '<xform weight="1" color="0.6" linear="1" coefs="0.5 0 0 0.5 0.8 0.4" chaos="0.002 1 1 1" /><xform weight="1" color="1" linear="1" coefs="0.5 0 0 0.5 1 0.75" chaos="0.002 1 1 1" />%s</flame>';
+  X0 = 442; Y0 = 269; X1 = 518; Y1 = 336;       // la trama
+var cp: TControlPoint; r: TBaseRenderer; best, a: TScanBuffer; n: TNoiseSettings; t: TNoiseTuner; k, there: Integer; z: TRect; plain, own: Double;
+begin
+  cp := ParseFlame(SysUtils.Format(TEXT, [2000, Palette(255, 200, 100)])); r := NewRenderer(cp, 3); r.Render; best := Picture(r); r.Free; cp.Free; a := nil;
+  cp := ParseFlame(SysUtils.Format(TEXT, [15, Palette(255, 200, 100)])); r := Kept(cp);
+  try
+    n := Noise(nmNone); t := TNoiseTuner.Create(r, twWhole, n.Zone, 3);
+    try
+      AssertTrue(t.Run(n)); there := 0;
+      AssertTrue('zone', t.AreaCount > 4);
+      for k := 0 to t.AreaCount - 1 do begin z := t.AreaZone(k); if GetEnvironmentVariable('APO_VERBOSE') <> '' then WriteLn(z.Left, ',', z.Top); if TRect.Intersect(z, Rect(X0, Y0, X1, Y1)).Width > 0 then there := there or (1 shl k); end;
+      AssertEquals('la più rumorosa non è la trama', 0, there and 1); AssertEquals('la trama fra le prime', 12, there and 12);
+    finally t.Free; end;
+    a := Shown(r, cp, DefaultNoise); plain := DiffIn(best, a, X0, Y0, X1, Y1); a.Free; a := Shown(r, cp, n); own := DiffIn(best, a, X0, Y0, X1, Y1);
+    AssertTrue('toglie', n.Active); AssertTrue(SysUtils.Format('trama %.2f, senza %.2f (%s, punti %d)', [own, plain, NoiseMethodNames[n.Method], n.Spots]), own < plain * 1.1);
+  finally best.Free; a.Free; r.Free; cp.Free; end;
 end;
 
 procedure TTestChoices.ChoiceForAZone;

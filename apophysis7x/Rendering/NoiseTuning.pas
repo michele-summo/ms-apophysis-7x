@@ -125,6 +125,7 @@ type
     function Trial(out noise, from: TNoiseSettings): boolean;
     function BestSoFar(out noise: TNoiseSettings; out removed, wrong: double): boolean;
     function AreaCount: integer;
+    function AreaZone(index: integer): TRect;         // pixels of the picture
     property Problem: string read FProblem;
   end;
 
@@ -137,7 +138,8 @@ uses
 
 const
   SIDE = 96;             // of an area, pixels
-  MOST_AREAS = 6;
+  NOISY_AREAS = 4;       // where the noise is seen
+  DETAILED_AREAS = 2;    // where there are small things to keep
   MOST_REST = 75;        // %, out of the zone: it is what matters less
   WHOLE = 60000;         // pixels of a picture that is used as it is
   REACH = MAX_NOISE_MARGIN;       // pixels around them
@@ -226,9 +228,11 @@ end;
 
 procedure TNoiseTuner.ChooseAreas;
 type
+  TSide = array[0..SIDE - 1] of double;
   TCell = record
     zone: TRect;
-    worth: double;
+    worth: double;       // how much its noise is seen
+    detail: double;      // how much of it is small things, not noise
   end;
 var
   cells: array of TCell;
@@ -240,6 +244,47 @@ var
   row: TRowPlanes;
   count, density, worth, slope: double;
 
+  // a row of pixels: their points, their light, and what one point more would change
+  procedure Lit(const buckets: TBucketArray; top, left: integer; out points, light, slope: TSide);
+  var
+    x, i, j: integer;
+  begin
+    for x := 0 to SIDE - 1 do begin
+      points[x] := 0;
+      for i := 0 to FOversample - 1 do
+        for j := 0 to FOversample - 1 do points[x] := points[x] + buckets[top * FOversample + i][(left + x) * FOversample + j].Count;
+      light[x] := maker.Shown(maker.OpacityOf(points[x] / Sqr(FOversample)));
+      slope[x] := maker.Shown(maker.OpacityOf((points[x] + 1) / Sqr(FOversample))) - light[x];
+    end;
+  end;
+
+  // the differences between neighbours that the noise does not explain
+  function DetailOf(const buckets: TBucketArray; left: integer): double;
+  var
+    x, y: integer;
+    points, light, slope, morePoints, below, moreSlope: TSide;
+
+    // of a and b points the noise alone would make a square of a + b, whether there is a difference here or not
+    procedure Add(a, b, step, slope: double);
+    begin
+      if a <> b then slope := step / (a - b);
+      Result := Result + Sqr(slope) * (Sqr(a - b) - a - b);
+    end;
+
+  begin
+    Result := 0;
+    y := 0;
+    while y < SIDE - 1 do begin
+      Lit(buckets, y, left, points, light, slope);
+      Lit(buckets, y + 1, left, morePoints, below, moreSlope);
+      for x := 0 to SIDE - 2 do begin
+        Add(points[x], points[x + 1], light[x] - light[x + 1], slope[x]);
+        Add(points[x], morePoints[x], light[x] - below[x], slope[x]);
+      end;
+      inc(y, 3);
+    end;
+  end;
+
   procedure Take(const zone: TRect);
   var
     a: TTuneArea;
@@ -248,6 +293,15 @@ var
     a.Zone := zone;
     SetLength(FAreas, Length(FAreas) + 1);
     FAreas[High(FAreas)] := a;
+  end;
+
+  function Taken(const zone: TRect): boolean;
+  var
+    a: TTuneArea;
+  begin
+    for a in FAreas do
+      if a.Zone = zone then exit(true);
+    Result := false;
   end;
 
 begin
@@ -316,7 +370,11 @@ begin
               else if FWhere = twDense then density := BalancedStrength(count / FMiddle, -100);
             worth := worth + Sqr(slope) * count * density;
           end;
-        if FOutside and FZone.Contains(cells[n].zone.CenterPoint) then worth := 0;
+        cells[n].detail := DetailOf(row.Buckets, cells[n].zone.Left);
+        if FOutside and FZone.Contains(cells[n].zone.CenterPoint) then begin
+          worth := 0;
+          cells[n].detail := 0;
+        end;
         cells[n].worth := worth;
         first := cells[n].zone.Top;
         inc(n);
@@ -337,11 +395,19 @@ begin
   end;
   n := 0;
   while (n < Length(cells)) and (cells[n].worth > 0) do inc(n);
-  // the worst ones, and some of the others: what is good there must not ruin the rest
+  // The worst ones, some of the others, and those with most detail: a setting that is good for the noise can ruin the
+  // small things of a part that has none. The first half of the search has one of each
   first := -1;
-  for i := 0 to MOST_AREAS - 1 do begin
-    j := Round(Sqr(i / (MOST_AREAS - 1)) * 0.9 * (n - 1));
-    if j <= first then j := first + 1;
+  for i := 0 to NOISY_AREAS - 1 do begin
+    if i = NOISY_AREAS div 2 then
+      for y := 1 to DETAILED_AREAS do begin
+        x := -1;
+        for j := 0 to n - 1 do
+          if not Taken(cells[j].zone) and (cells[j].detail > 0) and ((x < 0) or (cells[j].detail > cells[x].detail)) then x := j;
+        if x >= 0 then Take(cells[x].zone);
+      end;
+    j := Max(first + 1, Round(Sqr(i / (NOISY_AREAS - 1)) * 0.9 * (n - 1)));
+    while (j < n) and Taken(cells[j].zone) do inc(j);
     if j >= n then break;
     first := j;
     Take(cells[j].zone);
@@ -832,6 +898,11 @@ end;
 function TNoiseTuner.AreaCount: integer;
 begin
   Result := Length(FAreas);
+end;
+
+function TNoiseTuner.AreaZone(index: integer): TRect;
+begin
+  Result := FAreas[index].Zone;
 end;
 
 procedure TNoiseTuner.Show(const noise: TNoiseSettings);
@@ -1348,13 +1419,15 @@ begin
   if Goal > 0 then bestError := Score(try_, none);
   before := bestError;
   if KeepMethod then before := 1e300;
-  // only the one that is chosen will be improved: when they are near, it is the one that makes the background even
+  // Only the one that is chosen will be improved. When they are near it is the statistical one, which was the nearest to
+  // the renders with many more points; then the one that makes the background even
   begun := 1e300;
   for k := 0 to 1 do
     if (good[k].Method <> nmNone) and not Stopped and (FProblem = '') then begin
       own := Score(good[k], none);
       inc(tries);
-      value := Ord(not good[k].Has(npUniform) and (good[k].Method <> nmStatistical));
+      value := 0;
+      if good[k].Method <> nmStatistical then value := 2 - Ord(good[k].Has(npUniform));
       if (own + UNEVEN * value * Abs(own) >= begun) or not Better(own, before) then continue;
       begun := own + UNEVEN * value * Abs(own);
       best := good[k];
