@@ -2,7 +2,7 @@
 unit testgui;
 {$mode delphi}{$H+}
 interface
-uses FineTextures, {$ifdef windows}Windows, {$endif}Classes, SysUtils, Registry, RndFlame, XFormMan, Math, ImgList, IntfGraphics, FPImage, TypInfo, Forms, FormLayout, Controls, StdCtrls, ComCtrls, Buttons, ExtCtrls, Menus, Graphics, LCLIntf, LCLType, ValEdit, Types, fpcunit, testregistry, ScanBuf, RenderStore,
+uses FineTextures, XForm, {$ifdef windows}Windows, {$endif}Classes, SysUtils, Registry, RndFlame, XFormMan, Math, ImgList, IntfGraphics, FPImage, TypInfo, Forms, FormLayout, Controls, StdCtrls, ComCtrls, Buttons, ExtCtrls, Menus, Graphics, LCLIntf, LCLType, ValEdit, Types, fpcunit, testregistry, ScanBuf, RenderStore,
   Main, Tracer, About, Adjust, Browser, Editor, FormExport, formPostProcess, FormRender, Fullscreen, ImageColoring,
   LoadTracker, Mutate, Options, Save, SavePreset, SplashForm, Template, Curves, Global, varGenericPlugin,
   Translation, LayerGrid, NoiseForm, ReactionForm, BackdropForm, BackdropPanel, BackdropFilter, ColorReactions, ControlPoint, Settings, testengine, NoiseReduction, NumberBox, ToneTuning, RenderingInterface, RenderingImplementation, Icons, ImageFormats, CpuLimit{$ifdef LCLQt5}, qt5{$endif}, VariationGroups, CheckLst;
@@ -76,6 +76,7 @@ type
     procedure ListsFillTheirPage;
     procedure RandomValuesFromTheHead;
     procedure UnusedVariationsAreHidden;
+    procedure VariationsInOrder;
     procedure OptionsTurnOnAWholeGroup;
     procedure VariationTextIsReadable;
     procedure SavedPlaceFollowsTheScale;
@@ -1029,7 +1030,7 @@ begin
   EditForm.Show; EditForm.UpdateDisplay; Pump(100);
   try
     // ogni valore e' nella riga del suo nome
-    r := 0; for k in GroupedVariations do begin
+    r := 0; for k in EditorVariations(VariationsByName) do begin
       Inc(r); if k < 0 then AssertEquals(VariationGroupName(-1 - k), EditForm.VEVars.Cells[0, r]) else AssertEquals(VarNames(k), EditForm.VEVars.Cells[0, r]); end;
     AssertEquals(r + 1, EditForm.VEVars.RowCount);
     r := 0; last := -1;
@@ -1108,6 +1109,36 @@ begin
   finally OptionsForm.Close; for i := 0 to NrVar - 1 do Variations[i] := old[i]; end;
 end;
 
+// prima linear, poi in ogni gruppo le bianche, le azzurre e le gialle; il pulsante le mette in ordine alfabetico e torna indietro
+procedure TTestEditor.VariationsInOrder;
+var ed: TValueListEditor; x: TXForm; t, i, r, kinds: Integer; old: array of Double; seen: array of Boolean; hint: string;
+  procedure Check(byName: Boolean);
+  var r, k, last, v: Integer; name: string;
+  begin
+    SetLength(seen, 0); SetLength(seen, NRVAR); AssertEquals('linear', ed.Cells[0, 1]); AssertEquals('poi un titolo', VariationGroupName(0), ed.Cells[0, 2]); last := 0; name := ''; kinds := 0;
+    for r := 1 to ed.RowCount - 1 do begin
+      if ed.Cells[1, r] = '' then begin last := 0; name := ''; continue; end; v := GetVariationIndex(ed.Cells[0, r]); AssertTrue(ed.Cells[0, r], v >= 0);
+      AssertEquals(VarNames(v), ed.Cells[0, r]); AssertFalse('una volta sola', seen[v]); seen[v] := True; AssertEquals(VarNames(v), x.GetVariation(v), StrToFloat(ed.Cells[1, r]), 1e-5);
+      if r = 1 then continue; k := VariationKind(v); kinds := kinds or (1 shl k); if k <> last then begin if not byName then begin AssertTrue('ordine: ' + VarNames(v), k > last); name := ''; end; last := k; end;
+      AssertTrue(name + ' prima di ' + VarNames(v), CompareText(name, VarNames(v)) < 0); name := LowerCase(VarNames(v));
+    end;
+    for v := 0 to NRVAR - 1 do AssertTrue(VarNames(v), seen[v]); AssertEquals('tutti i tipi', 7, kinds);
+  end;
+begin
+  AssertFalse('all''inizio per tipo', VariationsByName); EditForm.Show; EditForm.PageControl.ActivePage := EditForm.tabVariations; EditForm.UpdateDisplay; Pump(100); ed := EditForm.VEVars; t := EditForm.cbTransforms.ItemIndex; x := EditForm.cp.xform[t]; SetLength(old, NRVAR); for i := 0 to NRVAR - 1 do old[i] := x.GetVariation(i);
+  try
+    Check(False); x.SetVariation(GetVariationIndex('julian'), 0.25); x.SetVariation(NRVAR - 1, 0.5); EditForm.UpdateDisplay; Pump(50); Check(False); hint := EditForm.btnSortVariations.Hint; AssertTrue(hint <> ''); Photograph(EditForm, '-per-tipo');
+    AssertTrue('intero', EditForm.btnSortVariations.BoundsRect.Right <= EditForm.btnSortVariations.Parent.ClientWidth); AssertTrue('accanto', (EditForm.SpeedButton1.BoundsRect.Right <= EditForm.btnSortVariations.Left) and (EditForm.txtSearchBox.BoundsRect.Right <= EditForm.SpeedButton1.Left));
+    r := ed.Cols[0].IndexOf('julian'); ed.Row := r; EditForm.btnSortVariations.Click; Pump(50); Check(True); AssertEquals('resta scelta', 'julian', ed.Cells[0, ed.Row]); AssertTrue(hint <> EditForm.btnSortVariations.Hint); Photograph(EditForm, '-per-nome');
+    // si scrive ancora nella riga giusta, e si ricorda
+    ed.Cells[1, ed.Row] := '0.75'; EditForm.VEVarsChange(nil); AssertEquals('scritto', 0.75, x.GetVariation(GetVariationIndex('julian')), 1e-9); x := EditForm.cp.xform[t]; Check(True);
+    SaveSettings; VariationsByName := False; ReadSettings; AssertTrue('ricordato', VariationsByName);
+    ed.Cells[1, ed.Row] := '0.5'; EditForm.btnSortVariations.Click; Pump(50); AssertEquals('anche ciò che si stava scrivendo', 0.5, x.GetVariation(GetVariationIndex('julian')), 1e-9); Check(False); AssertEquals(hint, EditForm.btnSortVariations.Hint); AssertEquals('', LastError);
+  finally
+    VariationsByName := False; SaveSettings; for i := 0 to NRVAR - 1 do x.SetVariation(i, old[i]); EditForm.UpdateDisplay; EditForm.Close;
+  end;
+end;
+
 procedure TTestEditor.UnusedVariationsAreHidden;
 var i, used, shown, titles, all: Integer; ed: TValueListEditor; area: TRect;
   procedure Count;
@@ -1124,10 +1155,10 @@ begin
   try
     Count; AssertEquals('tutte', NRVAR, shown); all := titles; AssertTrue(all >= 10); Photograph(EditForm, '-groups');
     // un clic sul titolo chiude il gruppo, un altro lo riapre; chi cerca un nome lo trova anche li'
-    ed := EditForm.VEVars; area := ed.CellRect(0, 1);
+    ed := EditForm.VEVars; AssertEquals('fuori dai gruppi', 'linear', ed.Cells[0, 1]); area := ed.CellRect(0, 2);
     EditForm.VEVarsMouseDown(ed, mbLeft, [], area.Left + 5, area.Top + 3); EditForm.VEVarsMouseUp(ed, mbLeft, [], area.Left + 5, area.Top + 3); Pump(50);
     Count; AssertTrue('chiuso', (shown < NRVAR) and (shown > NRVAR - 60)); AssertEquals(all, titles); Photograph(EditForm, '-closed');
-    EditForm.txtSearchBox.Text := 'linear'; Pump(50); Count; AssertTrue('si trova', ed.RowHeights[2] + ed.RowHeights[ed.Cols[0].IndexOf('linear')] > 0); AssertTrue((shown > 0) and (titles < all)); EditForm.txtSearchBox.Text := '';
+    AssertTrue('sempre visibile', ed.RowHeights[1] > 0); EditForm.txtSearchBox.Text := 'bent'; Pump(50); Count; AssertTrue('si trova', ed.RowHeights[ed.Cols[0].IndexOf('bent')] > 0); AssertTrue((shown > 0) and (titles < all)); EditForm.txtSearchBox.Text := '';
     EditForm.VEVarsMouseDown(ed, mbLeft, [], area.Left + 5, area.Top + 3); EditForm.VEVarsMouseUp(ed, mbLeft, [], area.Left + 5, area.Top + 3); Pump(50);
     Count; AssertEquals('riaperto', NRVAR, shown);
     EditForm.chkCollapseVariations.Checked := True; Pump(100); Count; AssertEquals('solo quelle usate', used, shown);

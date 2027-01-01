@@ -22,11 +22,15 @@ function GroupOfVariation(const name: string): integer;
 function VariationGroupName(group: integer): string;
 // all of them, each group after its title and in alphabetical order. The empty groups are not there
 function GroupedVariations: TGroupedVariations;
+// where a variation comes from: 0 the first ones of Apophysis, 1 the others that are in the program, 2 the plugins
+function VariationKind(variation: integer): integer;
+// for the editor: 'linear' comes first and is in no group; in each group the kinds one after the other, or only the names
+function EditorVariations(byName: boolean): TGroupedVariations;
 
 implementation
 
 uses
-  SysUtils, Classes, XFormMan, Translation;
+  SysUtils, Classes, Math, XFormMan, Translation;
 
 const
   GroupKeys: array[0..OTHER_VARIATIONS] of string = ('linear', 'polar', 'complex', 'julia', 'waves', 'grids', 'shapes', 'blurs', 'depth', 'colour', 'others');
@@ -76,6 +80,42 @@ end;
 function VariationGroupName(group: integer): string;
 begin
   Result := TextByKey('variation-group-' + GroupKeys[group]);
+end;
+
+function VariationKind(variation: integer): integer;
+begin
+  if variation < NRLOCVAR then Result := 0
+  else if variation < NumBuiltinVars then Result := 1
+  else Result := 2;
+end;
+
+function EditorVariations(byName: boolean): TGroupedVariations;
+var
+  all: TGroupedVariations;
+  i, next, n, first, kind: integer;
+begin
+  all := GroupedVariations;
+  SetLength(Result, Length(all));
+  n := 0;
+  for i in all do
+    if (i >= 0) and (Varnames(i) = 'linear') then begin
+      Result[n] := i;
+      inc(n);
+    end;
+  first := 0;
+  while first < Length(all) do begin
+    Result[n] := all[first];      // the title
+    inc(n);
+    next := first + 1;
+    while (next < Length(all)) and (all[next] >= 0) do inc(next);
+    for kind := 0 to IfThen(byName, 0, 2) do
+      for i := first + 1 to next - 1 do
+        if (byName or (VariationKind(all[i]) = kind)) and (Varnames(all[i]) <> 'linear') then begin
+          Result[n] := all[i];
+          inc(n);
+        end;
+    first := next;
+  end;
 end;
 
 function GroupedVariations: TGroupedVariations;

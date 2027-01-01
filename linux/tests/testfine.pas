@@ -227,7 +227,8 @@ begin
   cp := Flame('<xform weight="1" color="0" exponential="0.9" coefs="2.2 0 0 1 0.5 0"/>'#10'<xform weight="1" color="1" linear="0.5" coefs="1 0 0 1 0.3 0.2"/>'#10'<xform weight="0.2" color="1" cosine="1.4" coefs="1 0 0 2 0.3 0.2"/>');
   try
     // dopo cento ripartenze in una volta il vecchio calcolo lasciava vuoto il resto: qui se ne perdono di meno
-    // nel programma il processore segnala gli errori, nelle prove di solito no: allora il vecchio calcolo perde quasi tutti i punti
+    // su Windows il processore segnala gli errori, su Linux no: il risultato è lo stesso
+    CheckSamePicture('esplode, senza segnalazioni', cp, 100, 0.3);
     SetExceptionMask([exDenormalized, exUnderflow, exPrecision]);
     try CheckSamePicture('esplode', cp, 100, 0.3); finally ClearExceptions(False); SetExceptionMask([exInvalidOp, exDenormalized, exZeroDivide, exOverflow, exUnderflow, exPrecision]); end;
   finally cp.Free; end;

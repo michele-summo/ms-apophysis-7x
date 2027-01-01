@@ -998,6 +998,7 @@ begin
       if Registry.ValueExists('RebuildXaosLinks') then
         RebuildXaosLinks := Registry.ReadBool('RebuildXaosLinks')
       else RebuildXaosLinks := true;
+      VariationsByName := Registry.ValueExists('VariationsByName') and Registry.ReadBool('VariationsByName');
     end
     else begin
       UseTransformColors := false;
@@ -1013,6 +1014,7 @@ begin
       ExtEditEnabled := true;
       TransformAxisLock := true;
       RebuildXaosLinks := true;
+      VariationsByName := false;
     end;
     Registry.CloseKey;
 
@@ -1442,6 +1444,7 @@ begin
       Registry.WriteBool('ExtendedEdit', ExtEditEnabled);
       Registry.WriteBool('LockTransformAxis', TransformAxisLock);
       Registry.WriteBool('RebuildXaosLinks', RebuildXaosLinks);
+      Registry.WriteBool('VariationsByName', VariationsByName);
     end;
     Registry.CloseKey;
 

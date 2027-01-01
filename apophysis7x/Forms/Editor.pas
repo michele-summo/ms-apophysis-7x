@@ -241,6 +241,7 @@ type
     txtSearchBox: TEdit;
     ToolButton5: TToolButton;
     SpeedButton1: TSpeedButton;
+    btnSortVariations: TSpeedButton;
     GroupBox3: TGroupBox;
     btnResetPivot: TSpeedButton;
     btnPickPivot: TSpeedButton;
@@ -249,6 +250,7 @@ type
     editPivotX: TEdit;
     mnuLinkPrexformClick: TMenuItem;
     procedure btnResetSearchClick(Sender: TObject);
+    procedure btnSortVariationsClick(Sender: TObject);
     procedure txtSearchBoxKeyPress(Sender: TObject; var Key: Char);
     procedure txtSearchBoxChange(Sender: TObject);
     procedure FormActivate(Sender: TObject);
@@ -1905,6 +1907,7 @@ var
 begin
   FillIcons(EditorTB, EditorIcons);
   SetIcon(SpeedButton1, 'reset');
+  SetIcon(btnSortVariations, 'sort');
   SetIcon(btTrgRotateLeft90, 'rotate-ccw');
   SetIcon(btTrgRotateRight90, 'rotate-cw');
   SetIcon(btTrgScaleDown, 'shrink');
@@ -4641,10 +4644,11 @@ procedure TEditForm.FillVariations;
 var
   i, n: integer;
 begin
+  btnSortVariations.Hint := TextByKey('editor-tab-variations-sort' + IfThen(VariationsByName, 'bykind', 'byname'));
   SetLength(FVariationRow, NRVAR);
   SetLength(FVariationOfRow, 1);
   FVariationOfRow[0] := 0;
-  for i in GroupedVariations do begin
+  for i in EditorVariations(VariationsByName) do begin
     n := Length(FVariationOfRow);
     SetLength(FVariationOfRow, n + 1);
     FVariationOfRow[n] := i;
@@ -4656,6 +4660,43 @@ begin
   end;
   VEVars.OnSelectEditor := VEVarsSelectEditor;
   VEVars.OnKeyDown := VEVarsKeyDown;
+end;
+
+// the same rows in another order, each with its value
+procedure TEditForm.btnSortVariationsClick(Sender: TObject);
+var
+  rows: TGroupedVariations;
+  values: array of string;
+  i, chosen, row: integer;
+begin
+  ValidateVariation;      // what is being written
+  VariationsByName := not VariationsByName;
+  btnSortVariations.Hint := TextByKey('editor-tab-variations-sort' + IfThen(VariationsByName, 'bykind', 'byname'));
+  chosen := FVariationOfRow[VEVars.Row];
+  row := VEVars.Row;
+  SetLength(values, NRVAR);
+  for i := 0 to NRVAR - 1 do values[i] := VEVars.Cells[1, FVariationRow[i]];
+  rows := EditorVariations(VariationsByName);
+  VEVars.EditorMode := false;
+  VEVars.BeginUpdate;
+  VEVars.Strings.BeginUpdate;
+  try
+    for i := 0 to High(rows) do begin
+      FVariationOfRow[i + 1] := rows[i];
+      if rows[i] = chosen then row := i + 1;
+      if rows[i] < 0 then VEVars.Strings[i] := VariationGroupName(-1 - rows[i]) + '='
+      else begin
+        FVariationRow[rows[i]] := i + 1;
+        VEVars.Strings[i] := Varnames(rows[i]) + '=' + values[rows[i]];
+      end;
+    end;
+  finally
+    VEVars.Strings.EndUpdate;
+    VEVars.EndUpdate;
+  end;
+  chkCollapseVariationsClick(nil);
+  VEVars.Row := row;
+  VEVars.Invalidate;
 end;
 
 // -1 for the titles
@@ -6206,8 +6247,8 @@ begin
         if chkCollapseVariations.Checked and (StrToFloatDef(VEVars.Cells[1, i], 1) = 0) then h := 0;
         if (s <> '') and (Pos(s, LowerCase(VEVars.Cells[0, i])) = 0) then h := 0;
         some := some or (h > 0);
-        // who looks for a name wants to see it
-        if (s = '') and FGroupClosed[GroupOfVariation(Varnames(VariationOfRow(i)))] then h := 0;
+        // who looks for a name wants to see it; the one before all the groups is always there
+        if (s = '') and (Varnames(VariationOfRow(i)) <> 'linear') and FGroupClosed[GroupOfVariation(Varnames(VariationOfRow(i)))] then h := 0;
       end;
       if VEVars.RowHeights[i] <> h then VEVars.RowHeights[i] := h;
     end;

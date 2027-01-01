@@ -615,6 +615,9 @@ begin
       while done < NrPoints do begin
         xf := xf.PropTable[Chance.Below(PROP_TABLE_SIZE)];
         xf.NextPoint(p);
+        // on Linux the processor does not report it, and all the points after this one would be lost
+        if not ((Abs(p.x) <= MaxDouble) and (Abs(p.y) <= MaxDouble) and (Abs(p.z) <= MaxDouble) and (Abs(p.c) <= MaxDouble)) then
+          raise EMathError.Create('no value');
         if UseFinalXform then finalXform.NextPointTo(p, pPoint^)
         else pPoint^ := p;
         ProjectionFunc(pPoint);

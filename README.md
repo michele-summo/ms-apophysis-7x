@@ -5,7 +5,7 @@ If you are interested in Fractals, please visit https://www.michelesummo.it
 
 Fork of: https://github.com/xyrus02/apophysis-7x and https://github.com/xyrus02/apophysis-plugins
 
-Version 2.7. Adds pre-linked transforms, xaos between groups, more plugins, noise reduction with automatic settings, compressed RAW renders, filters between fractal and background, color reactions, WebP images, a new look that follows the scale of the screen, seven languages, a limit for the CPU, a command line and builds for Windows and Linux.
+Version 2.7.1. Adds pre-linked transforms, xaos between groups, more plugins, noise reduction with automatic settings, compressed RAW renders, filters between fractal and background, color reactions, WebP images, a new look that follows the scale of the screen, seven languages, a limit for the CPU, a command line and builds for Windows and Linux.
 
 ## Command line
 
@@ -321,6 +321,8 @@ those enabled for random flames in the options are loaded at start. Names and pa
 in ten groups, the same as the [page with their formulas](https://mikelab.it/apophysis-math/en/): a click on the title of a group in the editor closes or opens it, and the number
 next to it says how many of its variations the transform uses. In the options the box of a group turns on or off all of it. A new variation goes in
 `Core/VariationGroups.pas`; a plugin that is not there is listed under *Others*.
+In the editor `linear` is above all the groups, and each group has first the original variations (white), then the added ones (light blue), then the plugins (yellow);
+the button beside the search changes between this and the alphabetical order, and the choice is kept.
 
 **Flames of Apophysis 2.09.** `bent`, `blob`, `cosine`, `exponential`, `fan`, `heart`, `julia`, `perspective`, `popcorn`, `power`, `rings` and `waves`, which Apophysis 7X had taken
 away, are there again with the formulas of 2.09 (`Variations/varClassic.pas`), and so is `sinq`, a plugin of those years. A flame with the `hole` of that time, which had only

@@ -834,6 +834,8 @@ begin
   Add('editor-tab-variations-title', 'Variations');
   Add('editor-tab-variations-name', 'Name');
   Add('editor-tab-variations-value', 'Value');
+  Add('editor-tab-variations-sortbyname', 'Now each group has first the original variations (white), then the added ones (light blue), then the plugins (yellow). Click: in alphabetical order');
+  Add('editor-tab-variations-sortbykind', 'Now each group is in alphabetical order. Click: first the original variations (white), then the added ones (light blue), then the plugins (yellow)');
   Add('editor-tab-variations-togglehideunused', 'Hide unused variations');
   Add('editor-tab-variables-title', 'Variables');
   Add('editor-tab-variables-name', 'Name');

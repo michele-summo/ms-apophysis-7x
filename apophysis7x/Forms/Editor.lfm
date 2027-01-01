@@ -1536,8 +1536,19 @@ object EditForm: TEditForm
               Height = 13
               Caption = 'Search:'
             end
+            object btnSortVariations: TSpeedButton
+              Left = 267
+              Top = 5
+              Width = 21
+              Height = 21
+              Anchors = [akTop, akRight]
+              Flat = True
+              ParentShowHint = False
+              ShowHint = True
+              OnClick = btnSortVariationsClick
+            end
             object SpeedButton1: TSpeedButton
-              Left = 265
+              Left = 244
               Top = 5
               Width = 21
               Height = 21
@@ -1600,7 +1611,7 @@ object EditForm: TEditForm
             object txtSearchBox: TEdit
               Left = 60
               Top = 5
-              Width = 202
+              Width = 181
               Height = 21
               Anchors = [akLeft, akTop, akRight]
               TabOrder = 0
