@@ -70,7 +70,7 @@ end;
 procedure TTestLang.ResourceIsMadeFromTheFiles;
 var i: Integer; dir: string; f: TStringList;
 begin
-  dir := ExtractFilePath(GetEnvironmentVariable('APO_FLAME')) + '../../apophysis7x/Languages/';
+  dir := ExtractFilePath(GetEnvironmentVariable('APO_FLAME')) + '../../Languages/';
   f := TStringList.Create;
   try
     for i := 1 to High(BuiltinLanguages) do begin

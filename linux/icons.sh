@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Rebuilds apophysis7x/Resources/icons.res from the SVG drawings in Resources/icons.
+# Rebuilds Resources/icons.res from the SVG drawings in Resources/icons.
 # For each size there is one PNG with all the icons in a row, plus the list of their names.
 # Needs Python 3, Inkscape, windres (as in languages.sh). Usage: linux/icons.sh [folder where the sheets are kept]
 set -eu
-R=$(cd "$(dirname "$0")/../apophysis7x/Resources" && pwd)
+R=$(cd "$(dirname "$0")/../Resources" && pwd)
 W=${WINDRES:-x86_64-w64-mingw32-windres}
 command -v "$W" >/dev/null 2>&1 || W="${XDG_CACHE_HOME:-$HOME/.cache}/apophysis-build/tc/usr/bin/x86_64-w64-mingw32-windres"
 T=${1:-}; if [ -z "$T" ]; then T=$(mktemp -d); trap 'rm -r "$T"' EXIT; fi

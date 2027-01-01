@@ -4,11 +4,11 @@ rem Uso: windows\build.cmd [programma]
 rem   programmi: ApophysisMS (predefinito), tests\apotests
 rem   LAZ = cartella di Lazarus, se non e' C:\lazarus
 rem Risultato: windows\build\ApophysisMS.exe. I plugin (.dll) vanno in windows\build\Plugins
-rem In alternativa: aprire apophysis7x\ApophysisMS.lpi in Lazarus
+rem In alternativa: aprire ApophysisMS.lpi in Lazarus
 setlocal enabledelayedexpansion
 set "D=%~dp0"
 set "R=%~dp0.."
-set "S=%R%\apophysis7x"
+set "S=%R%"
 set "L=%R%\linux"
 set "O=%~dp0build"
 if "%LAZ%"=="" set "LAZ=C:\lazarus"
@@ -21,7 +21,8 @@ if exist "%O%\units" rmdir /s /q "%O%\units"
 mkdir "%O%\units"
 
 set "U=%LAZ%\lcl\units\x86_64-win64"
-set OPT=-gl -Mdelphi -Sh -Sm -O2 -vew -l- -dLCLwin32 "-FU%O%\units" "-FE%O%" "-Fu%S%\*" "-Fi%S%\*"
+set OPT=-gl -Mdelphi -Sh -Sm -O2 -vew -l- -dLCLwin32 "-FU%O%\units" "-FE%O%"
+for %%d in (ColorMap Compat Core FineTextures Flame Forms IO Rendering System Variations) do set OPT=!OPT! "-Fu%S%\%%d" "-Fi%S%\%%d"
 set OPT=%OPT% "-Fu%U%" "-Fu%U%\win32" "-Fu%LAZ%\components\lazutils\lib\x86_64-win64" "-Fu%LAZ%\packager\units\x86_64-win64"
 
 if "%~1"=="" (

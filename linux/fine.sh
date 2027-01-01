@@ -1,8 +1,8 @@
 #!/bin/sh
-# Makes again the objects of apophysis7x/FineTextures/*.c, which are linked into the program.
+# Makes again the objects of FineTextures/*.c, which are linked into the program.
 # Needs gcc and, for Windows, x86_64-w64-mingw32-gcc (package gcc-mingw-w64-x86-64); set MINGW_CC to use another one.
 set -e
-cd "$(dirname "$0")/../apophysis7x/FineTextures"
+cd "$(dirname "$0")/../FineTextures"
 W=${MINGW_CC:-x86_64-w64-mingw32-gcc}
 command -v "$W" >/dev/null 2>&1 || W=$(ls "${XDG_CACHE_HOME:-$HOME/.cache}"/apophysis-build/tc/usr/bin/x86_64-w64-mingw32-gcc* | head -1)
 O="-O3 -ffreestanding -fno-math-errno -fno-trapping-math -fno-stack-protector -fno-asynchronous-unwind-tables -fvisibility=hidden -Wall -Wno-unknown-pragmas"

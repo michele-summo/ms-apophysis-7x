@@ -2,7 +2,7 @@
   Gruppi: Adattatori, Motore, Rumore, Reazioni, Memoria, Raw, Automatico, Scelte, Obiettivi, TrameFini, Sfondo, Plugin, Lingue, Interfaccia, Rendering, RenderingAutomatico, Finestre, Editor, ComandiPrincipale, ComandiEditor, ComandiColori, ComandiAltre, ComandiNuovi, Misure100...Misure200 (senza argomenti: tutti). Codice d'uscita 1 se qualcosa fallisce. }
 program apotests;
 {$ifdef MSWINDOWS}{$APPTYPE CONSOLE}{$endif}
-{$R '../../apophysis7x/Resources/apophysis7x.res'}
+{$R '../../Resources/apophysis7x.res'}
 uses
   {$ifdef UNIX}cthreads, cwstring,{$endif} Interfaces, Classes, SysUtils, Math, Forms, fpcunit, testregistry,
   testshims, testengine, testnoise, testreactions, testmemory, testraw, testtuning, testfine, testbackdrop, testplugins, testlang, testgui, testscale, testbuttons, Settings, Global, FormLayout, varGenericPlugin,

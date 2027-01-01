@@ -184,12 +184,12 @@
   <CompilerOptions>
     <Version Value="11"/>
     <Target>
-      <Filename Value="../build/ApophysisMS"/>
+      <Filename Value="build/ApophysisMS"/>
     </Target>
     <SearchPaths>
       <IncludeFiles Value="$(ProjOutDir);ColorMap;Compat;Core;FineTextures;Flame;Forms;IO;Rendering;System;Variations"/>
       <OtherUnitFiles Value="ColorMap;Compat;Core;FineTextures;Flame;Forms;IO;Rendering;System;Variations"/>
-      <UnitOutputDirectory Value="../build/units/ApophysisMS-$(TargetCPU)-$(TargetOS)"/>
+      <UnitOutputDirectory Value="build/units/ApophysisMS-$(TargetCPU)-$(TargetOS)"/>
     </SearchPaths>
     <Parsing>
       <SyntaxOptions>

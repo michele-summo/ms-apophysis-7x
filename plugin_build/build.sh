@@ -46,8 +46,7 @@ one() {   # target nome tipo sorgente
 
 list() {  # nome tipo sorgente
   local f d n
-  for f in "$R"/apophysis7x/Plugin/*.c; do echo "$(basename "$f" .c) file $f"; done
-  for d in "$R"/my_plugins/*/ "$MW"/*/; do
+  for d in "$MW"/*/; do
     d=${d%/}; n=$(basename "$d")
     case $n in
       _include) ;;
@@ -61,6 +60,7 @@ list() {  # nome tipo sorgente
 }
 
 if [ "${1:-}" = --one ]; then shift; one "$@"; exit; fi
+[ -n "$(list)" ] || { echo "mancano i sorgenti: git clone https://github.com/michele-summo/ms-apophysis-plugins \"$MW\""; exit 2; }
 [ $# -eq 0 ] && set -- linux win64 win32
 for t in "$@"; do
   case $t in linux) c=$(pick gcc);; win64) c=$(pick x86_64-w64-mingw32-gcc{,-win32});; win32) c=$(pick i686-w64-mingw32-gcc{,-win32});; *) echo "obiettivo sconosciuto: $t"; exit 2;; esac
