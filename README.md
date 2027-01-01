@@ -5,7 +5,7 @@ If you are interested in Fractals, please visit https://www.michelesummo.it
 
 Fork of: https://github.com/xyrus02/apophysis-7x and https://github.com/xyrus02/apophysis-plugins
 
-Version 2.7.1. Adds pre-linked transforms, xaos between groups, more plugins, noise reduction with automatic settings, compressed RAW renders, filters between fractal and background, color reactions, WebP images, a new look that follows the scale of the screen, seven languages, a limit for the CPU, a command line and builds for Windows and Linux.
+Version 2.8. Adds pre-linked transforms, xaos between groups, more plugins, noise reduction with automatic settings, compressed RAW renders, filters between fractal and background, color reactions, WebP images, a new look that follows the scale of the screen, seven languages, a limit for the CPU, a command line and builds for Windows and Linux.
 
 ## Command line
 
@@ -42,18 +42,18 @@ for WebP. The program writes WebP with [libwebp](https://developers.google.com/s
 ## Size of the windows
 
 The windows follow the scale of the screen (100 %, 125 %, 150 %...) and, on Windows, the size of the text chosen in the accessibility
-settings: characters, controls and icons grow together and are drawn at that size, not enlarged afterwards. `apophysis7x/Core/FormLayout.pas` does it for
+settings: characters, controls and icons grow together and are drawn at that size, not enlarged afterwards. `Core/FormLayout.pas` does it for
 every form; the sizes in the `.lfm` files are those at 100 %. With two screens of different scale, Windows adapts the picture of the
 windows on the second one. The test groups `Misure100` ... `Misure200` check every window at each size: nothing cut, covered or outside.
 Where a tall window does not fit in the screen, its settings get a scroll bar. The test groups `Comandi...` use every menu item, button, box and
 slider of the windows, and list those that do nothing.
 
-The pictures of the splash screen and of *About* are drawn once for each scale: `apophysis7x/Resources/splash/genera.py` makes `splash.res`.
+The pictures of the splash screen and of *About* are drawn once for each scale: `Resources/splash/genera.py` makes `splash.res`.
 
 ## Icons
 
-The drawings are the SVG files in `apophysis7x/Resources/icons`. After a change run `linux/icons.sh` (Inkscape is needed), which
-makes `Resources/icons.res` again, with the sizes from 16 to 64: each scale of the screen has its own drawing. `apophysis7x/Core/Icons.pas` says which menu and button has which icon.
+The drawings are the SVG files in `Resources/icons`. After a change run `linux/icons.sh` (Inkscape is needed), which
+makes `Resources/icons.res` again, with the sizes from 16 to 64: each scale of the screen has its own drawing. `Core/Icons.pas` says which menu and button has which icon.
 
 ## Languages
 
@@ -61,8 +61,8 @@ English, German, Spanish, French, Italian, Portuguese and Russian are built into
 system, or in English if that is not one of them; another one can be chosen in *Options > General*, from the next start. The
 command line is always in English.
 
-The texts are in `apophysis7x/Languages/<code>.txt`, one `key=text` for each line, and the English ones in
-`apophysis7x/Core/Translation.pas`. After a change run `linux/languages.sh`, which makes `Resources/languages.res` again. What is
+The texts are in `Languages/<code>.txt`, one `key=text` for each line, and the English ones in
+`Core/Translation.pas`. After a change run `linux/languages.sh`, which makes `Resources/languages.res` again. What is
 missing from a language appears in English. The `.xml` files of Apophysis 7X still work, in a folder `Languages` beside the program.
 
 ## Fractal and background
@@ -297,7 +297,7 @@ In the command line it is `--threads`.
 **CPU limit.** *Greatest CPU use (%)*, in the general options, is the share of all the processors together that renders, previews and the work after them may use:
 with 50 % on four processors the whole program uses two of them, whatever the number of threads. The threads calculate at full speed and rest in between, so the picture is the same
 and only takes longer. It can be changed while a render is going on. In the command line it is `--cpu 50`; without it there is no limit, whatever the options say.
-Saving the file and what the windows do by themselves are not limited. `apophysis7x/Core/CpuLimit.pas` does it: a new loop that calculates for long must call `Breathe`.
+Saving the file and what the windows do by themselves are not limited. `Core/CpuLimit.pas` does it: a new loop that calculates for long must call `Breathe`.
 
 **The processors from the command line.** The four options can be used together, and also with `--resume` and `--develop`:
 
@@ -317,10 +317,11 @@ Plugins go in the `Plugins` folder next to the program. A plugin file is loaded 
 those enabled for random flames in the options are loaded at start. Names and parameters are remembered in
 `ApophysisMS.plugins`, in the settings folder, which is updated when the files change.
 
-The sources of more plugins, by other authors, are in [ms-apophysis-plugins](https://github.com/michele-summo/ms-apophysis-plugins).
-To build them together with those that are here, put them in the folder `my_plugins_gitignore`:
+The sources of all the plugins, those with the prefix `ms_` included, are in
+[ms-apophysis-plugins](https://github.com/michele-summo/ms-apophysis-plugins). The program is built without them; to build them too, put them in the
+folder `ms-apophysis-plugins`:
 
-    git clone https://github.com/michele-summo/ms-apophysis-plugins my_plugins_gitignore
+    git clone https://github.com/michele-summo/ms-apophysis-plugins
     plugin_build/build.sh linux        # or win64, win32
 
 The results are in `plugin_build/out`.
@@ -352,7 +353,7 @@ have a method `Randomize` instead (`Core/BaseVariation.pas`).
 
 ## Building
 
-Free Pascal 3.2.2 and Lazarus 4 are enough, on both systems. In Lazarus, open `apophysis7x/ApophysisMS.lpi`; or:
+Free Pascal 3.2.2 and Lazarus 4 are enough, on both systems. In Lazarus, open `ApophysisMS.lpi`; or:
 
 | | |
 |---|---|
@@ -361,7 +362,7 @@ Free Pascal 3.2.2 and Lazarus 4 are enough, on both systems. In Lazarus, open `a
 | Windows programs, from Linux | `linux/setup-win64.sh` once, then `TARGET=win64 linux/build.sh` |
 | Plugins | `plugin_build/build.sh linux`, `win64` or `win32` (gcc, mingw-w64) |
 
-`apophysis7x/FineTextures` has some C code, already compiled in its folders `linux` and `win64`: a C compiler is needed only to change it, with `linux/fine.sh`.
+`FineTextures` has some C code, already compiled in its folders `linux` and `win64`: a C compiler is needed only to change it, with `linux/fine.sh`.
 
 The Delphi project has been removed, and with it the scripts, which needed the commercial TMS Scripter.
 

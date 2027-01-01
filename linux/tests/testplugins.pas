@@ -17,8 +17,11 @@ type
     procedure UnusableFileIsReportedOnce;
     procedure RandomValuesMakeSense;
     procedure RandomValuesAreOptional;
+    procedure OldEpispiralAndBubbles;  // i valori vengono dalle plugin di Apophysis 2.09
     procedure OldHoleIsConverted;      // usa un plugin: dopo quelli che li contano
     procedure PetalsInAnyOrder;
+    procedure OldNamesStillOpen;
+    procedure NoNewCopies;
   end;
   TPluginCase = class(TTestCase)
   private
@@ -106,6 +109,37 @@ begin
   finally cp.Free; end;
 end;
 
+// senza spessore l'epispirale è la curva; "bwraps7" non divideva il guadagno per la misura delle bolle
+procedure TTestPluginSet.OldEpispiralAndBubbles;
+  procedure One(const what: string; x, y, ex, ey: Double);
+  var cp: TControlPoint; p: TCPpoint;
+  begin
+    cp := TControlPoint.Create;
+    try
+      MainForm.ParseXML(cp, '<flame name="a" size="100 100" center="0 0" scale="25" background="0 0 0" brightness="4" gamma="4">' +
+        '<xform weight="1" color="0" ' + what + ' coefs="1 0 0 1 0 0"/></flame>', True);
+      cp.Prepare; cp.xform[0].Prepare; p.x := x; p.y := y; p.z := 0; p.c := 0; cp.xform[0].NextPoint(p);
+      AssertEquals(what, ex, p.x, 1e-7); AssertEquals(what, ey, p.y, 1e-7);
+    finally cp.Free; end;
+  end;
+  procedure Bubble(cell, space, gain, twist, x, y: Double);
+  var cx, cy, lx, ly, r, g, m, k, s, c: Double;
+  begin
+    r := 0.5 * cell / (1 + space * space); g := gain * gain + 1e-6; m := g * r; if m > 2 then m := 1 else m := m / (m * m / 4 + 1);
+    cx := (Floor(x / cell) + 0.5) * cell; cy := (Floor(y / cell) + 0.5) * cell; lx := (x - cx) * g; ly := (y - cy) * g;
+    k := r / m / ((lx * lx + ly * ly) / 4 + 1); lx := lx * k; ly := ly * k; SinCos(twist * (1 - (lx * lx + ly * ly) / (r * r)), s, c);
+    One(Format('bwraps7="1" bwraps7_cellsize="%g" bwraps7_space="%g" bwraps7_gain="%g" bwraps7_inner_twist="%g" bwraps7_outer_twist="0"', [cell, space, gain, twist]),
+      x, y, cx + c * lx + s * ly, cy - s * lx + c * ly);
+  end;
+var a: Double;
+begin
+  a := ArcTan2(0.3, 1.1);
+  One('Epispiral="1" Epispiral_n="6" Epispiral_thickness="0" Epispiral_holes="0"', 1.1, 0.3, Cos(a) / Cos(6 * a), Sin(a) / Cos(6 * a));
+  AssertEquals('dalla plugin', -37.43525, 1 / Cos(6 * a), 1e-5);
+  One('Epispiral="1" Epispiral_n="6" Epispiral_thickness="0" Epispiral_holes="0.3"', 1.1, 0.3, Cos(a) * (1 / Cos(6 * a) - 0.3), Sin(a) * (1 / Cos(6 * a) - 0.3));
+  Bubble(1, 0, 1.6, 1.2, 0.3, 0.7); Bubble(0.5, 0.2, 2, 0, 0.3, -0.2); Bubble(2, 0, 2.5, -0.7, 0.8, 1.3);
+end;
+
 // il plugin del 2010 aveva solo il raggio, e il peso valeva anche per quello
 procedure TTestPluginSet.OldHoleIsConverted;
   procedure One(const what: string; x, y, radius: Double);
@@ -125,6 +159,75 @@ begin
   One('hole="0.5" hole_radius="0.6"', -0.3, -0.4, 0.5 * (0.5 + 0.6));
   One('hole="0.5" hole_a="0" hole_inside="0" hole_radius="0.6"', 0.3, 0.4, 0.5 * 0.5 + 0.6);      // salvato da noi: resta com'e'
   One('hole="0.5" hole_a="0" hole_inside="0"', 0.3, 0.4, 0.5 * 0.5 + 1);
+end;
+
+// i nomi di prima ("Transform1"...) aprono le variazioni di adesso, con gli stessi valori delle plugin originali
+procedure TTestPluginSet.OldNamesStillOpen;
+  procedure One(const what: string; x, y, ex, ey: Double);
+  var cp: TControlPoint; p: TCPpoint;
+  begin
+    cp := TControlPoint.Create;
+    try
+      MainForm.ParseXML(cp, '<flame name="a" size="100 100" center="0 0" scale="25" background="0 0 0" brightness="4" gamma="4">' +
+        '<xform weight="1" color="0" ' + what + ' coefs="1 0 0 1 0 0"/></flame>', True);
+      cp.Prepare; cp.xform[0].Prepare; p.x := x; p.y := y; p.z := 0; p.c := 0; cp.xform[0].NextPoint(p);
+      AssertEquals(what, ex, p.x, 1e-9); AssertEquals(what, ey, p.y, 1e-9);
+    finally cp.Free; end;
+  end;
+var c: Double;
+begin
+  if GetVariationIndex('sinerot') < 0 then exit;
+  One('Transform1="1" Transform1_var1="0.353" Transform1_var2="-3.252"', 0.4, 0.7, 0.4 * 0.353, 0.7 * -3.252);
+  One('Transform1="0.5" Transform1_var1="4" Transform1_var2="9"', 0.4, 0.7, 0.8, 2.1);
+  c := Power(1.339, 0.4) / Power(0.837, 0.7); One('Variation1="1" Variation1_var1="-1.339" Variation1_var2="0.837"', 0.4, 0.7, 0.4 * c, 0.7 / c);
+  c := 0.242 * 2 * Cos(2 * ArcTan2(0.4, 0.7)); One('Variation2="0.242" Variation2_var1="2" Variation2_var2="1"', 0.4, 0.7, c * Cos(ArcTan2(0.4, 0.7)), c * Sin(ArcTan2(0.4, 0.7)));
+  One('variation3_1="1" variation3_1_x1="1.307" variation3_1_r="-3.576" variation3_1_y2="10.559"', 0.4, 0.7, Sin(1.307) * 0.4 - 3.576 * 0.7, 3.576 * 0.4 + Sin(10.559 * 0.7));
+  One('sigmoid="1" sigmoid_shiftxt="1" sigmoid_shifty="2"', 0.4, 0.7, 3 * (1 / (1 + Exp(-2)) - 0.5), 2 * (1 / (1 + Exp(-7)) - 0.5));
+  One('sigmoid="1" sigmoid_shiftx="1" sigmoid_shifty="2"', 0.4, 0.7, 2 * (1 / (1 + Exp(-2)) - 0.5), 2 * (1 / (1 + Exp(-7)) - 0.5));
+  AssertTrue('un nome vecchio che conosciamo', ScanVariations('Transform1')); AssertTrue(ScanVariables('Variation2_var2')); AssertFalse(ScanVariations('Transform9'));
+end;
+
+// fra le variazioni aggiunte il 1/1/2027 nessuna è identica a un'altra (parenti sì: powscale e strangelinear2 di linear, sigmoidxt di sigmoid, ovoid di spherical). SPS no: uno dei suoi 45 modi è linear
+procedure TTestPluginSet.NoNewCopies;
+const New: array[0..28] of string = ('GlynnSim2', 'GlynnSim3', 'SuperShape3d', 'Truchet', 'boarders', 'checkers', 'cylindroid', 'expstretch', 'farblur', 'layered_spiral', 'lazyTravis', 'loq', 'ovoid', 'polygonal',
+  'pow_block', 'powscale', 'rosecurve', 'sigmoidxt', 'sinerot', 'sinusoidalxy', 'sinusoidalxz', 'sinusoidalyz', 'star', 'strangelinear2', 'swirl2', 'tri_boarders2', 'waves2_wf', 'waves2b', 'wedge_julia');
+  N = 60;
+type TOut = array[0..N - 1, 0..2] of Double;
+var outs: array of TOut; good: array of Boolean; v, k, i, a: Integer; cp: TControlPoint; p: TCPpoint; w, r: Double; again: TOut; found: string; one: string;
+  function Run(v: Integer; out o: TOut): Boolean;
+  var i, k: Integer;
+  begin
+    Result := True; cp := TControlPoint.Create;
+    try
+      cp.xform[0].density := 1; w := 0; cp.xform[0].SetVariation(0, w); w := 0.7; cp.xform[0].SetVariation(v, w);
+      // coi valori iniziali molte sono "linear": valori qualunque, gli stessi nello stesso ordine
+      k := 0; for i := 0 to GetNrVariableNames - 1 do if GetVariationIndexFromVariableNameIndex(i) = v then begin
+        cp.xform[0].GetVariable(GetVariableNameAt(i), w); w := w + 0.37 + 0.41 * k; cp.xform[0].SetVariable(GetVariableNameAt(i), w); Inc(k); end;
+      cp.Prepare; cp.xform[0].Prepare;
+      for i := 0 to N - 1 do begin
+        p.x := 1.7 * Sin(i * 2.399 + 0.3) * Sqrt((i + 1) / N); p.y := 1.7 * Cos(i * 2.399 + 0.3) * Sqrt((i + 1) / N); p.z := 0.4 * Sin(i); p.c := 0.3;
+        try cp.xform[0].NextPoint(p) except Result := False; exit end;
+        if IsNan(p.x) or IsNan(p.y) or (Abs(p.x) > 1e6) or (Abs(p.y) > 1e6) then begin Result := False; exit; end;
+        o[i, 0] := p.x; o[i, 1] := p.y; o[i, 2] := p.z;
+      end;
+    finally cp.Free; end;
+  end;
+  function Rest(const a, b: TOut): Double;
+  var i, c: Integer;
+  begin Result := 0; for i := 0 to N - 1 do for c := 0 to 2 do Result := Max(Result, Abs(a[i, c] - b[i, c])); end;
+begin
+  if GetVariationIndex('sinerot') < 0 then exit;
+  SetLength(outs, NrVar); SetLength(good, NrVar); found := '';
+  for v := 0 to NrVar - 1 do begin
+    good[v] := Run(v, outs[v]) and Run(v, again);
+    if good[v] then for i := 0 to N - 1 do if Abs(outs[v][i, 0] - again[i, 0]) + Abs(outs[v][i, 1] - again[i, 1]) > 1e-12 then good[v] := False;      // a caso: non si confronta
+  end;
+  k := 0;
+  for one in New do begin
+    a := GetVariationIndex(one); AssertTrue(one + ': manca', a >= 0); if not good[a] then continue; Inc(k);
+    for v := 0 to NrVar - 1 do if (v <> a) and good[v] then begin r := Rest(outs[a], outs[v]); if r < 1e-9 then found := found + ' ' + one + '=' + Varnames(v); end;
+  end;
+  AssertEquals(Format('%d confrontate', [k]), '', found);
 end;
 
 // col minimo piu' grande del massimo bwrands divideva per zero
@@ -308,8 +411,8 @@ begin
         x.ResetVariable(n);
         x.SetVariable(n, v);
       end;
-    // pre_ e post_ lavorano sul risultato di un'altra variazione
-    if (Pos('pre_', VarNames(FIndex)) = 1) or (Pos('post_', VarNames(FIndex)) = 1) then x.SetVariation(0, 1);
+    // pre_, post_ e farblur lavorano sul risultato di un'altra variazione
+    if (Pos('pre_', VarNames(FIndex)) = 1) or (Pos('post_', VarNames(FIndex)) = 1) or (VarNames(FIndex) = 'farblur') then x.SetVariation(0, 1);
     x.SetVariation(FIndex, 1);
     cp.Prepare; x.Prepare;
     RandSeed := 1; good := 0; moved := 0;
