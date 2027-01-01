@@ -123,7 +123,7 @@ begin
           if c is TCustomScrollBar then s.Add(IntToStr(TScrollBar(c).Position));
           if c is TPageControl then s.Add(IntToStr(TPageControl(c).ActivePageIndex));
           if c is TCustomListView then s.Add(Format('%d %d %d', [TListView(c).Items.Count, TListView(c).ItemIndex, Ord(TListView(c).ViewStyle)]));
-          if c is TCustomStringGrid then s.Add(Format('%d %d %s', [TStringGrid(c).RowCount, TStringGrid(c).Row, TStringGrid(c).Cells[1, 1]]));
+          if c is TCustomStringGrid then with TStringGrid(c) do if ColCount > 1 then s.Add(Format('%d %d %d %s', [ColCount, RowCount, Row, Cells[1, 1]])) else s.Add(Format('%d %d', [ColCount, RowCount]));
           if (c is TPanel) then s.Add(ColorToString(TPanel(c).Color));
           if (c is TShape) then s.Add(ColorToString(TShape(c).Brush.Color));
           if (c is TMemo) then s.Add(TMemo(c).Text);

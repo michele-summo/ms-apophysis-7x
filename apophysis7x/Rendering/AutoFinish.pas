@@ -54,6 +54,7 @@ end;
 
 function NoiseToOptions(const noise: TNoiseSettings): string;
 var
+  i: integer;
   p: TNoiseParam;
 begin
   Result := '--noise ' + NoiseMethodNames[noise.Method];
@@ -69,6 +70,7 @@ begin
   if noise.Amount <> 100 then Result := Result + Format(' --noise-amount %d', [noise.Amount]);
   if noise.Zone.Used and noise.Active then Result := Result + ' --noise-where ' + noise.Zone.Text;
   if noise.Zone.Used and noise.Active and (noise.Rest > 0) then Result := Result + Format(' --noise-rest %d', [noise.Rest]);
+  for i := 0 to noise.LayerCount - 1 do Result := Result + ' --noise-layer ' + noise.Layers[i].Text;
 end;
 
 function TAutoFinish.Used: boolean;

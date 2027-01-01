@@ -14,7 +14,7 @@ grain() { magick "$1" -alpha off -colorspace Gray \( +clone -roll +1+0 \) -compo
 diff_of() { magick "$1" "$2" -alpha off -metric RMSE -compare -format '%[fx:int(1000*%[distortion])]' info: 2>/dev/null || echo 9999; }
 suite() {
   cp "$F" "$T/due.flame"; cd "$T"
-  run --version;                                  ok versione     '[ $rc = 0 ] && grep -q "^Apophysis MS 2\.6\.1" out'
+  run --version;                                  ok versione     '[ $rc = 0 ] && grep -q "^Apophysis MS 2\.7" out'
   # CPU: le quattro opzioni; quanto ne usa davvero lo dice il tempo di processore del programma (solo Linux)
   run due.flame -o cpu.png -w 160 -q 20 --cpu 50 --priority low --cores 0 ; ok 'CPU: opzioni insieme' '[ $rc = 0 ] && grep -q "1 threads, at most 50 % of the CPU, processors 0, low priority" out && lit cpu.png'
   run due.flame -o cpu.png -w 160 -q 20 --cores 0 --threads 3 ;     ok 'CPU: thread scelti'      '[ $rc = 0 ] && grep -q "3 threads, processors 0" out'
@@ -53,6 +53,9 @@ suite() {
   run rotto.flame -i 1 -o x.png -w 60 -q 2;       ok flame-non-valido '[ $rc = 1 ] && [ ! -e x.png ] && grep -q "not valid" err'
   sed 's/oversample="[^"]*"/oversample="3"/; s/ filter="[^"]*"/ filter="0.75"/; s/quality="[^"]*"/quality="7"/' due.flame > scritti.flame
   run scritti.flame -i 1 -o x.png -w 60 --raw x.aporender; ok valori-del-flame '[ $rc = 0 ] && grep -q "quality 7," out && grep -aq "oversample=\"3\" filter=\"0.75\" quality=\"7\"" x.aporender'; rm -f x.png x.aporender
+  # punti che finiscono all'infinito: su Windows fermavano il rendering col RAW
+  echo '<flame name="lontano" size="64 36" center="-0.08 0.19" scale="18" quality="1"><xform weight="1" color="1" expo="0.5" coefs="-0.545 0.171 -0.171 -0.545 0.97 0.248" expo_real="-1" expo_imaginary="1"/><xform weight="0.5" color="0" expo="0.5" coefs="0.437 -0.102 0.102 0.437 0.246 -0.23" expo_real="-1" expo_imaginary="1"/><xform weight="0.5" color="0" symmetry="1" julian="1" coefs="0.589 0 0 0.589 -0.155 0.541" julian_power="3" julian_dist="2" opacity="0"/></flame>' > lontano.flame
+  run lontano.flame -o x.png -w 160 -q 20 --raw x.aporender; ok punti-all-infinito '[ $rc = 0 ] && [ -s x.png ] && [ -s x.aporender ]'; rm -f x.png x.aporender
   run due.flame -o x.png --lossless;              ok senza-perdita-altrui '[ $rc = 2 ]'
   run due.flame -o n0.png -w 160 -q 3;            ok senza-rumore '[ $rc = 0 ]'
   for m in "adaptive --noise-points 30 --noise-spread 6" "nlm --noise-strength 70 --noise-patch 2" "adaptive+nlm --noise-strength 40 --noise-space 3d --noise-tolerance 20" \
@@ -69,6 +72,11 @@ suite() {
   run due.flame -o x.png -w 80 -q 2 --noise median --noise-balance -60 --spots 70 --spot-size 4; ok rumore-densita-colore '[ $rc = 0 ] && [ -s x.png ]'; rm -f x.png
   run due.flame -o x.png -w 80 -q 2 --spots 50; ok macchie-senza-metodo '[ $rc = 0 ] && [ -s x.png ]'; rm -f x.png
   run due.flame -o x.png --noise adaptive --noise-balance 1001; ok densita-limite '[ $rc = 2 ]'
+  run due.flame -o x.png -w 80 -q 2 --noise statistical --noise-layer density=0-40/method=none --noise-layer shapes=60-100/method=adaptive/points=30 --raw x.aporender; ok strati '[ $rc = 0 ] && lit x.png'
+  run --develop x.aporender -o y.png;             ok strati-nel-raw '[ $rc = 0 ] && [ $(diff_of x.png y.png) = 0 ]'
+  run --develop x.aporender -o y.png --noise none --noise-layer method=statistical/strength=90; ok strati-da-soli '[ $rc = 0 ] && [ $(diff_of x.png y.png) -gt 10 ]'; rm -f x.png y.png x.aporender
+  run due.flame -o x.png --noise-layer density=50-20; ok strato-sbagliato '[ $rc = 2 ] && grep -q "density=50-20" out err'
+  run due.flame -o x.png --noise auto --noise-layer method=none; ok strati-e-auto '[ $rc = 2 ]'
   run due.flame -o x.png --spot-size 13;          ok macchie-limite '[ $rc = 2 ]'
   run due.flame -o x.png --noise adaptive --noise-space 4d; ok rumore-spazio '[ $rc = 2 ]'
   run due.flame --noise-points 40 --noise adaptive -o x.png -w 40 -q 2; ok rumore-ordine '[ $rc = 0 ] && [ -s x.png ]'; rm -f x.png

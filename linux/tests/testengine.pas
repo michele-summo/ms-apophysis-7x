@@ -33,6 +33,7 @@ type
     procedure ThreadsLeaveThePicturesToTheMainOne;
     procedure RenderCanBePausedAndStopped;
     procedure ParametersThatWereMixedUp;
+    procedure PointsThrownToInfinityAreOutside;
   end;
 function ParseFlame(const xml: string): TControlPoint;
 function FLAME_TEXT: string;      // da completare con Palette
@@ -382,6 +383,22 @@ begin
       r := TRenderThread.Create; r.NrThreads := 1; r.SetCP(a); r.WaitForMore := true; r.Resume; if k mod 2 = 0 then Sleep(k) ; r.Terminate; r.WaitFor; r.Free;
     end;
   finally seen.Free; a.Free; end;
+end;
+
+// un esponenziale manda dei punti all'infinito: su Windows il conto dopo fermava il rendering
+procedure TTestEngine.PointsThrownToInfinityAreOutside;
+var cp: TControlPoint; p: TPointsArray; i, far: Integer;
+begin
+  cp := ParseFlame('<flame name="x" size="64 36" center="0 0" scale="10"><xform weight="1" color="1" expo="0.5" coefs="-54 17 -17 -54 0.97 0.248" expo_real="-1" expo_imaginary="1"/>' +
+    '<xform weight="0.5" color="0" linear="1" coefs="0.4 -0.1 0.1 0.4 0.2 -0.2"/>' + Palette(255, 255, 255) + '</flame>');
+  try
+    cp.Prepare; SetLength(p, SUB_BATCH_SIZE); FillChar(p[0], Length(p) * SizeOf(p[0]), 0); cp.IterateXYC(SUB_BATCH_SIZE, p); far := 0;
+    for i := 0 to High(p) do begin
+      AssertTrue('punto ' + IntToStr(i), (Abs(p[i].x) < 2e100) and (Abs(p[i].y) < 2e100) and (Abs(p[i].z) < 2e100));
+      if p[i].x > 9e99 then begin Inc(far); AssertEquals('invisibile', 0, p[i].o, 0); end;
+    end;
+    AssertTrue('nessun punto lontano: la prova non prova niente', far > 0);
+  finally cp.Free; end;
 end;
 
 procedure TTestEngine.ParametersThatWereMixedUp;

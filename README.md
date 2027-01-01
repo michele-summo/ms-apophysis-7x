@@ -5,7 +5,7 @@ If you are interested in Fractals, please visit https://www.michelesummo.it
 
 Fork of: https://github.com/xyrus02/apophysis-7x and https://github.com/xyrus02/apophysis-plugins
 
-Version 2.6.1. Adds pre-linked transforms, xaos between groups, more plugins, noise reduction with automatic settings, compressed RAW renders, filters between fractal and background, color reactions, WebP images, a new look that follows the scale of the screen, seven languages, a limit for the CPU, a command line and builds for Windows and Linux.
+Version 2.7. Adds pre-linked transforms, xaos between groups, more plugins, noise reduction with automatic settings, compressed RAW renders, filters between fractal and background, color reactions, WebP images, a new look that follows the scale of the screen, seven languages, a limit for the CPU, a command line and builds for Windows and Linux.
 
 ## Command line
 
@@ -201,7 +201,7 @@ cloud, with points at every distance in the same place, and in flat flames, the 
     ApophysisMS flame.flame -o image.png -w 1920 -q 200 --noise adaptive --noise-points 30 --noise-space 3d
 
 **Tuning.** *Start tuning*, in the noise window and in the retouch, tries the algorithms and their parameters on the flame and writes the best ones in the panel on the right:
-what is in that panel is all that acts on the picture, and can then be changed. It calculates some more points in a few areas, the noisiest ones and those with most small details, and keeps them aside, with a part of those of the render when they are too few. Then it looks at which settings bring the render nearest
+what is in that panel is all that acts on the picture, and can then be changed. It calculates some more points in a few areas, the noisiest ones and those with most small details, and keeps them aside: up to 20 seconds of them, when the flame is slow. Then it looks at which settings bring the render nearest
 to these points, which the reduction has never seen: noise that was left and details that were erased count in the same way; while it searches, the lists and the sliders of the panel follow its trials, and the message says which settings are the best until then.
 It can take a minute or more; *Stop* ends it at any time and keeps the best ones found. Moving a slider does the same, and starts from them. The row above the picture only says what to look for, and changes nothing by itself:
 
@@ -215,6 +215,19 @@ A picture that has almost no noise is left as it is. A percentage never wins ove
     ApophysisMS flame.flame -o image.png --noise auto --noise-where sparse
     ApophysisMS flame.flame -o image.png --noise auto --noise-remove 80                 # percentage of the noise
     ApophysisMS flame.flame -o image.png --noise nlm --noise-tune                       # only the values of this algorithm
+
+**Layers.** One setting for the whole picture is a bargain: the dark, empty parts, the soft ones and those full of fine lines want different things. A layer is a reduction of its own
+for one kind of place, above that of the whole picture; there can be up to 9 of them. The places are told apart by two numbers from 0 to 100, measured on the points of the render around each pixel:
+
+- *density*: how many points there are; 50 is the middle of the picture;
+- *shapes*: how much there is to see once the noise is taken away; 0 is a flat place, high values are lines and textures.
+
+The tuning measures each setting that it tries on nine kinds of place, and creates a layer only for those that are really better with values of their own; those that want the same are one layer. In the window they are in the
+tab *Layers*, a table with a column for each layer and a line for each value: all of them can be changed, added or removed. *Soft border* is how gradually a layer mixes with what is below it. They are kept in the RAW too.
+
+    ApophysisMS flame.flame -o image.png --noise statistical --noise-layer density=0-30/strength=90/points=0 --noise-layer shapes=50-100/patch=1/radius=8
+
+What is not written in a layer has its usual value; `method` can be `statistical`, `adaptive` or `none`, which leaves those places as they are.
 
 **In a zone.** Once a zone has been drawn, *Apply to* in the panel says whether the correction is for the whole picture or only for the zone, and *Out of the zone* how much of it the rest
 receives: 0 % leaves it as it is, 100 % treats it in the same way. The tuning looks at the rest on its own and never gives it more than 75 %, because it matters less.

@@ -786,6 +786,7 @@ end;
 const
   // the order in which they are written: what came later is at the end
   StoredMethods: array[0..Ord(High(TNoiseMethod))] of TNoiseMethod = (nmNone, nmAdaptive, nmNonLocal, nmAdaptiveNonLocal, nmBilateral, nmMedian, nmStatistical);
+  LAYER_NUMBERS = 8 + Ord(High(TNoiseParam)) + 1;
 
 function NoiseToText(const noise: TNoiseSettings): string;
 var
@@ -800,14 +801,24 @@ begin
     for p := Low(p) to High(p) do Result := Result + ',' + IntToStr(noise.Values[StoredMethods[m], p]);
   with noise.Zone do Result := Result + Format(',%d,%d,%d,%d', [Left, Top, Right, Bottom]);
   Result := Result + Format(',%d,%d', [noise.Amount, noise.Rest]);
+  if not noise.Layered then exit;       // as the versions without layers can read it
+  Result := Result + ',' + IntToStr(noise.LayerCount);
+  for i := 0 to noise.LayerCount - 1 do
+    with noise.Layers[i] do begin
+      for m := 0 to High(StoredMethods) do
+        if StoredMethods[m] = Method then
+          Result := Result + Format(',%d,%d,%d,%d,%d,%d,%d,%d', [PointsFrom, PointsTo, ShapesFrom, ShapesTo, Soft, m, Detail, Amount]);
+      for p := Low(p) to High(p) do Result := Result + ',' + IntToStr(Values[p]);
+    end;
 end;
 
 function NoiseFromText(const text: string; out noise: TNoiseSettings): boolean;
 var
   list: TStringList;
   i, count, m, methods: integer;
-  old: boolean;
+  old, layered: boolean;
   p, last: TNoiseParam;
+  layer: TNoiseLayer;
 
   function Next: integer;
   begin
@@ -830,7 +841,8 @@ begin
     end;
     count := 8 + methods * (Ord(last) + 1);
     old := list.Count = count - methods;       // those of 1.8 had neither the uniformity nor the zone
-    Result := old or (list.Count = count + 4) or (list.Count = count + 6);     // up to 2.1 there were neither the amount nor the rest
+    layered := (list.Count > count + 6) and ((list.Count - count - 7) mod LAYER_NUMBERS = 0);
+    Result := old or (list.Count = count + 4) or (list.Count = count + 6) or layered;     // up to 2.1 there were neither the amount nor the rest
     if not Result then exit;
     noise.Method := StoredMethods[EnsureRange(Next, 0, methods - 1)];
     noise.Space := TNoiseSpace(EnsureRange(Next, 0, Ord(High(TNoiseSpace))));
@@ -853,6 +865,22 @@ begin
     if i < list.Count then begin
       noise.Amount := Next;
       noise.Rest := Next;
+    end;
+    if layered then begin
+      Next;
+      while i < list.Count do begin
+        layer := Default(TNoiseLayer);
+        layer.PointsFrom := Next;
+        layer.PointsTo := Next;
+        layer.ShapesFrom := Next;
+        layer.ShapesTo := Next;
+        layer.Soft := Next;
+        layer.Method := StoredMethods[EnsureRange(Next, 0, High(StoredMethods))];
+        layer.Detail := Next;
+        layer.Amount := Next;
+        for p := Low(p) to High(p) do layer.Values[p] := Next;
+        noise.AddLayer(layer);
+      end;
     end;
     noise.Limit;
   finally

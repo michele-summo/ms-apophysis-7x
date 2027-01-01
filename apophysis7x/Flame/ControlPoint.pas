@@ -609,6 +609,13 @@ begin
         else pPoint^ := p;
         ProjectionFunc(pPoint);
         pPoint^.o := xf.transOpacity;
+        // one thrown to infinity: later, turned by the camera, it would have no value and stop the render on Windows
+        if not ((Abs(pPoint^.x) < 1e100) and (Abs(pPoint^.y) < 1e100) and (Abs(pPoint^.z) < 1e100)) then begin
+          pPoint^.x := 1e100;
+          pPoint^.y := 1e100;
+          pPoint^.z := 0;
+          pPoint^.o := 0;
+        end;
         pPoint^.g := xf.number;
         Inc(pPoint);
         Inc(done);

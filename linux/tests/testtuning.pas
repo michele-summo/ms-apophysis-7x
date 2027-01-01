@@ -10,6 +10,8 @@ type
     procedure ZoneInThePictureOnly;
     procedure ZoneInSlices;
     procedure ZoneInTheRaw; procedure AmountOfEachMethod; procedure RestOfThePicture;
+    procedure LayersAreWrittenAndRead;
+    procedure LayersOnlyInTheirPlaces;
     procedure TooFewPoints;
     procedure StoppedAtOnce;
     procedure RendererIsNotTouched;
@@ -30,7 +32,7 @@ type
     procedure AmountAlone; procedure AsMuchAsAsked; procedure StoppedInTheMiddle; procedure ValuesOfTheGivenMethod;
   end;
 implementation
-uses testmemory, testengine, RenderStore, CounterPacker;
+uses testmemory, testengine, RenderStore, CounterPacker, AutoFinish;
 
 const W = 200; H = 151;
 
@@ -326,6 +328,46 @@ begin
       finally r.Free; c.Free; SysUtils.DeleteFile(PartialName); end;
     end;
   finally cp.Free; end;
+end;
+
+// gli strati: ognuno solo nei posti suoi, sopra la regolazione di tutta l'immagine
+procedure TTestTuning.LayersAreWrittenAndRead;
+var l, m: TNoiseLayer; n, k: TNoiseSettings; s, wrong: string; i: Integer;
+begin
+  AssertTrue(l.FromText('density=0-33/shapes=20-60/soft=5/method=adaptive/points=40/uniform=0/detail=7/amount=150', wrong)); AssertEquals('', wrong);
+  AssertEquals('density=0-33/shapes=20-60/soft=5/method=adaptive/points=40/spread=8/minimum=0/uniform=0/detail=7/amount=150', l.Text); AssertTrue(m.FromText(l.Text, wrong)); AssertTrue('uguale', CompareMem(@l, @m, SizeOf(l)));
+  AssertTrue('i valori prima del metodo', m.FromText('points=3/method=adaptive', wrong)); AssertEquals(3, m.Values[npPoints]); AssertEquals(100, m.PointsTo);
+  for s in TArray<string>.Create('density=50-20', 'density=0-101', 'density=5', 'shapes=a-b', 'soft=101', 'method=median', 'method=boh', 'spread=5', 'strength=0', 'detail=-1', 'amount=501', 'boh=1', 'x') do begin AssertFalse(s, m.FromText(s, wrong)); AssertEquals(s, wrong); end;
+  n := Noise(nmStatistical); AssertFalse(n.Changed); s := NoiseToText(n); n.AddLayer(l); AssertTrue(n.Changed and n.Layered and n.ByDensity); AssertTrue('più lungo', Length(NoiseToText(n)) > Length(s));
+  AssertTrue(m.FromText('method=none/shapes=80-100', wrong)); n.AddLayer(m); AssertTrue(NoiseFromText(NoiseToText(n), k)); AssertTrue('nel file', CompareMem(@n, @k, SizeOf(n))); AssertTrue('senza strati, come prima', NoiseFromText(s, k) and not k.Layered);
+  AssertTrue('opzioni: ' + NoiseToOptions(n), Pos(' --noise-layer ' + l.Text + ' --noise-layer ' + m.Text, NoiseToOptions(n)) > 0);
+  for i := 1 to 12 do n.AddLayer(l); AssertEquals(MAX_NOISE_LAYERS, n.LayerCount); n.RemoveLayer(0); AssertEquals(MAX_NOISE_LAYERS - 1, n.LayerCount); AssertTrue('il secondo è il primo', n.Layers[0].Method = nmNone); n.RemoveLayer(99); n.RemoveLayer(-1); AssertEquals(MAX_NOISE_LAYERS - 1, n.LayerCount);
+  n.Reset; AssertFalse(n.Layered);
+  // la quantità di tutta l'immagine vale anche per loro
+  n := Noise(nmStatistical); n.AddLayer(l); n.Amount := 50; AssertEquals(75, n.LayerSettings(0).Amount); n.Amount := 200; AssertEquals(300, n.Applied.Layers[0].Amount); n.Amount := 0; AssertFalse(n.Active);
+  n := Noise(nmStatistical); n.Detail := 20; n.AddLayer(l); n.LeaveOriginal(50); AssertEquals(60, n.Detail); AssertEquals(53, n.Layers[0].Detail);
+end;
+
+procedure TTestTuning.LayersOnlyInTheirPlaces;
+var cp: TControlPoint; r: TBaseRenderer; o, b, a, c: TScanBuffer; n, g: TNoiseSettings; l: TNoiseLayer; wrong: string; x, y, k: Integer; near_: array[0..2] of Integer; same: Boolean;
+begin
+  cp := Flame(20); r := Kept(cp); o := Shown(r, cp, DefaultNoise); g := Noise(nmStatistical); g.Params[npStrength] := 80; b := Shown(r, cp, g); a := nil; c := nil;
+  try
+    AssertTrue('serve una differenza', Diff(o, b) > 1);
+    // ovunque: è come se fosse la regolazione di tutta l'immagine
+    AssertTrue(l.FromText('method=statistical/strength=80', wrong)); n := Noise(nmNone); n.AddLayer(l); a := Shown(r, cp, n); AssertEquals('uno strato dappertutto', 0, Diff(a, b), 0.001); FreeAndNil(a);
+    // e uno vuoto lascia tutto com'era
+    AssertTrue(l.FromText('method=none', wrong)); n := g; n.AddLayer(l); a := Shown(r, cp, n); AssertEquals('niente dappertutto', 0, Diff(a, o), 0.001); FreeAndNil(a);
+    // dove i punti sono pochi: ogni punto è come sotto, come sopra o sul bordo
+    AssertTrue(l.FromText('method=none/density=0-50/soft=0', wrong)); n := g; n.AddLayer(l); a := Shown(r, cp, n); FillChar(near_, SizeOf(near_), 0);
+    for y := 0 to a.Height - 1 do for x := 0 to a.Width - 1 do begin
+      same := True; for k := 0 to 2 do same := same and (Abs(PByte(a[y])[x * 3 + k] - PByte(o[y])[x * 3 + k]) <= 1); if same then begin Inc(near_[0]); Continue; end;
+      same := True; for k := 0 to 2 do same := same and (Abs(PByte(a[y])[x * 3 + k] - PByte(b[y])[x * 3 + k]) <= 1); if same then Inc(near_[1]) else Inc(near_[2]);
+    end;
+    AssertTrue(Format('com''era %d, ridotti %d, altri %d', [near_[0], near_[1], near_[2]]), (near_[0] > 200) and (near_[1] > 200) and (near_[2] * 12 < a.Width * a.Height));
+    AssertTrue(l.FromText('method=adaptive/density=0-60/shapes=0-70', wrong)); n := g; n.AddLayer(l); FreeAndNil(a); a := Shown(r, cp, n);
+    AssertTrue('cambia', Diff(a, b) > 0.1); c := Shown(r, cp, n); AssertEquals('ripetibile', 0, Diff(a, c), 0);
+  finally o.Free; b.Free; a.Free; c.Free; r.Free; cp.Free; end;
 end;
 
 procedure TTestTuning.TooFewPoints;

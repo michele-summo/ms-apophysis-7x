@@ -1062,12 +1062,14 @@ begin
   if FNoise.OnBuckets then begin
     inc(work, 16 + positions * SizeOf(TBucket));
     if FKeepBuckets then inc(work, own);
+    if FNoise.Layered then inc(work, 2 * (own + positions * SizeOf(TBucket)));
   end;
   Result := buckets * (own + work);
   // it works on a piece of the picture at a time
-  if FNoise.Method = nmStatistical then inc(Result, Min(pixels, 2000000) * 140);
+  if (FNoise.Method = nmStatistical) or FNoise.Layered then inc(Result, Min(pixels, 2000000) * 140);
   if FNoise.InDepth then inc(Result, pixels * 48);
   if FNoise.Local then inc(Result, pixels * 12);
+  if FNoise.Layered then inc(Result, pixels * 28);
   if FNoise.OnPixels then inc(Result, pixels * 64);
 end;
 
@@ -1238,6 +1240,7 @@ begin
   size := BucketWidth * BucketHeight;
   need := 0;
   if settings.OnBuckets then inc(need, size * (16 + SizeOf(TBucket) * Ord(FKeepBuckets)));
+  if settings.Layered then inc(need, size * 2 * SizeOf(TBucket));
   if settings.OnPixels then inc(need, size div Max(1, Sqr(oversample)) * 64);
   if settings.InDepth then inc(need, size div Max(1, Sqr(oversample)) * 48);
   if (need > 0) and (UsableMemory > 0) and (need > UsableMemory) then exit(false);
@@ -1499,16 +1502,18 @@ end;
 // Distance and density of each place, if the noise reduction needs them
 procedure TBaseRenderer.PrepareGuide;
 var
-  density: TDepthArray;
+  density, shapes: TDepthArray;
 begin
   FDepthGuide.Zone := nil;
   FDepthGuide.FirstRow := (FFirstRow - FMargin) div oversample;
   FDepthGuide.Gutter := FMargin + gutter_width;
   if FNoise.InDepth and (FDepthGuide.Mean = nil) then begin
     density := FDepthGuide.Density;
+    shapes := FDepthGuide.Shapes;
     FDepthGuide := BuildDepths(Buckets, Depths, oversample);
     FDepthGuide.Cell := oversample;
     FDepthGuide.Density := density;
+    FDepthGuide.Shapes := shapes;
     FDepthGuide.FirstRow := (FFirstRow - FMargin) div oversample;
   FDepthGuide.Gutter := FMargin + gutter_width;
   end;
@@ -1517,9 +1522,10 @@ begin
     FDepthGuide.SetZone(FNoise.Zone, FNoise.Rest, (BucketWidth + oversample - 1) div oversample, (BucketHeight + oversample - 1) div oversample,
       -(FMargin div oversample), (FFirstRow - FMargin) div oversample, fcp.Width, FFullHeight);
   end;
-  if not FNoise.Balanced or (FDepthGuide.Density <> nil) then exit;
+  if not FNoise.ByDensity then exit;
   FDepthGuide.Cell := oversample;
-  FDepthGuide.Density := BuildDensity(Buckets, oversample, MiddlePoints);
+  if FDepthGuide.Density = nil then FDepthGuide.Density := BuildDensity(Buckets, oversample, MiddlePoints);
+  if FNoise.Layered and (FDepthGuide.Shapes = nil) then FDepthGuide.Shapes := BuildShapes(Buckets, oversample);
 end;
 
 procedure TBaseRenderer.Develop(YOffset: integer);
@@ -1690,7 +1696,7 @@ begin
     end;
   end
   // the slices must agree
-  else if (FNumSlices > 1) and FNoise.Balanced then FMiddle := MiddleDensity;
+  else if (FNumSlices > 1) and FNoise.ByDensity then FMiddle := MiddleDensity;
 
   Operation(opRendering);
 

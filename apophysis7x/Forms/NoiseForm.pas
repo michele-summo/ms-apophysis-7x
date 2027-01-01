@@ -18,7 +18,7 @@ interface
 
 uses
   LCLIntf, LCLType, WinCompat, LMessages, SysUtils, Classes, Types, Graphics, Controls, Forms, FormLayout, StdCtrls,
-  ExtCtrls, ComCtrls, Spin, ControlPoint, RenderingInterface, RenderThread, NoiseReduction, NoiseTuning, NumberBox;
+  ExtCtrls, ComCtrls, Spin, ControlPoint, RenderingInterface, RenderThread, NoiseReduction, NoiseTuning, NumberBox, LayerGrid;
 
 type
   // looks for the best settings while the window goes on
@@ -143,6 +143,17 @@ type
     FLabels: array[TNoiseParam] of TLabel;
     FSliders: array[TNoiseParam] of TTrackBar;
     FBoxes: array of TNumberBox;          // the value of each slider: the tag is the slider
+    FTabs: TTabControl;                   // the settings of the whole picture, or the table of the layers
+    FLayers: TLayerGrid;
+    FAddLayer, FRemoveLayer: TButton;
+    FLayersHint: TLabel;
+    procedure MakeLayers;
+    procedure TabChange(Sender: TObject);
+    procedure LayersChange(Sender: TObject);
+    procedure AddLayerClick(Sender: TObject);
+    procedure RemoveLayerClick(Sender: TObject);
+    procedure ShowLayers;
+    function LayersSeen: boolean;
     procedure SetNoise(const value: TNoiseSettings);
     procedure StartChoice;
     procedure Say(const text: string);
@@ -199,6 +210,8 @@ type
     function MarkColor: TColor;                // of what a trial changes
     function TuningHasBest: boolean;           // stopping it now would leave something
     property Noise: TNoiseSettings read FNoise write SetNoise;
+    property LayerTable: TLayerGrid read FLayers;
+    property Tabs: TTabControl read FTabs;
     property Ready: TBaseRenderer read FRenderer;
     property Original: TBitmap read FOriginal;
     property Reduced: TBitmap read FResult;
@@ -232,6 +245,7 @@ begin
   if noise.InDepth then Result := Result + ', 3D';
   if (noise.Method <> nmNone) and noise.Changed then Result := Result + ', ' + TextByKey('noise-summary-changed');
   if (noise.Amount <> 100) and (noise.OnBuckets or noise.OnPixels) then Result := Result + ', ' + Format(TextByKey('noise-amount-done'), [noise.Amount]);
+  if noise.Layered then Result := Result + ', ' + Format(TextByKey('noise-summary-layers'), [noise.LayerCount]);
   if noise.Zone.Used and noise.Active then Result := Result + ', ' + TextByKey('noise-summary-zone');
   if noise.Speckles > 0 then
     Result := Result + ', ' + Format(TextByKey('noise-summary-speckles'), [noise.Speckles]);
@@ -523,11 +537,15 @@ begin
   if cbMethod.DroppedDown or cbSpace.DroppedDown or cbPlace.DroppedDown then exit;
   for i := 0 to High(FBoxes) do
     if FBoxes[i].Focused and FBoxes[i].Modified then exit;
+  if LayersSeen and FLayers.EditorMode then exit;
   own := FNoise;
   trial.Zone := FChooser.FZone;
+  // the search has come to the layers: they are what moves
+  if trial.Layered and not FLayers.Noise.Layered then FTabs.TabIndex := 1;
   FNoise := trial;
   try
     ShowSettings;
+    if trial.Layered then FLayers.Show(trial, from);
   finally
     FNoise := own;
   end;
@@ -747,6 +765,7 @@ begin
   AddBox(tbSpeckles, lblSpeckles);
   AddBox(tbSpots, lblSpots);
   AddBox(tbSpotSize, lblSpotSize);
+  MakeLayers;
   lblPlace.Caption := TextByKey('noise-place');
   cbPlace.Items.Add(TextByKey('noise-where-whole'));
   cbPlace.Items.Add(TextByKey('noise-place-zone'));
@@ -811,6 +830,85 @@ begin
 end;
 
 // name, box with the value, slider
+// What is for one kind of place only: a table, because each layer has as many values as the whole picture
+procedure TNoiseWindow.MakeLayers;
+var
+  c: TControl;
+  lower: integer;
+
+  function Button(const key: string; click: TNotifyEvent): TButton;
+  begin
+    Result := TButton.Create(self);
+    Result.Parent := pnlSide;
+    Result.Caption := TextByKey(key);
+    Result.Height := btnReset.Height;
+    Result.OnClick := click;
+  end;
+
+begin
+  FTabs := TTabControl.Create(self);
+  FTabs.Parent := pnlSide;
+  FTabs.Tabs.Add(TextByKey('noise-tab-whole'));
+  FTabs.Tabs.Add(Format(TextByKey('noise-tab-layers'), [0]));
+  FTabs.Hint := TextByKey('noise-tab-tip');
+  FTabs.ShowHint := true;
+  FTabs.TabOrder := 0;
+  FTabs.SetBounds(lblMethod.Left, Scale96ToForm(6), lblMethod.Width, Scale96ToForm(28));
+  FTabs.OnChange := TabChange;
+  lower := Scale96ToForm(28);
+  for c in TArray<TControl>.Create(lblMethod, cbMethod, lblHint) do c.Top := c.Top + lower;
+  FLayers := TLayerGrid.Create(self);
+  FLayers.Parent := pnlSide;
+  FLayers.OnChanged := LayersChange;
+  FAddLayer := Button('noise-layer-add', AddLayerClick);
+  FRemoveLayer := Button('noise-layer-remove', RemoveLayerClick);
+  FLayersHint := TLabel.Create(self);
+  FLayersHint.Parent := pnlSide;
+  FLayersHint.AutoSize := false;
+  FLayersHint.WordWrap := true;
+  FLayersHint.Caption := TextByKey('noise-layer-hint');
+end;
+
+function TNoiseWindow.LayersSeen: boolean;
+begin
+  Result := (FTabs <> nil) and (FTabs.TabIndex = 1);
+end;
+
+procedure TNoiseWindow.TabChange(Sender: TObject);
+begin
+  if FLoading then exit;
+  PlaceLines;
+end;
+
+procedure TNoiseWindow.LayersChange(Sender: TObject);
+var
+  own: TNoiseSettings;
+begin
+  own := FLayers.Noise;
+  StopChoice(true);
+  FNoise.LayerCount := own.LayerCount;
+  FNoise.Layers := own.Layers;
+  ShowSettings;
+  Later;
+end;
+
+procedure TNoiseWindow.AddLayerClick(Sender: TObject);
+begin
+  FLayers.AddOne;
+end;
+
+procedure TNoiseWindow.RemoveLayerClick(Sender: TObject);
+begin
+  FLayers.RemoveOne;
+end;
+
+procedure TNoiseWindow.ShowLayers;
+begin
+  FLayers.MarkColor := MarkColor;
+  FLayers.Show(FNoise);
+  FTabs.Tabs[1] := Format(TextByKey('noise-tab-layers'), [FNoise.LayerCount]);
+end;
+
 procedure TNoiseWindow.AddBox(slider: TTrackBar; name: TLabel);
 var
   box: TNumberBox;
@@ -1246,6 +1344,7 @@ var
       if shown and (c is TComboBox) then dec(bottom, c.Height) else inc(count, Ord(shown));
       exit;
     end;
+    shown := shown and not LayersSeen;
     l.Visible := shown;
     c.Visible := shown;
     box := BoxOf(c);
@@ -1294,6 +1393,28 @@ begin
   counting := false;
   step := Min(Scale96ToForm(24), Max(Scale96ToForm(17), (bottom - y) div Max(1, count)));
   AllLines;
+  lblMethod.Visible := not LayersSeen;
+  cbMethod.Visible := not LayersSeen;
+  lblHint.Visible := not LayersSeen;
+  FLayers.Visible := LayersSeen;
+  FAddLayer.Visible := LayersSeen;
+  FRemoveLayer.Visible := LayersSeen;
+  FLayersHint.Visible := LayersSeen;
+  if LayersSeen then begin
+    bottom := lblZoom.Top;
+    if lblDensity.Visible then bottom := lblDensity.Top;
+    dec(bottom, FAddLayer.Height + Scale96ToForm(8));
+    FLayersHint.SetBounds(lblHint.Left, lblMethod.Top, lblHint.Width, Scale96ToForm(64));
+    y := FLayersHint.Top + FLayersHint.Height + Scale96ToForm(4);
+    FLayers.SetBounds(lblHint.Left, y, lblHint.Width, Max(Scale96ToForm(60), bottom - y));
+    FLayers.DefaultRowHeight := EnsureRange((FLayers.ClientHeight - 2) div FLayers.RowCount, Scale96ToForm(17), Scale96ToForm(24));
+    FLayers.DefaultColWidth := Scale96ToForm(60);
+    FLayers.ColWidths[0] := Scale96ToForm(148);
+    FAddLayer.SetBounds(lblHint.Left, bottom + Scale96ToForm(4), (lblHint.Width - Scale96ToForm(8)) div 2, FAddLayer.Height);
+    FRemoveLayer.SetBounds(FAddLayer.Left + FAddLayer.Width + Scale96ToForm(8), FAddLayer.Top, FAddLayer.Width, FAddLayer.Height);
+    FAddLayer.Enabled := FNoise.LayerCount < MAX_NOISE_LAYERS;
+    FRemoveLayer.Enabled := FNoise.Layered;
+  end;
   cbSpace.Parent.Invalidate;     // the combo box leaves its picture where it was
 end;
 
@@ -1322,6 +1443,7 @@ begin
   cbSpace.ItemIndex := Ord(FNoise.Space);
   cbPlace.ItemIndex := Ord(FNoise.Zone.Used);
   tbTolerance.Position := FNoise.Tolerance;
+  ShowLayers;
   FLoading := false;
   ShowWhere;
   PlaceLines;

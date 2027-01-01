@@ -33,6 +33,9 @@ interface
 uses
   Types, RenderingCommon;
 
+const
+  MAX_NOISE_LAYERS = 9;
+
 type
   TNoiseMethod = (nmNone, nmStatistical, nmAdaptive, nmNonLocal, nmAdaptiveNonLocal, nmBilateral, nmMedian);
 
@@ -61,6 +64,24 @@ type
     function Part(x, y, width, height: integer): double;    // 1 inside, 0 far from it
   end;
 
+  // A reduction of its own for one kind of place, above the general one. The places are told apart by how many points
+  // there are around them and by how much there is to see: both from 0 to 100, for this flame (see BuildDensity)
+  TNoiseLayer = record
+    PointsFrom, PointsTo: integer;     // 50 is the middle density of the picture
+    ShapesFrom, ShapesTo: integer;     // 0 is a flat place, once the noise is taken away
+    Soft: integer;                     // width of its borders: there it is mixed with what is below it
+    Method: TNoiseMethod;              // none, or one of those that work on the counters
+    Values: array[TNoiseParam] of integer;
+    Detail: integer;
+    Amount: integer;
+    function Has(p: TNoiseParam): boolean;
+    function Part(points, shapes: double): double;       // 0 to 1: how much of this layer there is in such a place
+    procedure Limit;
+    procedure Reset(newMethod: TNoiseMethod);            // usual values of a method
+    function Text: string;                               // density=0-33/shapes=0-100/soft=10/method=statistical/strength=80...
+    function FromText(const s: string; out wrong: string): boolean;     // what is not written is usual
+  end;
+
   TNoiseSettings = record
   private
     function GetParam(p: TNoiseParam): integer;
@@ -78,6 +99,15 @@ type
     Amount: integer;      // how much noise reduction is wanted, %: 100 is what the parameters say
     Rest: integer;        // out of the zone, % of what is done inside it: 0 is nothing
     Tolerance: integer;   // 3D: distance at which two points are no longer together, 1 to 100 % of the depth of the flame
+    LayerCount: integer;
+    Layers: array[0..MAX_NOISE_LAYERS - 1] of TNoiseLayer;     // the last one is above the others
+    function Layered: boolean;
+    function LayerSettings(index: integer): TNoiseSettings;    // as if that layer were everywhere
+    function Ground: TNoiseSettings;                           // without the layers
+    procedure AddLayer(const layer: TNoiseLayer);
+    procedure RemoveLayer(index: integer);
+    procedure LeaveOriginal(percent: integer);    // % of it, everywhere: more than there is already
+    function ByDensity: boolean;   // the density of each place is needed
     function Has(p: TNoiseParam): boolean;    // the method has this parameter
     function Active: boolean;
     function OnBuckets: boolean;   // the method changes the counters
@@ -109,6 +139,7 @@ type
   TNoiseColor = array[0..2] of single;
 
 const
+  DEFAULT_SOFT = 10;
   MAX_NOISE_MARGIN = 90;   // pixels around the picture that are enough for all the settings
   DEFAULT_TOLERANCE = 10;
   DEFAULT_UNIFORM = 60;
@@ -160,6 +191,7 @@ type
     Mean, Spread: TDepthArray;     // distance and its variance; nil if they are not known
     Cell: integer;                 // buckets on each side of a place
     Density: TDepthArray;          // points around each place, 1 is the middle one of the picture; nil if not needed
+    Shapes: TDepthArray;           // how much there is to see around each place, for the layers; nil if not needed
     Zone: TDepthArray;             // part of the correction that the zone lets through; nil: all of it everywhere
     FirstRow: integer;             // where the first place is, in pixels of the whole picture
     Gutter: integer;               // buckets before the first one of a pixel, because of the filter of the picture
@@ -169,12 +201,16 @@ type
   end;
 
 const
-  NoDepths: TDepthGuide = (Mean: nil; Spread: nil; Cell: 1; Density: nil; Zone: nil; FirstRow: 0; Gutter: 0; Groups: 0);
+  NoDepths: TDepthGuide = (Mean: nil; Spread: nil; Cell: 1; Density: nil; Shapes: nil; Zone: nil; FirstRow: 0; Gutter: 0; Groups: 0);
 
 // One place for each pixel, from the distances of the buckets
 function BuildDepths(buckets: TBucketArray; depths: TDepthArray; oversample: integer): TDepthGuide;
 // How many points there are around each pixel, compared with those that a bucket of middle density has
 function BuildDensity(buckets: TBucketArray; oversample: integer; middle: double): TDepthArray;
+// How different the pixels around each one are, compared with their mean, without what the noise alone would make
+function BuildShapes(buckets: TBucketArray; oversample: integer): TDepthArray;
+// Those numbers, that have no end, from 0 to 100: 1 is 50
+function PlaceLevel(value: double): double; inline;
 // Part of the correction that is applied there, 0 to 1
 function BalancedStrength(density: double; balance: integer): double;
 // Adaptive density. The buckets are changed in place. Without distances it works in 2D.
@@ -199,6 +235,7 @@ const
   STEPS = 4;    // kernels for each bucket of radius
   DECAY_STEPS = 1024;
   DENSITY_REACH = 3;     // pixels on each side that make the density of a place
+  SHAPES_REACH = 7;      // more of them, because a difference is known worse than a mean
   DECAY_END = 8;     // beyond this exponent the weight is nothing
 
 type
@@ -352,7 +389,215 @@ begin
     for x := 0 to columns - 1 do Zone[y][x] := least + (1 - least) * area.Part(left + x, top + y, width, height);
 end;
 
+{ TNoiseLayer }
+
+function TNoiseLayer.Has(p: TNoiseParam): boolean;
+begin
+  Result := NoiseRanges[Method, p].High > 0;
+end;
+
+function TNoiseLayer.Part(points, shapes: double): double;
+
+  function Inside(value: double; from, till: integer): double;
+  begin
+    Result := 1;
+    // nothing is beyond the ends of the scale: no border there
+    if from > 0 then
+      if Soft > 0 then Result := EnsureRange((value - from) / Soft + 0.5, 0, 1) else Result := Ord(value >= from);
+    if till < 100 then
+      if Soft > 0 then Result := Min(Result, EnsureRange((till - value) / Soft + 0.5, 0, 1)) else Result := Min(Result, Ord(value < till));
+  end;
+
+begin
+  Result := Inside(points, PointsFrom, PointsTo);
+  if Result > 0 then Result := Result * Inside(shapes, ShapesFrom, ShapesTo);
+end;
+
+procedure TNoiseLayer.Limit;
+var
+  p: TNoiseParam;
+begin
+  if not (Method in [nmStatistical, nmAdaptive]) then Method := nmNone;
+  PointsFrom := EnsureRange(PointsFrom, 0, 100);
+  PointsTo := EnsureRange(PointsTo, PointsFrom, 100);
+  ShapesFrom := EnsureRange(ShapesFrom, 0, 100);
+  ShapesTo := EnsureRange(ShapesTo, ShapesFrom, 100);
+  Soft := EnsureRange(Soft, 0, 100);
+  Detail := EnsureRange(Detail, 0, 100);
+  Amount := EnsureRange(Amount, 0, MAX_AMOUNT);
+  for p := Low(TNoiseParam) to High(TNoiseParam) do
+    if Has(p) then Values[p] := EnsureRange(Values[p], NoiseRanges[Method, p].Low, NoiseMost[p])
+    else Values[p] := 0;
+end;
+
+procedure TNoiseLayer.Reset(newMethod: TNoiseMethod);
+var
+  p: TNoiseParam;
+begin
+  Method := newMethod;
+  for p := Low(TNoiseParam) to High(TNoiseParam) do Values[p] := NoiseRanges[Method, p].Default;
+  Detail := 0;
+  Amount := 100;
+end;
+
+function TNoiseLayer.Text: string;
+var
+  p: TNoiseParam;
+begin
+  Result := Format('density=%d-%d/shapes=%d-%d/soft=%d/method=%s', [PointsFrom, PointsTo, ShapesFrom, ShapesTo, Soft, NoiseMethodNames[Method]]);
+  for p := Low(TNoiseParam) to High(TNoiseParam) do
+    if Has(p) then Result := Result + Format('/%s=%d', [NoiseParamNames[p], Values[p]]);
+  if Detail > 0 then Result := Result + Format('/detail=%d', [Detail]);
+  if Amount <> 100 then Result := Result + Format('/amount=%d', [Amount]);
+end;
+
+function TNoiseLayer.FromText(const s: string; out wrong: string): boolean;
+var
+  list: TStringList;
+  i, turn, at, first, last, number: integer;
+  name, value: string;
+  m: TNoiseMethod;
+  p: TNoiseParam;
+  known: boolean;
+
+  function Range: boolean;
+  begin
+    at := Pos('-', value);
+    Result := (at > 0) and TryStrToInt(Copy(value, 1, at - 1), first) and TryStrToInt(Copy(value, at + 1, MaxInt), last)
+      and (first >= 0) and (last > first) and (last <= 100);
+  end;
+
+  function Number_(low, high: integer): boolean;
+  begin
+    Result := TryStrToInt(value, number) and (number >= low) and (number <= high);
+  end;
+
+begin
+  self := Default(TNoiseLayer);
+  PointsTo := 100;
+  ShapesTo := 100;
+  Soft := DEFAULT_SOFT;
+  Reset(nmStatistical);
+  wrong := '';
+  list := TStringList.Create;
+  try
+    list.StrictDelimiter := true;
+    list.Delimiter := '/';
+    list.DelimitedText := s;
+    // the method first: the others are its values
+    for turn := 0 to 1 do
+      for i := 0 to list.Count - 1 do begin
+        wrong := list[i];
+        at := Pos('=', wrong);
+        name := LowerCase(Trim(Copy(wrong, 1, at - 1)));
+        value := Trim(Copy(wrong, at + 1, MaxInt));
+        if (name = 'method') <> (turn = 0) then continue;
+        if name = 'method' then begin
+          if not NoiseMethodFromName(value, m) or not (m in [nmNone, nmStatistical, nmAdaptive]) then exit(false);
+          Reset(m);
+        end
+        else if name = 'density' then begin
+          if not Range then exit(false);
+          PointsFrom := first;
+          PointsTo := last;
+        end
+        else if name = 'shapes' then begin
+          if not Range then exit(false);
+          ShapesFrom := first;
+          ShapesTo := last;
+        end
+        else if name = 'soft' then begin
+          if not Number_(0, 100) then exit(false);
+          Soft := number;
+        end
+        else if name = 'detail' then begin
+          if not Number_(0, 100) then exit(false);
+          Detail := number;
+        end
+        else if name = 'amount' then begin
+          if not Number_(0, MAX_AMOUNT) then exit(false);
+          Amount := number;
+        end
+        else begin
+          known := false;
+          for p := Low(TNoiseParam) to High(TNoiseParam) do
+            if Has(p) and (name = NoiseParamNames[p]) then begin
+              if not Number_(NoiseRanges[Method, p].Low, NoiseMost[p]) then exit(false);
+              Values[p] := number;
+              known := true;
+            end;
+          if not known then exit(false);
+        end;
+      end;
+    wrong := '';
+    Result := list.Count > 0;
+  finally
+    list.Free;
+  end;
+end;
+
 { TNoiseSettings }
+
+function TNoiseSettings.Layered: boolean;
+begin
+  Result := LayerCount > 0;
+end;
+
+function TNoiseSettings.Ground: TNoiseSettings;
+begin
+  Result := self;
+  Result.LayerCount := 0;
+  FillChar(Result.Layers, SizeOf(Layers), 0);
+end;
+
+// Where it is, how far the reduction goes on the whole and the distances are the same for all of them
+function TNoiseSettings.LayerSettings(index: integer): TNoiseSettings;
+var
+  p: TNoiseParam;
+begin
+  Result := Ground;
+  Result.Speckles := 0;
+  Result.Spots := 0;
+  Result.Balance := 0;
+  with Layers[index] do begin
+    Result.Method := Method;
+    for p := Low(TNoiseParam) to High(TNoiseParam) do Result.Values[Method, p] := Values[p];
+    Result.Detail := Detail;
+    Result.Amount := EnsureRange(Round(Amount * self.Amount / 100), 0, MAX_AMOUNT);
+  end;
+end;
+
+procedure TNoiseSettings.AddLayer(const layer: TNoiseLayer);
+begin
+  if LayerCount > High(Layers) then exit;
+  Layers[LayerCount] := layer;
+  Layers[LayerCount].Limit;
+  inc(LayerCount);
+end;
+
+procedure TNoiseSettings.RemoveLayer(index: integer);
+var
+  i: integer;
+begin
+  if (index < 0) or (index >= LayerCount) then exit;
+  for i := index to LayerCount - 2 do Layers[i] := Layers[i + 1];
+  dec(LayerCount);
+  Layers[LayerCount] := Default(TNoiseLayer);
+end;
+
+procedure TNoiseSettings.LeaveOriginal(percent: integer);
+var
+  i: integer;
+begin
+  Detail := Detail + Round((100 - Detail) * percent / 100);
+  for i := 0 to LayerCount - 1 do
+    with Layers[i] do Detail := Detail + Round((100 - Detail) * percent / 100);
+end;
+
+function TNoiseSettings.ByDensity: boolean;
+begin
+  Result := Balanced or (Active and Layered);
+end;
 
 function TNoiseSettings.Has(p: TNoiseParam): boolean;
 begin
@@ -372,7 +617,7 @@ end;
 
 function TNoiseSettings.OnBuckets: boolean;
 begin
-  Result := Method in [nmStatistical, nmAdaptive, nmAdaptiveNonLocal];
+  Result := (Method in [nmStatistical, nmAdaptive, nmAdaptiveNonLocal]) or Layered;
 end;
 
 function TNoiseSettings.Filters: boolean;
@@ -393,7 +638,7 @@ end;
 function TNoiseSettings.InDepth: boolean;
 begin
   // an isolated point is such at any distance
-  Result := (Space = nsDepth) and (Method <> nmNone);
+  Result := (Space = nsDepth) and ((Method <> nmNone) or Layered);
 end;
 
 function TNoiseSettings.Balanced: boolean;
@@ -413,6 +658,7 @@ end;
 
 function TNoiseSettings.Applied: TNoiseSettings;
 var
+  i: integer;
   more: double;
 
   procedure Raise_(p: TNoiseParam; times: double);
@@ -435,6 +681,7 @@ begin
   Result.Speckles := Min(100, Round(Speckles * more));
   Result.Spots := Min(100, Round(Spots * more));
   Result.Detail := Round(Detail / more);
+  for i := 0 to LayerCount - 1 do Result.Layers[i].Amount := Min(MAX_AMOUNT, Round(Layers[i].Amount * more));
 end;
 
 function TNoiseSettings.PixelBorder: integer;
@@ -454,20 +701,46 @@ begin
 end;
 
 function TNoiseSettings.Margin(oversample: integer): integer;
+var
+  i: integer;
 begin
+  if Layered then begin
+    Result := Ground.Margin(1);
+    for i := 0 to LayerCount - 1 do Result := Max(Result, LayerSettings(i).Margin(1) + PixelBorder);
+    exit(Max(Result, SHAPES_REACH) * oversample);
+  end;
   if Amount > 100 then exit(Applied.Margin(oversample));
   Result := PixelBorder;
   // the points that reach the picture, and those that decide how wide their discs are
   if Method = nmStatistical then
     // each picture of half the size reaches twice as far
     inc(Result, (Params[npRadius] + Params[npPatch] + 1) * (1 shl Params[npScales] - 1))
-  else if OnBuckets then inc(Result, Params[npSpread] + WidestDisc);
+  else if Method in [nmAdaptive, nmAdaptiveNonLocal] then inc(Result, Params[npSpread] + WidestDisc);
   if Balanced then inc(Result, DENSITY_REACH);
   Result := Result * oversample;
 end;
 
 procedure TNoiseSettings.Fit(pixels: integer);
+var
+  i: integer;
+  own: TNoiseSettings;
+  p: TNoiseParam;
 begin
+  if Layered then begin
+    for i := 0 to LayerCount - 1 do begin
+      own := LayerSettings(i);
+      if own.Margin(1) + PixelBorder <= pixels then continue;
+      own.Fit(pixels - PixelBorder);
+      for p := Low(TNoiseParam) to High(TNoiseParam) do Layers[i].Values[p] := own.Params[p];
+      if Amount > 0 then Layers[i].Amount := Min(Layers[i].Amount, own.Amount * 100 div Amount);
+    end;
+    own := Ground;
+    own.Fit(pixels);
+    own.LayerCount := LayerCount;
+    own.Layers := Layers;
+    self := own;
+    exit;
+  end;
   while Margin(1) > pixels do
     if Amount > 100 then Amount := Max(100, Amount - 5)
     else if Params[npScales] > 1 then Params[npScales] := Params[npScales] - 1
@@ -488,6 +761,7 @@ end;
 
 procedure TNoiseSettings.Limit;
 var
+  i: integer;
   m: TNoiseMethod;
   p: TNoiseParam;
 begin
@@ -507,6 +781,9 @@ begin
   Spots := EnsureRange(Spots, 0, 100);
   SpotSize := EnsureRange(SpotSize, 1, MAX_SPOT_SIZE);
   Tolerance := EnsureRange(Tolerance, 1, MAX_TOLERANCE);
+  LayerCount := EnsureRange(LayerCount, 0, MAX_NOISE_LAYERS);
+  for i := 0 to High(Layers) do
+    if i < LayerCount then Layers[i].Limit else Layers[i] := Default(TNoiseLayer);
 end;
 
 procedure TNoiseSettings.Reset;
@@ -523,6 +800,8 @@ begin
   SpotSize := DEFAULT_SPOT_SIZE;
   Space := nsFlat;
   Tolerance := DEFAULT_TOLERANCE;
+  LayerCount := 0;
+  FillChar(Layers, SizeOf(Layers), 0);
 end;
 
 function TNoiseSettings.Changed: boolean;
@@ -530,7 +809,7 @@ var
   p: TNoiseParam;
 begin
   Result := (Amount <> 100) or (Rest <> 0) or (Speckles <> 0) or (Detail <> 0) or (Balance <> 0) or (Spots <> 0) or (SpotSize <> DEFAULT_SPOT_SIZE)
-    or (Space <> nsFlat) or (Tolerance <> DEFAULT_TOLERANCE) or Zone.Used;
+    or (Space <> nsFlat) or (Tolerance <> DEFAULT_TOLERANCE) or Zone.Used or Layered;
   for p := Low(TNoiseParam) to High(TNoiseParam) do
     if Values[Method, p] <> NoiseRanges[Method, p].Default then Result := true;
 end;
@@ -747,6 +1026,52 @@ begin
       y1 := Min(y + DENSITY_REACH + 1, h);
       i := (x1 - x0) * (y1 - y0) * oversample * oversample;
       Result[y][x] := (sums[y1][x1] - sums[y0][x1] - sums[y1][x0] + sums[y0][x0]) / (i * middle);
+    end;
+end;
+
+function PlaceLevel(value: double): double;
+begin
+  if value > 0 then Result := 100 * value / (1 + value) else Result := 0;
+end;
+
+function BuildShapes(buckets: TBucketArray; oversample: integer): TDepthArray;
+var
+  sums, squares: array of array of double;
+  x, y, w, h, n, x0, x1, y0, y1: integer;
+  line, square, mean, more: double;
+begin
+  Result := nil;
+  if Length(buckets) = 0 then exit;
+  h := (Length(buckets) + oversample - 1) div oversample;
+  w := (Length(buckets[0]) + oversample - 1) div oversample;
+  SetLength(sums, h + 1, w + 1);
+  SetLength(squares, h + 1, w + 1);
+  for y := 0 to High(buckets) do
+    for x := 0 to High(buckets[0]) do
+      sums[y div oversample + 1][x div oversample + 1] := sums[y div oversample + 1][x div oversample + 1] + buckets[y][x].Count;
+  for y := 1 to h do begin
+    line := 0;
+    square := 0;
+    for x := 1 to w do begin
+      square := square + Sqr(sums[y][x]);
+      line := line + sums[y][x];
+      sums[y][x] := sums[y - 1][x] + line;
+      squares[y][x] := squares[y - 1][x] + square;
+    end;
+  end;
+  SetLength(Result, h, w);
+  for y := 0 to h - 1 do
+    for x := 0 to w - 1 do begin
+      x0 := Max(x - SHAPES_REACH, 0);
+      y0 := Max(y - SHAPES_REACH, 0);
+      x1 := Min(x + SHAPES_REACH + 1, w);
+      y1 := Min(y + SHAPES_REACH + 1, h);
+      n := (x1 - x0) * (y1 - y0);
+      mean := (sums[y1][x1] - sums[y0][x1] - sums[y1][x0] + sums[y0][x0]) / n;
+      if mean <= 0 then continue;
+      // the variance of a number of points is that number
+      more := (squares[y1][x1] - squares[y0][x1] - squares[y1][x0] + squares[y0][x0]) / n - Sqr(mean) - mean;
+      if more > 0 then Result[y][x] := Sqrt(more) / mean;
     end;
 end;
 
@@ -1105,6 +1430,103 @@ begin
   ReduceBuckets(buckets, [], depths, width, height, noise, oversample, threads);
 end;
 
+type
+  // a layer over what is already there
+  TLayerBand = class(TThread)
+    first, last, cell, width: integer;
+    target, source: array of TBucketArray;
+    part: TDepthArray;
+    procedure Execute; override;
+  end;
+
+procedure TLayerBand.Execute;
+var
+  x, y, k: integer;
+  w: single;
+  t, s: PBucket;
+begin
+  SetExceptionMask([exInvalidOp, exDenormalized, exZeroDivide, exOverflow, exUnderflow, exPrecision]);
+  for k := 0 to High(target) do
+    for y := first to last - 1 do begin
+      Breathe;
+      t := @target[k][y][0];
+      s := @source[k][y][0];
+      for x := 0 to width - 1 do begin
+        w := part[y div cell][x div cell];
+        if w >= 1 then t^ := s^
+        else if w > 0 then begin
+          t.Red := t.Red + (s.Red - t.Red) * w;
+          t.Green := t.Green + (s.Green - t.Green) * w;
+          t.Blue := t.Blue + (s.Blue - t.Blue) * w;
+          t.Count := t.Count + (s.Count - t.Count) * w;
+        end;
+        inc(t);
+        inc(s);
+      end;
+    end;
+end;
+
+// Each layer reduces the points as they were, and then only its places are taken from it
+procedure ReduceByLayers(buckets: TBucketArray; const parts: array of TBucketArray; const depths: TDepthGuide; width, height: integer;
+  const noise: TNoiseSettings; oversample, threads: integer);
+var
+  before, work: array of TBucketArray;
+  part: TDepthArray;
+  bands: TThreads;
+  own: TNoiseSettings;
+  band: TLayerBand;
+  i, k, x, y, n: integer;
+  most: single;
+
+  function CopyOf(const source: TBucketArray): TBucketArray;
+  var
+    y: integer;
+  begin
+    Result := nil;
+    SetLength(Result, Length(source));
+    for y := 0 to High(source) do Result[y] := Copy(source[y]);
+  end;
+
+begin
+  SetLength(before, 1 + Length(parts));
+  before[0] := CopyOf(buckets);
+  for k := 0 to High(parts) do before[k + 1] := CopyOf(parts[k]);
+  ReduceBuckets(buckets, parts, depths, width, height, noise.Ground, oversample, threads);
+  if (depths.Density = nil) or (depths.Shapes = nil) then exit;
+  SetLength(part, Length(depths.Density), Length(depths.Density[0]));
+  SetLength(work, Length(before));
+  for i := 0 to noise.LayerCount - 1 do begin
+    most := 0;
+    for y := 0 to High(part) do
+      for x := 0 to High(part[0]) do begin
+        part[y][x] := noise.Layers[i].Part(PlaceLevel(depths.Density[y][x]), PlaceLevel(depths.Shapes[y][x]));
+        if part[y][x] > most then most := part[y][x];
+      end;
+    if most = 0 then continue;
+    for k := 0 to High(before) do
+      if i = noise.LayerCount - 1 then work[k] := before[k] else work[k] := CopyOf(before[k]);
+    own := noise.LayerSettings(i);
+    if own.Active then ReduceBuckets(work[0], Copy(work, 1, Length(work)), depths, width, height, own, oversample, threads);
+    n := BandCount(height, 1, threads);
+    SetLength(bands, n);
+    for k := 0 to n - 1 do begin
+      band := TLayerBand.Create(true);
+      band.first := int64(height) * k div n;
+      band.last := int64(height) * (k + 1) div n;
+      band.cell := oversample;
+      band.width := width;
+      band.part := part;
+      SetLength(band.target, Length(work));
+      SetLength(band.source, Length(work));
+      band.target[0] := buckets;
+      for x := 0 to High(parts) do band.target[x + 1] := parts[x];
+      for x := 0 to High(work) do band.source[x] := work[x];
+      bands[k] := band;
+    end;
+    RunAll(bands, 'noise reduction');
+  end;
+end;
+
 procedure ReduceBuckets(buckets: TBucketArray; const parts: array of TBucketArray; const depths: TDepthGuide; width, height: integer;
   const noise: TNoiseSettings; oversample, threads: integer);
 var
@@ -1113,6 +1535,10 @@ var
   i, n, turn: integer;
 begin
   if not noise.OnBuckets or not noise.Active or (width < 1) or (height < 1) then exit;
+  if noise.Layered then begin
+    ReduceByLayers(buckets, parts, depths, width, height, noise, oversample, threads);
+    exit;
+  end;
   if noise.Method = nmStatistical then begin
     ReduceByStatistics(buckets, parts, depths, width, height, noise.Applied, oversample, threads);
     exit;

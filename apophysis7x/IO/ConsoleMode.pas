@@ -162,8 +162,9 @@ end;
 procedure TConsoleJob.ReadOptions;
 var
   i, p: integer;
-  key, value: string;
+  key, value, wrong: string;
   inlineValue: boolean;
+  layer: TNoiseLayer;
   param: TNoiseParam;
 
   function NoiseParameter: boolean;
@@ -266,6 +267,12 @@ begin
     end
     else if key = '--noise-detail' then begin FNoise.Detail := ToInt(key, Next, 0, 100); FNoiseOption := key; end
     else if key = '--noise-balance' then begin FNoise.Balance := ToInt(key, Next, -MAX_BALANCE, MAX_BALANCE); FNoiseOption := key; end
+    else if key = '--noise-layer' then begin
+      value := Next;
+      if not layer.FromText(value, wrong) then raise TUsageError.Create('--noise-layer: ' + wrong + ' is not known, or is out of its range');
+      if FNoise.LayerCount = MAX_NOISE_LAYERS then raise TUsageError.Create(Format('--noise-layer: at most %d of them', [MAX_NOISE_LAYERS]));
+      FNoise.AddLayer(layer);
+    end
     else if key = '--spots' then FNoise.Spots := ToInt(key, Next, 0, 100)
     else if key = '--spot-size' then FNoise.SpotSize := ToInt(key, Next, 1, MAX_SPOT_SIZE)
     else if key = '--speckles' then FNoise.Speckles := ToInt(key, Next, 0, 100)
@@ -385,6 +392,7 @@ begin
       raise TUsageError.Create(key + ' is not a parameter of ' + NoiseMethodNames[FNoise.Method]);
     FNoise.Params[param] := ToInt(key, FNoiseValues[param], NoiseRanges[FNoise.Method, param].Low, NoiseMost[param]);
   end;
+  if FNoise.Layered and (FNoiseAuto or FValuesAuto or FAmountAuto) then raise TUsageError.Create('--noise-layer: with an automatic choice the layers are found by trial');
   if FToleranceGiven and (FNoise.Space = nsFlat) then raise TUsageError.Create('--noise-tolerance needs --noise-space 3d');
 end;
 
@@ -491,6 +499,11 @@ begin
   Say('                         3d: what is in front or behind is kept apart, for flames with depth');
   Say(Format('      --noise-tolerance N  3d: distance that separates two parts, 1 to 100 %% of the depth (default: %d)', [DEFAULT_TOLERANCE]));
   Say('      --noise-detail N   0 to 100, percentage of the original left (default: 0)');
+  Say(Format('      --noise-layer LIST a reduction of its own for one kind of place, above the general one; up to %d of them, the last is above:', [MAX_NOISE_LAYERS]));
+  Say('                         density=0-33/shapes=0-40/soft=10/method=statistical/strength=80/points=0');
+  Say('                         density: how many points there are, 50 is the middle of the picture; shapes: 0 is a flat place,');
+  Say('                         much of it are lines and textures; soft: width of the borders; method: statistical, adaptive or');
+  Say('                         none (as it was), with its parameters, detail and amount. --noise auto finds them by itself');
   Say('      --noise-balance N  -100 to 100: above 0 less strength where the points are many, below 0 where they are few (default: 0)');
   Say('      --speckles N       0 to 100, removal of isolated points (default: 0)');
   Say('      --spots N          0 to 100, removal of the small spots of another colour (default: 0)');

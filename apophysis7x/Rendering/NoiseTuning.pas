@@ -12,11 +12,15 @@
   one: whatever is different between them is noise, before and after the reduction. The settings are then the nearest
   among those that do not spoil the picture: what was asked never wins over the error.
 
+  A setting for the whole picture is a bargain between places that want different things, and the bright ones, where an
+  error is larger, always win. So the places are told apart, by how many points there are and by how much there is to
+  see: nine kinds. Each trial says how good it is for each of them; a kind that is worth it receives a layer of its own.
+
   How much of it is wanted can be chosen alone, with the method and the values that the user has given. Where only a
   part of the picture matters, the rest is looked at on its own, and always receives less. }
 unit NoiseTuning;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$modeswitch nestedprocvars}
 
 interface
 
@@ -29,7 +33,14 @@ type
 const
   TuneWhereNames: array[TTuneWhere] of string = ('whole', 'sparse', 'dense', 'zone');
 
+const
+  // the kinds of place: three densities, three amounts of shapes. Levels from 0 to 100
+  CASES = 9;
+  CASE_EDGES: array[0..1, 0..3] of integer = ((0, 30, 60, 100), (0, 30, 50, 100));     // density, shapes
+
 type
+  TCaseNumbers = array[0..CASES - 1] of double;
+
   TTuneArea = class
     Zone: TRect;               // pixels
     Points: TRowPlanes;        // of the render, with those around the area
@@ -38,23 +49,28 @@ type
     // by lot from a smooth one
     Drawn: array of array of array[0..2, 0..3] of single;
     Truth: TNoisePixels;                               // what the other points say that should be seen
-    Doubt: double;                                     // how far it is, by itself, from the picture without noise
+    Doubt: TCaseNumbers;                               // how far it is, by itself, from the picture without noise
+    Kind: array of array of byte;                      // which of the cases each pixel is
+    Pixels: TCaseNumbers;                              // how many of each
   end;
 
   TTuneTask = (ttPrepare, ttError, ttNoise);
+
+  TImprove = procedure(var kept: TNoiseSettings; var keptError: double) is nested;
+
+  TAreaErrors = array of TCaseNumbers;
 
   TNoiseTuner = class
   private
     FTask: TTuneTask;
     FNoiseThere, FNoiseLeft: double;    // in the picture as it is, and with the last settings
-    FLeft: array of double;
+    FLeft: array of TCaseNumbers;
     FRemoved: double;
     FRenderer: TBaseRenderer;
     FWhere: TTuneWhere;
     FZone: TRect;
     FThreads, FReach, FRing, FOversample: integer;
     FMiddle, FScale: double;
-    FMoved: double;                // part of the points of the render that goes with the others
     FNoiseKnown: boolean;          // FNoiseLeft is that of the last trial
     FAreas: array of TTuneArea;
     FFalling: array[0..1] of TBucketAreas;    // one batch in the first, one in the second
@@ -73,12 +89,21 @@ type
     FFrom: TNoiseSettings;         // what the trial changes
     FErrorThere, FLastError: double;
     FErrorLeft: double;
-    FFound: array of double;
+    FFound: TAreaErrors;
+    FShare: TCaseNumbers;          // of the picture, for each case
+    FFactor: array[boolean] of TCaseNumbers;      // how much an error in each of them counts, with half of the areas and with all
+    FFactorKnown: array[boolean] of boolean;
+    FCaseThere: TCaseNumbers;      // error of each one without any reduction, with all the areas
+    FCase: integer;                // only this one matters; -1: all of them
+    FBelow: TNoiseSettings;        // the layers that were chosen until now, while the one of a case is looked for
     FKnown: array of record        // the trials that were made with these areas: the search comes back to some of them
       Noise: TNoiseSettings;
       Half: boolean;
-      Error: double;
+      Only: integer;               // it was looked at only where this case is
+      Parts: TAreaErrors;
     end;
+    FUsed: array of boolean;       // the areas that are looked at for that case
+    FUsedThere: double;            // and its error in them without any reduction
     FBegin: QWord;
     procedure ChooseAreas;
     procedure CalculateChecks;
@@ -87,8 +112,15 @@ type
     function Developed(area: TTuneArea; const points: TBucketArray; const noise: TNoiseSettings; const guide: TDepthGuide; margin: integer): TNoisePixels;
     procedure DrawPoints(area: TTuneArea; const first, second: TBucketArea);
     function Seen(area: TTuneArea; const noise: TNoiseSettings; lot: integer): TNoisePixels;
-    procedure Compare(area: TTuneArea; const noise: TNoiseSettings; out wrong: double);
-    procedure CompareLots(area: TTuneArea; const noise: TNoiseSettings; out left_: double);
+    procedure Compare(area: TTuneArea; const noise: TNoiseSettings; out wrong: TCaseNumbers);
+    procedure CompareLots(area: TTuneArea; const noise: TNoiseSettings; out left_: TCaseNumbers);
+    procedure WeighCases;
+    function Together(const errors: TCaseNumbers): double;
+    function SumOf(const parts: TAreaErrors): TCaseNumbers;
+    procedure ShowCase(k: integer);
+    function ErrorsOf(const noise: TNoiseSettings): TCaseNumbers;
+    function WithLayer(const own: TNoiseSettings): TNoiseSettings;
+    procedure ChooseLayers(var noise: TNoiseSettings; const improve: TImprove);
     procedure MeasureNoise(const noise: TNoiseSettings);
     function Fitted(const noise: TNoiseSettings): TNoiseSettings;
     function Better(own, than: double): boolean;
@@ -140,13 +172,20 @@ const
   SIDE = 96;             // of an area, pixels
   NOISY_AREAS = 4;       // where the noise is seen
   DETAILED_AREAS = 2;    // where there are small things to keep
+  CASE_AREAS = 6;        // at most, for the kinds of place that are in none of those
+  LEAST_SHARE = 0.02;    // of the picture, to have a say
+  LEAST_PIXELS = 1200;   // in the areas
+  CASE_PART = 0.8;       // of the pixels of a kind of place that are in the areas: enough to choose for it
+  CASE_PIXELS = 12000;
+  UNSEEN_NOISE = 0.5;    // of the 255 steps of a colour: below it nobody sees the difference
+  LAYER_WORTH = 0.02;    // of the error without any reduction, squared, that a layer has to take away
+  LAYER_MATTERS = 0.002; // of the error of the whole picture: an almost empty place says something else at each trial
   MOST_REST = 75;        // %, out of the zone: it is what matters less
   WHOLE = 60000;         // pixels of a picture that is used as it is
   REACH = MAX_NOISE_MARGIN;       // pixels around them
   CHECK_TIME = 4000;     // ms
   LONG_CHECK = 20000;
   ENOUGH_CHECKS = 0.3;   // times the points of the render
-  OTHERS = 0.2;          // part of all the points that is compared with the rest: with less of them it says too little
   PLENTY = 4;            // times the points of the render: the others alone show the picture
   STEP = 0.1;            // of the way to the other points, to see which way the colours go
   RING = 24;             // pixels around an area where the other points are kept too
@@ -209,6 +248,21 @@ begin
   if Assigned(OnProgress) then OnProgress(FPart);
 end;
 
+function KindOf(const density, shapes: TDepthArray; x, y: integer): integer;
+
+  function Third(way: integer; const from: TDepthArray; usual: double): integer;
+  var
+    level: double;
+  begin
+    level := usual;
+    if from <> nil then level := PlaceLevel(from[Min(y, High(from))][Min(x, High(from[0]))]);
+    Result := Ord(level >= CASE_EDGES[way, 1]) + Ord(level >= CASE_EDGES[way, 2]);
+  end;
+
+begin
+  Result := Third(0, density, 50) * 3 + Third(1, shapes, 0);
+end;
+
 // the flame as if the picture were only an area of it, with the same scale of the light
 function AreaFlame(flame: TControlPoint; const zone: TRect): TControlPoint;
 begin
@@ -233,6 +287,7 @@ type
     zone: TRect;
     worth: double;       // how much its noise is seen
     detail: double;      // how much of it is small things, not noise
+    kinds: TCaseNumbers; // pixels of each case
   end;
 var
   cells: array of TCell;
@@ -240,9 +295,11 @@ var
   flame, own: TControlPoint;
   maker: TImageMaker;
   bounds: TRect;
-  x, y, i, j, n, columns, rows, first: integer;
+  x, y, i, j, k, n, columns, rows, first: integer;
   row: TRowPlanes;
-  count, density, worth, slope: double;
+  count, density, worth, slope, all: double;
+  thick, shapes: TDepthArray;
+  have: TCaseNumbers;
 
   // a row of pixels: their points, their light, and what one point more would change
   procedure Lit(const buckets: TBucketArray; top, left: integer; out points, light, slope: TSide);
@@ -305,6 +362,7 @@ var
   end;
 
 begin
+  FShare := Default(TCaseNumbers);
   flame := FRenderer.Flame;
   bounds := Rect(0, 0, flame.Width, flame.Height);
   if (FWhere = twZone) and not FOutside then begin
@@ -349,6 +407,8 @@ begin
     for y := 0 to rows - 1 do begin
       first := bounds.Top + (bounds.Height - rows * SIDE) div 2 + y * SIDE;
       row := FRenderer.CopyArea(FRenderer.FirstBucket, FRenderer.FirstBucket + first * FOversample, flame.Width * FOversample, SIDE * FOversample);
+      thick := BuildDensity(row.Buckets, FOversample, FMiddle);
+      shapes := BuildShapes(row.Buckets, FOversample);
       for x := 0 to columns - 1 do begin
         cells[n].zone.Left := bounds.Left + (bounds.Width - columns * SIDE) div 2 + x * SIDE;
         cells[n].zone.Top := first;
@@ -374,7 +434,13 @@ begin
         if FOutside and FZone.Contains(cells[n].zone.CenterPoint) then begin
           worth := 0;
           cells[n].detail := 0;
-        end;
+        end
+        else
+          for i := 0 to SIDE - 1 do
+            for j := 0 to SIDE - 1 do begin
+              k := KindOf(thick, shapes, cells[n].zone.Left + j, i);
+              cells[n].kinds[k] := cells[n].kinds[k] + 1;
+            end;
         cells[n].worth := worth;
         first := cells[n].zone.Top;
         inc(n);
@@ -411,6 +477,33 @@ begin
     if j >= n then break;
     first := j;
     Take(cells[j].zone);
+  end;
+  // every kind of place that the picture has must be in some of them
+  all := 0;
+  have := Default(TCaseNumbers);
+  for j := 0 to High(cells) do
+    for k := 0 to CASES - 1 do begin
+      all := all + cells[j].kinds[k];
+      FShare[k] := FShare[k] + cells[j].kinds[k];
+      if Taken(cells[j].zone) then have[k] := have[k] + cells[j].kinds[k];
+    end;
+  if all = 0 then exit;
+  for k := 0 to CASES - 1 do FShare[k] := FShare[k] / all;
+  for i := 1 to CASE_AREAS do begin
+    // the largest one that is missing
+    y := -1;
+    for k := 0 to CASES - 1 do
+      if (FShare[k] >= LEAST_SHARE) and (have[k] < 2 * LEAST_PIXELS) and ((y < 0) or (FShare[k] > FShare[y])) then y := k;
+    if y < 0 then break;
+    x := -1;
+    for j := 0 to n - 1 do
+      if not Taken(cells[j].zone) and (cells[j].kinds[y] > 0) and ((x < 0) or (cells[j].kinds[y] > cells[x].kinds[y])) then x := j;
+    if x < 0 then begin
+      have[y] := 1e9;      // there are no more
+      continue;
+    end;
+    Take(cells[x].zone);
+    for k := 0 to CASES - 1 do have[k] := have[k] + cells[x].kinds[k];
   end;
 end;
 
@@ -463,8 +556,8 @@ begin
       if not threads[i].Finished then inc(running);
     Advance(0.3 * Max(FDone / batches, (GetTickCount64 - start) / CHECK_TIME));
     spent := GetTickCount64 - start;
-    // some seconds more, if they are what is missing to leave the points of the render alone
-    enough := (spent > CHECK_TIME) and ((FDone >= ENOUGH_CHECKS * made) or (FDone * (LONG_CHECK / spent) < ENOUGH_CHECKS * made) or (spent > LONG_CHECK));
+    // a slow flame has more time: few points say little
+    enough := (spent > CHECK_TIME) and ((FDone >= ENOUGH_CHECKS * made) or (spent > LONG_CHECK));
   until (running = 0) or Stopped or enough;
   for i := 0 to High(threads) do threads[i].Terminate;
   for i := 0 to High(threads) do begin
@@ -546,20 +639,6 @@ begin
   until product <= least;
 end;
 
-// of these points, how many go to the other side when each one goes with this chance
-function Going(count: integer; part: double; var chance: TRandomState): integer;
-var
-  k: integer;
-begin
-  if (count <= 0) or (part <= 0) then exit(0);
-  if part >= 1 then exit(count);
-  if count > 60 then
-    exit(EnsureRange(Round(count * part + Sqrt(count * part * (1 - part)) * Sqrt(-2 * Ln(1 - chance.Real)) * Cos(2 * Pi * chance.Real)), 0, count));
-  Result := 0;
-  for k := 1 to count do
-    if chance.Real < part then inc(Result);
-end;
-
 procedure AddPart(var target: TBucket; const source: TBucket; part: double); inline;
 begin
   target.Red := target.Red + source.Red * part;
@@ -586,7 +665,7 @@ var
   guide: TDepthGuide;
   chance: TRandomState;
   x, y, width, height, lot, k, c, skip, inside: integer;
-  part, share: double;
+  share: double;
   color: TBucket;
 
   // the points of the same place have different colours: that of a real one, near here
@@ -635,17 +714,8 @@ begin
   others[0] := first.Buckets;
   others[1] := second.Buckets;
   for y := 0 to height - 1 do
-    for x := 0 to width - 1 do begin
-      c := Round(area.Points.Buckets[y][x].Count);
-      if c <= 0 then continue;
-      k := Going(c, FMoved, chance);
-      AddPart(own[y][x], area.Points.Buckets[y][x], (c - k) / c);
-      if (k = 0) or (y < skip - inside) or (x < skip - inside) or (y - skip + inside > High(others[0])) or (x - skip + inside > High(others[0][0])) then continue;
-      lot := Going(k, 0.5, chance);
-      AddPart(others[0][y - skip + inside][x - skip + inside], area.Points.Buckets[y][x], lot / c);
-      AddPart(others[1][y - skip + inside][x - skip + inside], area.Points.Buckets[y][x], (k - lot) / c);
-    end;
-  share := (FMoved + 1 / FScale) / 2;      // of the points of the render, in each half
+    for x := 0 to width - 1 do AddPart(own[y][x], area.Points.Buckets[y][x], 1);
+  share := 1 / FScale / 2;      // of the points of the render, in each half
 
   // the smooth picture: from the points of the render only, not to agree with the others by chance
   noise := DefaultNoise;
@@ -656,15 +726,8 @@ begin
   guide := NoDepths;
   guide.Gutter := skip + FRenderer.Gutter;
   ReduceBuckets(smooth, guide, width, height, noise, FOversample, 1);
-  part := 1 / (1 - FMoved);
   for y := 0 to height - 1 do
     for x := 0 to width - 1 do begin
-      with smooth[y][x] do begin
-        Red := Red * part;
-        Green := Green * part;
-        Blue := Blue * part;
-        Count := Count * part;
-      end;
       area.Drawn[y][x][0][0] := own[y][x].Red;
       area.Drawn[y][x][0][1] := own[y][x].Green;
       area.Drawn[y][x][0][2] := own[y][x].Blue;
@@ -717,12 +780,12 @@ begin
   seen_[1] := Stepped(others[0], STEP);
   seen_[2] := Stepped(others[1], STEP);
   area.Truth := seen_[0];
-  area.Doubt := 0;
+  area.Doubt := Default(TCaseNumbers);
   for y := 0 to area.Zone.Height - 1 do
     for x := 0 to area.Zone.Width - 1 do
       for k := 0 to 3 do begin
         area.Truth[y][x][k] := seen_[0][y][x][k] + ((seen_[1][y][x][k] + seen_[2][y][x][k]) / 2 - seen_[0][y][x][k]) / STEP;
-        area.Doubt := area.Doubt + area.Weight[y][x] * CHANNELS[k] * Sqr((seen_[1][y][x][k] - seen_[2][y][x][k]) / (2 * STEP));
+        area.Doubt[area.Kind[y][x]] := area.Doubt[area.Kind[y][x]] + area.Weight[y][x] * CHANNELS[k] * Sqr((seen_[1][y][x][k] - seen_[2][y][x][k]) / (2 * STEP));
       end;
   if area.Points.Depths <> nil then SpreadDepths(area.Points);
 end;
@@ -768,38 +831,26 @@ function TNoiseTuner.Seen(area: TTuneArea; const noise: TNoiseSettings; lot: int
 var
   own: TRowPlanes;
   guide: TDepthGuide;
-  margin, width, height, x, y: integer;
-  part: double;
+  margin, width, height: integer;
 begin
   margin := Min(noise.Margin(FOversample), FReach * FOversample);
   width := area.Zone.Width * FOversample + 2 * margin + MAX_FILTER_WIDTH;
   height := area.Zone.Height * FOversample + 2 * margin + MAX_FILTER_WIDTH;
   own := CutDrawn(area, lot, FReach * FOversample - margin, width, height, noise.InDepth);
-  part := 1;
-  if lot = 0 then part := 1 - FMoved;
   guide := NoDepths;
   if noise.InDepth then guide := BuildDepths(own.Buckets, own.Depths, FOversample);
   guide.Cell := FOversample;
   guide.Gutter := margin + FRenderer.Gutter;
-  if noise.Balanced then guide.Density := BuildDensity(own.Buckets, FOversample, FMiddle * part);
+  if noise.ByDensity then guide.Density := BuildDensity(own.Buckets, FOversample, FMiddle);
+  if noise.Layered then guide.Shapes := BuildShapes(own.Buckets, FOversample);
   if noise.OnBuckets then ReduceBuckets(own.Buckets, guide, width, height, noise, FOversample, 1);
-  // as bright as with all of them
-  if part < 1 then
-    for y := 0 to height - 1 do
-      for x := 0 to width - 1 do
-        with own.Buckets[y][x] do begin
-          Red := Red / part;
-          Green := Green / part;
-          Blue := Blue / part;
-          Count := Count / part;
-        end;
   Result := Developed(area, own.Buckets, noise, guide, margin);
 end;
 
 // where the noise has to go away
 procedure TNoiseTuner.PrepareArea(area: TTuneArea; const first, second: TBucketArea);
 var
-  density: TDepthArray;
+  density, shapes: TDepthArray;
   own: TBucketArray;
   x, y, skip: integer;
   wanted: double;
@@ -820,36 +871,50 @@ begin
       if FOutside and FZone.Contains(Point(area.Zone.Left + x, area.Zone.Top + y)) then wanted := 0;
       area.Weight[y][x] := wanted;
     end;
+  density := BuildDensity(area.Points.Buckets, FOversample, FMiddle);
+  shapes := BuildShapes(area.Points.Buckets, FOversample);
+  SetLength(area.Kind, area.Zone.Height, area.Zone.Width);
+  area.Pixels := Default(TCaseNumbers);
+  for y := 0 to area.Zone.Height - 1 do
+    for x := 0 to area.Zone.Width - 1 do begin
+      skip := KindOf(density, shapes, FReach + x, FReach + y);
+      area.Kind[y][x] := skip;
+      area.Pixels[skip] := area.Pixels[skip] + area.Weight[y][x];
+    end;
   SetLength(area.Drawn, Length(area.Points.Buckets), Length(area.Points.Buckets[0]));
   DrawPoints(area, first, second);
   area.Points.Buckets := nil;      // from here on only the drawn ones are used
 end;
 
 // how far the render is, with these settings, from what the other points say
-procedure TNoiseTuner.Compare(area: TTuneArea; const noise: TNoiseSettings; out wrong: double);
+procedure TNoiseTuner.Compare(area: TTuneArea; const noise: TNoiseSettings; out wrong: TCaseNumbers);
 var
   own: TNoisePixels;
-  x, y, c: integer;
+  x, y, c, k: integer;
 begin
   own := Seen(area, noise, 0);
-  wrong := -area.Doubt;
+  for k := 0 to CASES - 1 do wrong[k] := -area.Doubt[k];
   for y := 0 to area.Zone.Height - 1 do
-    for x := 0 to area.Zone.Width - 1 do
-      for c := 0 to 3 do wrong := wrong + area.Weight[y][x] * CHANNELS[c] * Sqr(own[y][x][c] - area.Truth[y][x][c]);
+    for x := 0 to area.Zone.Width - 1 do begin
+      k := area.Kind[y][x];
+      for c := 0 to 3 do wrong[k] := wrong[k] + area.Weight[y][x] * CHANNELS[c] * Sqr(own[y][x][c] - area.Truth[y][x][c]);
+    end;
 end;
 
 // how different two pictures of the same flame still are
-procedure TNoiseTuner.CompareLots(area: TTuneArea; const noise: TNoiseSettings; out left_: double);
+procedure TNoiseTuner.CompareLots(area: TTuneArea; const noise: TNoiseSettings; out left_: TCaseNumbers);
 var
   one, two: TNoisePixels;
-  x, y, c: integer;
+  x, y, c, k: integer;
 begin
-  left_ := 0;
+  left_ := Default(TCaseNumbers);
   one := Seen(area, noise, 1);
   two := Seen(area, noise, 2);
   for y := 0 to area.Zone.Height - 1 do
-    for x := 0 to area.Zone.Width - 1 do
-      for c := 0 to 3 do left_ := left_ + area.Weight[y][x] * CHANNELS[c] * Sqr(one[y][x][c] - two[y][x][c]);
+    for x := 0 to area.Zone.Width - 1 do begin
+      k := area.Kind[y][x];
+      for c := 0 to 3 do left_[k] := left_[k] + area.Weight[y][x] * CHANNELS[c] * Sqr(one[y][x][c] - two[y][x][c]);
+    end;
 end;
 
 procedure TTuneThread.Execute;
@@ -862,6 +927,7 @@ begin
       if (i > High(Tuner.FAreas)) or Tuner.Stopped then exit;
       if Tuner.FTask = ttPrepare then Tuner.PrepareArea(Tuner.FAreas[i], Tuner.FFalling[0][i], Tuner.FFalling[1][i])
       else if Tuner.FHalf and Odd(i) then continue
+      else if (Tuner.FCase >= 0) and not Tuner.FUsed[i] then continue
       else if Tuner.FTask = ttError then Tuner.Compare(Tuner.FAreas[i], Tuner.FTrying, Tuner.FFound[i])
       else Tuner.CompareLots(Tuner.FAreas[i], Tuner.FTrying, Tuner.FLeft[i]);
     until false;
@@ -967,47 +1033,135 @@ begin
   Result.Fit(FReach);
 end;
 
-function TNoiseTuner.Error(const noise: TNoiseSettings): double;
+// The areas are not the picture: a kind of place that is in many of them can be rare. And an error is judged against the
+// noise that there was in the same places, but not all the way: where it was little it is less important
+procedure TNoiseTuner.WeighCases;
+var
+  i, k: integer;
+  there, pixels: TCaseNumbers;
+  part, share, mean: double;
+begin
+  FFactorKnown[FHalf] := true;
+  FFactor[FHalf] := Default(TCaseNumbers);
+  there := ErrorsOf(DefaultNoise);
+  if not FHalf then FCaseThere := there;
+  pixels := Default(TCaseNumbers);
+  for i := 0 to High(FAreas) do
+    if not (FHalf and Odd(i)) then
+      for k := 0 to CASES - 1 do pixels[k] := pixels[k] + FAreas[i].Pixels[k];
+  share := 0;
+  for k := 0 to CASES - 1 do share := share + FShare[k];
+  mean := 0;
+  part := 0;
+  for k := 0 to CASES - 1 do begin
+    // all the picture is in the areas
+    if share = 0 then FFactor[FHalf][k] := pixels[k] else FFactor[FHalf][k] := FShare[k];
+    if (pixels[k] < 1) or ((share > 0) and (pixels[k] < LEAST_PIXELS div 4)) then FFactor[FHalf][k] := 0;
+    if FFactor[FHalf][k] = 0 then continue;
+    mean := mean + FFactor[FHalf][k] * Max(0, there[k]) / pixels[k];
+    part := part + FFactor[FHalf][k];
+  end;
+  if part = 0 then begin
+    for k := 0 to CASES - 1 do FFactor[FHalf][k] := 1;
+    exit;
+  end;
+  mean := Max(mean / part, 1e-12);
+  for k := 0 to CASES - 1 do
+    if FFactor[FHalf][k] > 0 then
+      FFactor[FHalf][k] := FFactor[FHalf][k] / part / pixels[k] / Sqrt(Max(there[k] / pixels[k], 0.02 * mean));
+end;
+
+function TNoiseTuner.Together(const errors: TCaseNumbers): double;
+var
+  k: integer;
+begin
+  if FCase >= 0 then exit(errors[FCase]);
+  Result := 0;
+  for k := 0 to CASES - 1 do Result := Result + FFactor[FHalf][k] * errors[k];
+end;
+
+// of the areas in use
+function TNoiseTuner.SumOf(const parts: TAreaErrors): TCaseNumbers;
+var
+  i, k: integer;
+begin
+  Result := Default(TCaseNumbers);
+  for i := 0 to High(parts) do
+    if (FCase < 0) or FUsed[i] then
+      for k := 0 to CASES - 1 do Result[k] := Result[k] + parts[i][k];
+end;
+
+// The areas that show a kind of place: those that have most of it. The others would take time and say little
+procedure TNoiseTuner.ShowCase(k: integer);
+var
+  i, most: integer;
+  all, have: double;
+begin
+  FUsed := nil;
+  SetLength(FUsed, Length(FAreas));
+  all := 0;
+  for i := 0 to High(FAreas) do all := all + FAreas[i].Pixels[k];
+  have := 0;
+  while (have < all * CASE_PART) and (have < CASE_PIXELS) do begin
+    most := -1;
+    for i := 0 to High(FAreas) do
+      if not FUsed[i] and (FAreas[i].Pixels[k] > 0) and ((most < 0) or (FAreas[i].Pixels[k] > FAreas[most].Pixels[k])) then most := i;
+    if most < 0 then break;
+    FUsed[most] := true;
+    have := have + FAreas[most].Pixels[k];
+  end;
+  FCase := k;
+  FUsedThere := ErrorsOf(DefaultNoise)[k];
+end;
+
+function TNoiseTuner.ErrorsOf(const noise: TNoiseSettings): TCaseNumbers;
 var
   i: integer;
 begin
   FTask := ttError;
   FTrying := Fitted(noise);
-  if not FOutside then Show(FTrying);
   FNoiseKnown := false;
   for i := 0 to High(FKnown) do
-    if (FKnown[i].Half = FHalf) and CompareMem(@FKnown[i].Noise, @FTrying, SizeOf(FTrying)) then begin
-      FLastError := FKnown[i].Error;
-      exit(FLastError);
-    end;
+    if (FKnown[i].Half = FHalf) and ((FKnown[i].Only < 0) or (FKnown[i].Only = FCase)) and CompareMem(@FKnown[i].Noise, @FTrying, SizeOf(FTrying)) then
+      exit(SumOf(FKnown[i].Parts));
   FFound := nil;
   SetLength(FFound, Length(FAreas));
   RunAll(self);
-  Result := 0;
-  for i := 0 to High(FFound) do Result := Result + FFound[i];
-  FLastError := Result;
+  Result := SumOf(FFound);
   inc(FTried);
   if Stopped or (FProblem <> '') then exit;       // not completed
   SetLength(FKnown, Length(FKnown) + 1);
   with FKnown[High(FKnown)] do begin
     Noise := FTrying;
     Half := FHalf;
-    Error := Result;
+    Only := FCase;
+    Parts := FFound;
   end;
+end;
+
+function TNoiseTuner.Error(const noise: TNoiseSettings): double;
+begin
+  if (FCase < 0) and not FFactorKnown[FHalf] then WeighCases;
+  if not FOutside and (FCase < 0) then Show(Fitted(noise));
+  Result := Together(ErrorsOf(noise));
+  if FCase < 0 then FLastError := Result;
 end;
 
 // what remains of it: FNoiseLeft
 procedure TNoiseTuner.MeasureNoise(const noise: TNoiseSettings);
 var
-  i: integer;
+  i, k: integer;
+  all: TCaseNumbers;
 begin
   FTask := ttNoise;
   FTrying := Fitted(noise);
   FLeft := nil;
   SetLength(FLeft, Length(FAreas));
   RunAll(self);
-  FNoiseLeft := 0;
-  for i := 0 to High(FLeft) do FNoiseLeft := FNoiseLeft + FLeft[i];
+  all := Default(TCaseNumbers);
+  for i := 0 to High(FLeft) do
+    for k := 0 to CASES - 1 do all[k] := all[k] + FLeft[i][k];
+  FNoiseLeft := Together(all);
   FNoiseKnown := true;
 end;
 
@@ -1027,7 +1181,8 @@ end;
 // what is subtracted from them is an estimate
 function TNoiseTuner.Better(own, than: double): boolean;
 begin
-  Result := own < than - 0.0005 * Max(0, FErrorThere);
+  if FCase >= 0 then Result := own < than - 0.002 * FUsedThere
+  else Result := own < than - 0.0005 * Max(0, FErrorThere);
 end;
 
 // the error, and how far it is from what was asked
@@ -1036,7 +1191,7 @@ var
   part: double;
 begin
   Result := Error(noise);
-  if (Goal <= 0) or Stopped or (FProblem <> '') then exit;
+  if (Goal <= 0) or (FCase >= 0) or Stopped or (FProblem <> '') then exit;
   // farther from the good picture than it was: it is not what anybody wants, whatever it removes
   if Result > none then Result := Result + SPOILED * (Result - none);
   MeasureNoise(noise);
@@ -1052,6 +1207,9 @@ begin
   own := 0;
   FBegin := GetTickCount64;
   FKnown := nil;
+  FCase := -1;
+  FFactorKnown[false] := false;
+  FFactorKnown[true] := false;
   FMiddle := FRenderer.MiddlePoints;
   FReach := REACH;
   if FRenderer.FirstBucket > 0 then FReach := Min(REACH, FRenderer.FirstBucket div FOversample);
@@ -1078,8 +1236,8 @@ begin
   // They are compared: the least difference of brightness would be an error of every setting. In the same places there are
   // as many points as the calculation has made, but for the noise
   if own > LEAST_POINTS then FScale := own / points;
-  // the more points there are besides those of the render, the less of its own are needed
-  FMoved := Max(0, OTHERS * (1 + 1 / FScale) - 1 / FScale);
+  // Those of the render are never among them: points of the same orbit fall near each other, and the same grain in both
+  // would look like something to keep
   FTask := ttPrepare;
   FNoiseThere := -1;
   RunAll(self);
@@ -1156,21 +1314,152 @@ begin
       noise.Detail := 0;
       noise.Speckles := t.Speckles;
       noise.Spots := t.Spots;
+      noise.Layers := t.Layers;
       Keep(noise);
       if part >= wanted - NEAR_GOAL then break;
     end;
   if part <= wanted + NEAR_GOAL then exit;
   // too much: some of the original comes back
-  t := noise;
-  low := noise.Detail;
+  low := 0;
   high := 100;
   while (high - low > 1) and not Stopped and (FProblem = '') do begin
-    t.Detail := (low + high) div 2;
-    if RemovedBy(t) >= wanted then low := t.Detail else high := t.Detail;
+    value := (low + high) div 2;
+    t := noise;
+    t.LeaveOriginal(value);
+    if RemovedBy(t) >= wanted then low := value else high := value;
   end;
-  noise.Detail := low;
+  noise.LeaveOriginal(low);
   RemovedBy(noise);
   Keep(noise);
+end;
+
+// those until now, and these settings for the places of FCase only
+function TNoiseTuner.WithLayer(const own: TNoiseSettings): TNoiseSettings;
+var
+  layer: TNoiseLayer;
+begin
+  Result := FBelow;
+  if FCase < 0 then exit;
+  layer := Default(TNoiseLayer);
+  layer.PointsFrom := CASE_EDGES[0, FCase div 3];
+  layer.PointsTo := CASE_EDGES[0, FCase div 3 + 1];
+  layer.ShapesFrom := CASE_EDGES[1, FCase mod 3];
+  layer.ShapesTo := CASE_EDGES[1, FCase mod 3 + 1];
+  layer.Soft := DEFAULT_SOFT;
+  layer.Method := own.Method;
+  Move(own.Values[own.Method], layer.Values, SizeOf(layer.Values));
+  layer.Detail := own.Detail;
+  layer.Amount := 100;
+  Result.AddLayer(layer);
+end;
+
+// What each kind of place would have, if it were alone. It is found with the same trials, without the others
+procedure TNoiseTuner.ChooseLayers(var noise: TNoiseSettings; const improve: TImprove);
+var
+  k, i, j, turn: integer;
+  pixels, ground: TCaseNumbers;
+  t, start: TNoiseSettings;
+  own, under, before: double;
+  layer: TNoiseLayer;
+  merged: boolean;
+
+  procedure ByWorth(out order: array of integer);
+  var
+    i, j, a: integer;
+  begin
+    for i := 0 to CASES - 1 do order[i] := i;
+    for i := 1 to CASES - 1 do begin
+      a := order[i];
+      j := i - 1;
+      while (j >= 0) and (FFactor[false][order[j]] * FCaseThere[order[j]] < FFactor[false][a] * FCaseThere[a]) do begin
+        order[j + 1] := order[j];
+        dec(j);
+      end;
+      order[j + 1] := a;
+    end;
+  end;
+
+  function SameValues(const a, b: TNoiseLayer): boolean;
+  begin
+    Result := (a.Method = b.Method) and (a.Detail = b.Detail) and (a.Amount = b.Amount) and CompareMem(@a.Values, @b.Values, SizeOf(a.Values));
+  end;
+
+var
+  order: array[0..CASES - 1] of integer;
+begin
+  if Stopped or (FProblem <> '') or FHalf or not FFactorKnown[false] then exit;
+  before := Error(noise);
+  ground := ErrorsOf(noise);
+  pixels := Default(TCaseNumbers);
+  for i := 0 to High(FAreas) do
+    for k := 0 to CASES - 1 do pixels[k] := pixels[k] + FAreas[i].Pixels[k];
+  ByWorth(order);
+  start := noise;
+  for turn := 0 to CASES - 1 do begin
+    k := order[turn];
+    if (FFactor[false][k] = 0) or (pixels[k] < LEAST_PIXELS) or ((FShare[k] > 0) and (FShare[k] < LEAST_SHARE)) then continue;
+    if FCaseThere[k] / pixels[k] < Sqr(UNSEEN_NOISE / 255) then continue;
+    // not worth the time, whatever is found
+    if FFactor[false][k] * ground[k] < LAYER_MATTERS * FErrorThere then continue;
+    // the best one for it, among those that were tried for the whole
+    t := start.Ground;
+    ShowCase(k);
+    own := ErrorsOf(start)[k];
+    under := own;
+    for i := 0 to High(FKnown) do
+      with FKnown[i] do
+        if not Half and (Only < 0) and (SumOf(Parts)[k] < own) and (Noise.Method in [nmStatistical, nmAdaptive]) and not Noise.Layered and (Noise.Balance = 0)
+          and (Noise.Space = start.Space) and (Noise.Tolerance = start.Tolerance) and (Noise.Speckles = start.Speckles) and (Noise.Spots = start.Spots)
+          and (Noise.Amount = 100) then begin
+          t := Noise;
+          own := SumOf(Parts)[k];
+        end;
+    FCase := -1;
+    if (FUsedThere <= 0) or not (t.Method in [nmStatistical, nmAdaptive]) then continue;
+    t.Zone := noise.Zone;
+    FBelow := noise;
+    FCase := k;
+    try
+      improve(t, own);
+    finally
+      FCase := -1;
+    end;
+    if Stopped or (FProblem <> '') then exit;
+    if under - own < LAYER_WORTH * FUsedThere then continue;
+    if FFactor[false][k] * (under - own) / FUsedThere * FCaseThere[k] < LAYER_MATTERS * FErrorThere then continue;
+    FCase := k;
+    noise := WithLayer(t);
+    FCase := -1;
+  end;
+  if not noise.Layered then exit;
+  // those that want the same, side by side, are one
+  repeat
+    merged := false;
+    for i := 0 to noise.LayerCount - 2 do begin
+      for j := i + 1 to noise.LayerCount - 1 do begin
+        if not SameValues(noise.Layers[i], noise.Layers[j]) then continue;
+        layer := noise.Layers[j];
+        with noise.Layers[i] do
+          if (PointsFrom = layer.PointsFrom) and (PointsTo = layer.PointsTo) and ((ShapesTo = layer.ShapesFrom) or (ShapesFrom = layer.ShapesTo)) then begin
+            ShapesFrom := Min(ShapesFrom, layer.ShapesFrom);
+            ShapesTo := Max(ShapesTo, layer.ShapesTo);
+            merged := true;
+          end
+          else if (ShapesFrom = layer.ShapesFrom) and (ShapesTo = layer.ShapesTo) and ((PointsTo = layer.PointsFrom) or (PointsFrom = layer.PointsTo)) then begin
+            PointsFrom := Min(PointsFrom, layer.PointsFrom);
+            PointsTo := Max(PointsTo, layer.PointsTo);
+            merged := true;
+          end;
+        if not merged then continue;
+        noise.RemoveLayer(j);
+        break;
+      end;
+      if merged then break;
+    end;
+  until not merged;
+  // together they have to be better than none of them
+  if Better(Error(noise), before) then Keep(noise)
+  else noise := start;
 end;
 
 function TNoiseTuner.RunAmount(var noise: TNoiseSettings): boolean;
@@ -1250,7 +1539,7 @@ end;
 function TNoiseTuner.Run(var noise: TNoiseSettings): boolean;
 const
   STEPS_OF: array[TNoiseParam, 0..7] of integer = (
-    (3, 5, 9, 16, 30, 55, 100, 200),       // points
+    (0, 4, 9, 16, 30, 55, 100, 200),       // points: none is alone too
     (1, 2, 3, 5, 8, 11, 15, 15),           // spread
     (0, 3, 6, 10, 15, 20, 25, 30),         // minimum
     (0, 15, 30, 45, 60, 75, 90, 100),      // uniformity
@@ -1260,11 +1549,15 @@ const
     (15, 25, 35, 50, 75, 110, 150, 200),   // falloff
     (0, 2, 5, 9, 15, 25, 40, 70),          // threshold
     (1, 2, 3, 3, 3, 3, 3, 3));             // scales
+  // Where the search can begin for the statistical one, besides the usual values: points, strength, radius, patch, scales,
+  // detail. One value at a time does not go from one to the other, because between them it is worse
+  STARTS: array[0..5, 0..5] of integer = ((0, 50, 8, 3, 3, 0), (4, 50, 8, 1, 3, 12), (16, 25, 6, 1, 1, 12), (16, 80, 8, 2, 3, 12), (55, 50, 4, 2, 1, 0), (0, 80, 8, 1, 3, 25));
+  DETAILS: array[0..2] of integer = (0, 12, 25);
   ALMOST = 0.01;
   UNEVEN = 0.1;
   WORTH = 0.97;
 var
-  best, try_: TNoiseSettings;
+  best, try_, begin_: TNoiseSettings;
   bestError, own, none, before, keptBest: double;
   tries, value, k: integer;
   begun: double;
@@ -1278,7 +1571,7 @@ var
     e: double;
   begin
     if Stopped or (FProblem <> '') then exit(false);
-    ShowChange(settings, kept);
+    if FCase >= 0 then ShowChange(WithLayer(settings), WithLayer(kept)) else ShowChange(settings, kept);
     Advance(0.3 + 0.7 * (1 - Exp(-tries / 35)));
     e := Score(settings, none);
     inc(tries);
@@ -1287,6 +1580,7 @@ var
     if not Result then exit;
     kept := settings;
     keptError := e;
+    if FCase >= 0 then exit;       // it is only a part of the picture
     if (e < keptBest) and (settings.Method <> nmNone) then begin
       keptBest := e;
       Keep(settings);
@@ -1370,6 +1664,26 @@ begin
       Keep(try_);
     end;
   end;
+  begin_ := first;
+  begin_.Method := nmStatistical;
+  begin_.Reset;
+  begin_.Balance := first.Balance;
+  if methods[nmStatistical] < 1e300 then
+    for k := 0 to High(STARTS) do begin
+      try_ := first;
+      try_.Method := nmStatistical;
+      try_.Reset;
+      try_.Balance := first.Balance;
+      try_.Params[npPoints] := STARTS[k, 0];
+      try_.Params[npStrength] := STARTS[k, 1];
+      try_.Params[npRadius] := STARTS[k, 2];
+      try_.Params[npPatch] := STARTS[k, 3];
+      try_.Params[npScales] := STARTS[k, 4];
+      try_.Detail := STARTS[k, 5];
+      try_.Fit(FReach);
+      Attempt(try_, begin_, methods[nmStatistical]);
+      if Stopped or (FProblem <> '') then exit;
+    end;
   // the two that begin better; the second one only if it is not much worse
   begun := 0;
   for k := 0 to 1 do begin
@@ -1398,6 +1712,7 @@ begin
     try_.Method := second;
     try_.Reset;
     try_.Balance := first.Balance;
+    if second = nmStatistical then try_ := begin_;
     own := methods[second];
     methods[second] := 1e301;
     Refine(try_, own);
@@ -1444,14 +1759,6 @@ begin
     else if FWhere = twDense then begin
       try_ := best; try_.Balance := -100; Attempt(try_, best, bestError);
       try_ := best; try_.Balance := -25; Attempt(try_, best, bestError);
-    end
-    else begin
-      try_ := best; try_.Balance := 30;
-      if Attempt(try_, best, bestError) then begin try_.Balance := 70; Attempt(try_, best, bestError); end
-      else begin
-        try_.Balance := -30;
-        if Attempt(try_, best, bestError) then begin try_.Balance := -70; Attempt(try_, best, bestError); end;
-      end;
     end;
     if FDeep then begin
       try_ := best;
@@ -1460,6 +1767,13 @@ begin
         try_.Tolerance := 5 * (1 shl k);
         Attempt(try_, best, bestError);
       end;
+    end;
+    // with a part of the original another strength may be good
+    for value in DETAILS do begin
+      if value = best.Detail then continue;
+      try_ := best;
+      try_.Detail := value;
+      Attempt(try_, best, bestError);
     end;
     // more points may be good now, and then the others too
     Walk(best, bestError, npStrength);
@@ -1498,9 +1812,16 @@ begin
     end;
   // part of the original, if it is worth it
   if best.Method <> nmNone then begin
-    try_ := best;
-    try_.Detail := 12;
-    if Attempt(try_, best, bestError) then begin try_.Detail := 25; Attempt(try_, best, bestError); end;
+    for value in DETAILS do begin
+      if value = best.Detail then continue;
+      try_ := best;
+      try_.Detail := value;
+      Attempt(try_, best, bestError);
+    end;
+  end;
+  if best.Method in [nmStatistical, nmAdaptive] then begin
+    ChooseLayers(best, Refine);
+    if best.Layered then bestError := Error(best);
   end;
   if (Goal > 0) and (best.Method <> nmNone) then ReachGoal(best);
   if Stopped or (FProblem <> '') then exit;

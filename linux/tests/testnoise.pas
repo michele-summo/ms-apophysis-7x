@@ -248,7 +248,7 @@ begin
 end;
 
 procedure TTestNoise.SlicesHaveNoSeams;
-var cp: TControlPoint; whole, again, sliced: TScanBuffer; m: TNoiseMethod; d, e: Double;
+var cp: TControlPoint; whole, again, sliced: TScanBuffer; m: TNoiseMethod; d, e: Double; n: TNoiseSettings; l: TNoiseLayer; wrong: string;
 begin
   // l'immagine divisa in fasce per risparmiare memoria deve essere uguale, giunzioni comprese
   cp := Flame;
@@ -262,6 +262,10 @@ begin
         AssertTrue(Format('%s: differenza %.2f, fra due calcoli interi %.2f', [NoiseMethodNames[m], d, e]), d < e * 1.35);
       finally whole.Free; again.Free; sliced.Free; end;
     end;
+    // anche con gli strati, che guardano quanti punti ci sono intorno
+    n := Settings(nmStatistical, 50); AssertTrue(l.FromText('density=0-50/method=adaptive', wrong)); n.AddLayer(l); AssertTrue(l.FromText('density=50-100/shapes=30-100/method=none', wrong)); n.AddLayer(l);
+    whole := Render(cp, n); sliced := Render(cp, n, 3); again := Render(cp, n);
+    try d := Difference(whole, sliced); e := Difference(whole, again); AssertTrue(Format('strati: differenza %.2f, fra due calcoli interi %.2f', [d, e]), d < e * 1.35); finally whole.Free; again.Free; sliced.Free; end;
   finally cp.Free; end;
 end;
 
