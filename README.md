@@ -317,6 +317,14 @@ Plugins go in the `Plugins` folder next to the program. A plugin file is loaded 
 those enabled for random flames in the options are loaded at start. Names and parameters are remembered in
 `ApophysisMS.plugins`, in the settings folder, which is updated when the files change.
 
+The sources of more plugins, by other authors, are in [ms-apophysis-plugins](https://github.com/michele-summo/ms-apophysis-plugins).
+To build them together with those that are here, put them in the folder `my_plugins_gitignore`:
+
+    git clone https://github.com/michele-summo/ms-apophysis-plugins my_plugins_gitignore
+    plugin_build/build.sh linux        # or win64, win32
+
+The results are in `plugin_build/out`.
+
 **The variations in groups.** The *Variations* tab of the editor, the *Variation* menu, the options and the trend of the mutations list the variations
 in ten groups, the same as the [page with their formulas](https://mikelab.it/apophysis-math/en/): a click on the title of a group in the editor closes or opens it, and the number
 next to it says how many of its variations the transform uses. In the options the box of a group turns on or off all of it. A new variation goes in
