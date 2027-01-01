@@ -31,7 +31,7 @@ unit XForm;
 interface
 
 uses
-  FastRandom,
+  FastRandom, FineTextures,
   XFormMan, BaseVariation, Classes, Generics.Collections,
   VariationDictionary;
 
@@ -103,6 +103,9 @@ type
     FNrFunctions: Integer;
     FFunctionList: array of TCalcFunction;
     FCalcFunctionList: array of TCalcFunction;
+    FFine: TFineOps;             // the same as operations on many points, see FineTextures
+    FFineCount: integer;         // 0: none of them exists
+
 
     amount: array[0..NRLOCVAR - 1] of double;    // vars of the built-in variations, without searching for them at each point
 
@@ -193,6 +196,8 @@ type
 
     procedure BuildFunctionlist;
     procedure AddRegVariations;
+    procedure PrepareFine;
+    function VariableOf(const name: string): double;
 
   public
     constructor Create;
@@ -205,6 +210,9 @@ type
 
     procedure NextPoint(var CPpoint: TCPpoint);
     procedure NextPointTo(var CPpoint, ToPoint: TCPpoint);
+    // the same on a block of points; false if some of them must be calculated by NextPoint, from their old place
+    function NextPoints(b: PFineBlock; n: integer): boolean;
+    property IsFine: integer read FFineCount;
     procedure NextPointXY(var px, py: double);
     procedure NextPoint2C(var p: T2CPoint);
 
@@ -235,7 +243,7 @@ type
 implementation
 
 uses
-  SysUtils, Math, StrUtils, FastMath, ColorReactions;
+  SysUtils, Math, StrUtils, FastMath, ColorReactions, varGenericPlugin;
 
 const
   EPS: double = 1E-300;
@@ -439,10 +447,98 @@ begin
     Inc(FNrFunctions);
   end;
 
+  PrepareFine;
+end;
+
+function TXForm.VariableOf(const name: string): double;
+begin
+  Result := 0;
+  GetVariable(name, Result);
+end;
+
+// in the order of the list above
+procedure TXForm.PrepareFine;
+var
+  i, pass: integer;
+  name: string;
+  before, after, plain: boolean;
+  ops: TFineOps;
+  op: TFineOp;
+
+  procedure Put(const op: TFineOp);
+  begin
+    if FFineCount > High(FFine) then SetLength(FFine, FFineCount + 16);
+    FFine[FFineCount] := op;
+    Inc(FFineCount);
+  end;
+
+begin
+  FFineCount := 0;
+  if not FineTexturesWork then exit;
+  Put(MakeFineOp(FINE_START, [c00, c01, c10, c11, c20, c21, colorC1, colorC2]));
+  plain := true;
+  for pass := 0 to 2 do
+    for i := 0 to NrVar - 1 do begin
+      if vars[i] = 0 then continue;
+      name := Varnames(i);
+      before := LeftStr(name, 4) = 'pre_';
+      after := (LeftStr(name, 5) = 'post_') or (name = 'flatten');
+      if (pass = 0) <> before then continue;
+      if not before and ((pass = 2) <> after) then continue;
+      ops := nil;
+      if (i < NRLOCVAR) or not (FRegVariations[i - NRLOCVAR] is TPluginVariation) then
+        ops := FineOperation(name, vars[i], VariableOf, [c00, c01, c10, c11, c20, c21]);
+      if ops = nil then begin
+        ops := [MakeFineOp(FINE_OTHERS, [i])];
+        plain := false;
+      end;
+      for op in ops do Put(op);
+    end;
+  if FFineCount = 1 then plain := false;
+  if (p[0,0]<>1) or (p[0,1]<>0) or (p[1,0]<>0) or (p[1,1]<>1) or (p[2,0]<>0) or (p[2,1]<>0) then
+    Put(MakeFineOp(FINE_POST, [p00, p01, p10, p11, p20, p21]));
+  if plain then exit;
+  Put(MakeFineOp(FINE_COLOR, [pluginColor]));
+  // only formulas of its own: point by point it is the same
+  for i := 1 to FFineCount - 2 do
+    if FFine[i].kind >= FINE_FIRST then exit;
+  FFineCount := 0;
+end;
+
+function TXForm.NextPoints(b: PFineBlock; n: integer): boolean;
+var
+  first, last, i: integer;
+  f: TCalcFunction;
+begin
+  Result := false;
+  first := 0;
+  while first < FFineCount do begin
+    last := first;
+    while (last < FFineCount) and (FFine[last].kind <> FINE_OTHERS) do Inc(last);
+    if last > first then begin
+      if FineRun(@FFine[first], last - first, b, (n + 7) and not 7) <> 0 then exit;
+      first := last;
+    end
+    else begin
+      f := FFunctionList[Round(FFine[first].p[0])];
+      for i := 0 to n - 1 do begin
+        FTx := b.tx[i]; FTy := b.ty[i]; FTz := b.tz[i];
+        FPx := b.px[i]; FPy := b.py[i]; FPz := b.pz[i];
+        vc := b.vc[i];
+        f;
+        b.tx[i] := FTx; b.ty[i] := FTy; b.tz[i] := FTz;
+        b.px[i] := FPx; b.py[i] := FPy; b.pz[i] := FPz;
+        b.vc[i] := vc;
+      end;
+      Inc(first);
+    end;
+  end;
+  Result := true;
 end;
 
 procedure TXForm.PrepareInvalidXForm;
 begin
+  FFineCount := 0;
   c00 := 1;
   c01 := 0;
   c10 := 0;

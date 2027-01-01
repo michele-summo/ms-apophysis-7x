@@ -18,6 +18,10 @@ suite() {
   # CPU: le quattro opzioni; quanto ne usa davvero lo dice il tempo di processore del programma (solo Linux)
   run due.flame -o cpu.png -w 160 -q 20 --cpu 50 --priority low --cores 0 ; ok 'CPU: opzioni insieme' '[ $rc = 0 ] && grep -q "1 threads, at most 50 % of the CPU, processors 0, low priority" out && lit cpu.png'
   run due.flame -o cpu.png -w 160 -q 20 --cores 0 --threads 3 ;     ok 'CPU: thread scelti'      '[ $rc = 0 ] && grep -q "3 threads, processors 0" out'
+  # Trame fini: la stessa immagine, in meno tempo
+  run due.flame -o ft0.png -w 320 -q 300 -j 1 --fine-textures off; r0=$rc; run due.flame -o ft1.png -w 320 -q 300 -j 1; r1=$rc; run due.flame -o ft2.png -w 320 -q 300 -j 1 --fine-textures on
+  ok 'trame fini: la stessa immagine' '[ $r0$r1$rc = 000 ] && [ $(diff_of ft0.png ft1.png) -le 25 ] && [ $(diff_of ft0.png ft2.png) -le 25 ]'; rm -f ft?.png
+  run due.flame -o ft0.png --fine-textures forse;  ok 'trame fini: valore sbagliato' '[ $rc = 2 ] && grep -q "fine-textures" err && [ ! -e ft0.png ]'
   run due.flame -o cpu.png -w 160 -q 20 ;                           ok 'CPU: senza opzioni'      '[ $rc = 0 ] && ! grep -q "of the CPU\|priority\|processors" out'
   for x in "--cpu 0" "--cpu 101" "--cpu x" "--cores 9999" "--cores 1-0" "--cores a" "--cores 700" "--priority high" "--threads 0"; do
     run due.flame -o no.png -w 60 -q 1 $x;                          ok "CPU: rifiuta $x"         '[ $rc = 2 ] && [ ! -e no.png ]'
@@ -145,18 +149,18 @@ suite() {
   run due.flame -o x.png --noise auto --noise-remove 100; ok togliere-tutto '[ $rc = 2 ]'
   run due.flame -o x.png --noise auto --noise-remove 50 --noise-amount 50; ok due-quantita '[ $rc = 2 ]'
   # su questo frattale il 12% è al limite: conta che ripreso cerchi ancora quello, con lo stesso algoritmo; un thread solo, o finirebbe prima di fermarsi
-  run due.flame -o r3.png -w 600 -q 20 -j 1 --noise nlm --noise-tune --noise-remove 12 --partial r.half --stop-after 0.005; run --resume r.half; ok valori-ripresi '[ $rc = 0 ] && grep -q "Chosen: --noise nlm" out && { grep -q -E "It removes 1[0-4]%" out || grep -q "12% cannot be reached" out; }'
+  run due.flame -o r3.png -w 600 -q 20 -j 1 --fine-textures off --noise nlm --noise-tune --noise-remove 12 --partial r.half --stop-after 0.005; run --resume r.half; ok valori-ripresi '[ $rc = 0 ] && grep -q "Chosen: --noise nlm" out && { grep -q -E "It removes 1[0-4]%" out || grep -q "12% cannot be reached" out; }'
   run due.flame -o r4.png -w 200 -q 500 --noise auto --noise-remove 40; ok gia-pulita '[ $rc = 0 ] && grep -q "40% cannot be reached here" out'
   run due.flame -o x.png --noise-amount 50;        ok intensita-di-niente '[ $rc = 2 ]'
   run due.flame -o x.png --noise median --noise-amount 501; ok intensita-limite '[ $rc = 2 ]'
   run due.flame -o x.png --noise median --noise-rest 20; ok fuori-senza-zona '[ $rc = 2 ]'
   run due.flame -o x.png --noise auto --noise-amount auto; ok due-scelte '[ $rc = 2 ]'
   run due.flame -o b1.png -w 200 -q 500 --noise nlm --noise-amount auto --partial b.half --stop-after 0.005; run --resume b.half; ok intensita-auto-ripresa '[ $rc = 0 ] && grep -q "Chosen: --noise nlm" out'
-  # a metà e ripreso, anche più volte, con altri thread e meno memoria
-  run due.flame -o h.png -w 300 -q 400 --partial h.half --stop-after 0.01; ok a-meta '[ $rc = 3 ] && [ -s h.half ] && [ ! -e h.png ]'
+  # a metà e ripreso, anche più volte, con altri thread e meno memoria; densità alte, o finirebbe prima di fermarsi
+  run due.flame -o h.png -w 300 -q 15000 --partial h.half --stop-after 0.01; ok a-meta '[ $rc = 3 ] && [ -s h.half ] && [ ! -e h.png ]'
   run --resume h.half -j 1 --stop-after 0.01;     ok di-nuovo     '[ $rc = 3 ] && [ -s h.half ] && grep -q "% done" out'
   run --resume h.half --memory 2 --partial h2.half; ok ripreso    '[ $rc = 0 ] && [ "$(size h.png)" = 300x225 ] && [ ! -e h.half ] && [ ! -e h2.half ] && [ $(diff_of i0.png h.png) -lt 40 ]'
-  run due.flame -o j.webp -t -w 100 -q 900 --lossless --partial j.half --stop-after 0.001; ok a-meta-trasparente '[ $rc = 3 ]'
+  run due.flame -o j.webp -t -w 100 -q 20000 --lossless --partial j.half --stop-after 0.001; ok a-meta-trasparente '[ $rc = 3 ]'
   run --resume j.half -o k.jpg;                   ok serve-trasparenza '[ $rc = 1 ] && [ -s j.half ]'
   run --resume j.half --quiet;                    ok trasparente-ripreso '[ $rc = 0 ] && head -c 16 j.webp | grep -q VP8L && [ "$(magick j.webp -format "%[fx:mean.a<1]" info:)" = 1 ]'
   if [ ${#CMD[@]} = 1 ]; then      # Wine non passa i segnali

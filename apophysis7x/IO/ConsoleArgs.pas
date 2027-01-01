@@ -13,9 +13,9 @@ function ConsoleRequested: boolean;
 implementation
 
 const
-  OptionNames: array[0..66] of string = (
+  OptionNames: array[0..67] of string = (
     '-o', '--output', '-w', '--width', '-H', '--height', '-q', '--quality', '-s', '--oversample',
-    '-f', '--filter', '-i', '--index', '-n', '--name', '-j', '--threads', '--cpu', '--priority', '--cores', '--jpeg-quality', '--image-quality', '--lossless',
+    '-f', '--filter', '-i', '--index', '-n', '--name', '-j', '--threads', '--fine-textures', '--cpu', '--priority', '--cores', '--jpeg-quality', '--image-quality', '--lossless',
     '-a', '--all', '-t', '--transparent', '--quiet', '--info', '--variations', '--plugins',
     '--noise', '--noise-amount', '--noise-tune', '--noise-remove', '--noise-rest', '--tones', '--noise-where', '--noise-points', '--noise-spread', '--noise-minimum', '--noise-uniform', '--noise-strength', '--noise-radius',
     '--noise-patch', '--noise-falloff', '--noise-threshold', '--noise-detail', '--noise-balance', '--spots', '--spot-size', '--noise-space', '--noise-tolerance', '--speckles',

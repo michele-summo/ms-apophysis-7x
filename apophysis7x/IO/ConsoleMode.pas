@@ -16,7 +16,7 @@ implementation
 
 uses
   LCLIntf, LCLType, WinCompat, Classes, SysUtils, Math, Forms, Registry, Global, XFormMan, ControlPoint, RenderingCommon, RenderStore, HalfRender,
-  RenderingInterface, RenderingImplementation, NoiseReduction, NoiseTuning, BackdropFilter, ToneTuning, AutoFinish, ColorReactions, varGenericPlugin, MissingPlugin, SplashForm, Main, ImageFormats, CpuLimit{$ifndef MSWINDOWS}, BaseUnix{$endif};
+  RenderingInterface, RenderingImplementation, NoiseReduction, NoiseTuning, BackdropFilter, ToneTuning, AutoFinish, ColorReactions, varGenericPlugin, MissingPlugin, SplashForm, Main, ImageFormats, CpuLimit, FineTextures{$ifndef MSWINDOWS}, BaseUnix{$endif};
 
 type
   TConsoleError = class(Exception);
@@ -34,6 +34,7 @@ type
     FStart: QWord;
     FRenderer: TBaseRenderer;
     FWidth, FHeight, FIndex, FOversample, FThreads, FCpu, FQuality: integer;
+    FNotFine: boolean;
     FDensity, FFilter: double;
     FAll, FTransparent, FLossless, FQuiet, FInfo, FVariations, FPlugins, FHelp, FVersion: boolean;
     FNoise: TNoiseSettings;
@@ -292,6 +293,11 @@ begin
     else if (key = '-i') or (key = '--index') then FIndex := ToInt(key, Next, 1, MaxInt)
     else if (key = '-n') or (key = '--name') then FName := Next
     else if (key = '-j') or (key = '--threads') then FThreads := ToInt(key, Next, 1, 256)
+    else if key = '--fine-textures' then begin
+      value := LowerCase(Next);
+      if (value <> 'on') and (value <> 'off') then raise TUsageError.Create('invalid value of --fine-textures: ' + value + ' (on, off)');
+      FNotFine := value = 'off';
+    end
     else if key = '--cpu' then FCpu := ToInt(key, Next, 1, 100)
     else if key = '--priority' then begin
       value := LowerCase(Next);
@@ -436,6 +442,8 @@ begin
   Say('      --image-quality N  of .jpg and .webp, 1 to 100 (default: from the settings)');
   Say('      --lossless         .webp without any loss');
   Say('  -j, --threads N        threads (default: one for each processor)');
+  Say('      --fine-textures X  on or off: many points are calculated together, several times faster, for the textures which');
+  Say('                         need very high qualities. The picture is the same (default: on)');
   Say('      --cpu N            greatest use of all the processors together, 1 to 100 % (default: 100)');
   Say('      --cores LIST       only on these processors, counted from 0: 0-2,4 (default: all of them)');
   Say('      --priority P       normal, low or idle: how much it gives way to the other programs (default: normal)');
@@ -820,6 +828,7 @@ begin
     LimitMainThread := true;       // there is no window that must answer
     if FCpu = 0 then FCpu := 100;
     SetMaxCpu(FCpu);
+    FineTexturesOn := not FNotFine;
     // with only one thread there is nothing to share
     if FThreads > 1 then begin
       renderer := TRenderWorkerMT.Create;

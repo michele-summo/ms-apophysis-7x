@@ -35,7 +35,7 @@ procedure ReadLanguageSetting;
 
 implementation
 
-uses LCLIntf, LCLType, WinCompat, Classes, SysUtils, StrUtils, Forms, Registry, Global, Dialogs, XFormMan, NoiseReduction, Math, CpuLimit, varGenericPlugin;
+uses LCLIntf, LCLType, WinCompat, Classes, SysUtils, StrUtils, Forms, Registry, Global, Dialogs, XFormMan, NoiseReduction, Math, CpuLimit, varGenericPlugin, FineTextures;
 
 (*
 procedure UnpackVariations(v: int64);
@@ -778,6 +778,7 @@ begin
       if Registry.ValueExists('PreviewThreads') then NrPreviewThreads := Max(0, Registry.ReadInteger('PreviewThreads'));
       SetMaxCpu(100);
       if Registry.ValueExists('MaxCpu') then SetMaxCpu(Max(MIN_CPU, Registry.ReadInteger('MaxCpu')));
+      FineTexturesOn := not Registry.ValueExists('FineTextures') or Registry.ReadBool('FineTextures');
 
       if Registry.ValueExists('InternalBitsPerSample') then begin
         InternalBitsPerSample := Registry.ReadInteger('InternalBitsPerSample');
@@ -1409,6 +1410,7 @@ begin
       Registry.WriteInteger('RenderThreads', NrTreads);
       Registry.WriteInteger('PreviewThreads', NrPreviewThreads);
       Registry.WriteInteger('MaxCpu', MaxCpu);
+      Registry.WriteBool('FineTextures', FineTexturesOn);
       Registry.WriteInteger('InternalBitsPerSample', InternalBitsPerSample);
     end;
     Registry.CloseKey;

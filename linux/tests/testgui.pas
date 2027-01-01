@@ -2,7 +2,7 @@
 unit testgui;
 {$mode delphi}{$H+}
 interface
-uses {$ifdef windows}Windows, {$endif}Classes, SysUtils, Registry, RndFlame, XFormMan, Math, ImgList, IntfGraphics, FPImage, TypInfo, Forms, FormLayout, Controls, StdCtrls, ComCtrls, Buttons, ExtCtrls, Menus, Graphics, LCLIntf, LCLType, ValEdit, Types, fpcunit, testregistry, ScanBuf, RenderStore,
+uses FineTextures, {$ifdef windows}Windows, {$endif}Classes, SysUtils, Registry, RndFlame, XFormMan, Math, ImgList, IntfGraphics, FPImage, TypInfo, Forms, FormLayout, Controls, StdCtrls, ComCtrls, Buttons, ExtCtrls, Menus, Graphics, LCLIntf, LCLType, ValEdit, Types, fpcunit, testregistry, ScanBuf, RenderStore,
   Main, Tracer, About, Adjust, Browser, Editor, FormExport, formPostProcess, FormRender, Fullscreen, ImageColoring,
   LoadTracker, Mutate, Options, Save, SavePreset, SplashForm, Template, Curves, Global, varGenericPlugin,
   Translation, LayerGrid, NoiseForm, ReactionForm, BackdropForm, BackdropPanel, BackdropFilter, ColorReactions, ControlPoint, Settings, testengine, NoiseReduction, NumberBox, ToneTuning, RenderingInterface, RenderingImplementation, Icons, ImageFormats, CpuLimit{$ifdef LCLQt5}, qt5{$endif}, VariationGroups, CheckLst;
@@ -61,6 +61,7 @@ type
     procedure ResumedKeepsTheChoices;
     procedure RetouchWithLittleMemory;
     procedure ThreadsInTheOptions;
+    procedure FineTexturesInTheWindow;
     procedure SaveClosesTheDialog;
     procedure ImageNameWhileItRenders;
     procedure RawWhereTheUserWants;
@@ -1536,6 +1537,18 @@ begin
     AssertTrue(RenderForm.lblMemory.Caption, RenderForm.FSlices > 1); AssertTrue('dice il limite: ' + RenderForm.lblMemory.Caption, Pos(' 128', RenderForm.lblMemory.Caption) > 0); RenderForm.btnRender.Click; AssertTrue('finisce', RenderEnds(180000)); AssertTrue('ritocco: ' + RenderForm.Output.Text, frmPostProcess.Visible); v := frmPostProcess.View; Pump(200); AssertTrue(v.Ready <> nil); AssertTrue(v.Ready.NrSlices > 1); AssertTrue(v.Ready.CanUpdate);
     first.Assign(v.Reduced); AssertEquals(1200, first.Width); v.cbMethod.ItemIndex := Ord(nmMedian); v.SettingsChange(v.cbMethod); Pump(1500); AssertFalse('rumore non ridotto', SameBitmap(first, v.Reduced)); AssertEquals('', LastError);
   finally frmPostProcess.Close; first.Free; RenderForm.cbMaxMemory.ItemIndex := 0; RenderForm.chkPostProcess.Checked := False; RenderForm.txtOversample.Text := '1'; RenderForm.Close; DeleteFile(f); end;
+end;
+
+procedure TTestRendering.FineTexturesInTheWindow;
+var f: string;
+begin
+  f := GetTempDir + 'fine.png';
+  try
+    FineTexturesOn := True; RenderForm.cp.Copy(MainCp); RenderForm.Filename := f; RenderForm.Show; Pump(100); AssertEquals('si può', FineLevel > 0, RenderForm.chkFine.Enabled); if FineLevel = 0 then exit;
+    AssertTrue('acceso', RenderForm.chkFine.Checked); AssertTrue('spiegazione', RenderForm.chkFine.Hint <> ''); RenderForm.PageCtrl.ActivePageIndex := 0; Photograph(RenderForm, '-trame');
+    RenderForm.chkFine.Checked := False; AssertFalse('spento', FineTexturesOn); SaveSettings; FineTexturesOn := True; ReadSettings; AssertFalse('ricordato', FineTexturesOn); RenderForm.Close; RenderForm.Show; Pump(50); AssertFalse('anche dopo', RenderForm.chkFine.Checked);
+    RenderForm.chkFine.Checked := True; AssertTrue('riacceso', FineTexturesOn); RenderForm.cbWidth.Text := '200'; RenderForm.txtDensity.Text := '40'; RenderForm.btnRender.Click; AssertTrue('finisce', RenderEnds(60000)); AssertTrue('immagine', FileExists(f)); AssertEquals('', LastError);
+  finally FineTexturesOn := True; SaveSettings; RenderForm.Close; DeleteFile(f); end;
 end;
 
 procedure TTestRendering.ThreadsInTheOptions;

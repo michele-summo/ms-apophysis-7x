@@ -67,6 +67,7 @@ type
     GroupBox1: TGroupBox;
     chkSave: TCheckBox;
     GroupBox6: TGroupBox;
+    chkFine: TCheckBox;
     chkPostProcess: TCheckBox;
     chkShutdown: TCheckBox;
     chkRaw: TCheckBox;
@@ -102,6 +103,7 @@ type
     procedure CompressionChange(Sender: TObject);
     procedure chkTransparentClick(Sender: TObject);
     procedure chkPostProcessClick(Sender: TObject);
+    procedure chkFineClick(Sender: TObject);
     procedure chkRawClick(Sender: TObject);
     procedure txtRawChange(Sender: TObject);
     procedure txtRawExit(Sender: TObject);
@@ -211,7 +213,7 @@ var
 implementation
 
 uses
-  Main, Global, SavePreset, formPostProcess, PngImage, ImageMaker,Tracer, Icons, ImageFormats, RenderingImplementation, HalfRender, AutoFinish, CpuLimit;
+  Main, Global, SavePreset, formPostProcess, PngImage, ImageMaker,Tracer, Icons, ImageFormats, RenderingImplementation, HalfRender, AutoFinish, CpuLimit, FineTextures;
 
 {$R *.lfm}
 
@@ -591,6 +593,12 @@ begin
   chkTransparent.Enabled := can and FormatHasAlpha(FormatOfFile(txtFilename.Text));
 end;
 
+// at the next flame that is calculated
+procedure TRenderForm.chkFineClick(Sender: TObject);
+begin
+  FineTexturesOn := chkFine.Checked;
+end;
+
 procedure TRenderForm.chkPostProcessClick(Sender: TObject);
 begin
   if SettingBox then exit;
@@ -864,6 +872,8 @@ begin
 	chkSave.Caption := TextByKey('render-output-saveparams');
 	GroupBox6.Caption := TextByKey('render-completion-title');
 	chkPostProcess.Caption := TextByKey('render-completion-postprocess');
+	chkFine.Caption := TextByKey('render-resourceusage-fine');
+	chkFine.Hint := TextByKey('render-resourceusage-fine-tip');
 	chkShutdown.Caption := TextByKey('render-completion-shutdown');
 	chkSaveIncompleteRenders.Caption := TextByKey('render-completion-saveincomplete');
   cbMaxMemory.Items[0] := TextByKey('render-resourceusage-nolimit') ;
@@ -1261,6 +1271,8 @@ var
   Registry: TRegistry;
 begin
   KeepInside(self);
+  chkFine.Checked := FineTexturesWork;
+  chkFine.Enabled := FineLevel > 0;
   { Read position from registry }
   Registry := TRegistry.Create;
   try

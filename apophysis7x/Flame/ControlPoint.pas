@@ -94,6 +94,8 @@ type
     finalXform: TXForm;
     finalXformEnabled: boolean;
     useFinalXform: boolean;
+    invalidXform: TXForm;                       // what follows a transform after which nothing can come
+    CameraMatrix: array[0..2, 0..2] of double;  // made by Prepare
     soloXform: integer;
     curvePoints: array [0..3] of BezierPoints;
     curveWeights: array [0..3] of BezierWeights;
@@ -106,6 +108,7 @@ type
     cameraPitch, cameraYaw, cameraPersp, cameraDOF: double;
     cameraZpos: double;
     ProjectionFunc: procedure(pPoint: PCPPoint) of object;
+    ManyPoints: TObject;       // the points of IterateXYC, when many are calculated together
     Chance: TRandomState;     // each calculation has its own copy of the flame, and its own random numbers
 
     xform: array[0..NXFORMS] of TXForm;
@@ -156,9 +159,7 @@ type
     procedure FillUsedPlugins;
 
   private
-    invalidXform: TXForm;
 
-    CameraMatrix: array[0..2, 0..2] of double;
     DofCoef: double;
     gauss_rnd: array [0..3] of double;
     gauss_N: integer;
@@ -263,7 +264,7 @@ function CalcBinaryFlameSize(cp: TControlPoint): integer;
 
 implementation
 
-uses RenderingCommon, Global, Generics.Collections, FastMath;
+uses RenderingCommon, Global, Generics.Collections, FastMath, FineWalk;
 
 var
   var_distrib: array of integer;
@@ -416,6 +417,7 @@ begin
   for i := 0 to NXFORMS do
     xform[i].Free;
   invalidXform.Free;
+  ManyPoints.Free;
 
   //used_plugins.Free;   <<< -X- commenting out = hack - fixme!
   inherited;
@@ -438,6 +440,7 @@ begin
   n := NumXforms;
   assert(n > 0);
 
+  FreeAndNil(ManyPoints);
   Chance.Seed;
   for i := 0 to n do begin
     xform[i].RandomState := @Chance;
@@ -585,6 +588,13 @@ var
   pPoint: PCPPoint;
   xf: TXform;
 begin
+  if ManyPoints = nil then
+    if TFineWalk.Useful(Self) then ManyPoints := TFineWalk.Create(Self);
+  if ManyPoints <> nil then begin
+    TFineWalk(ManyPoints).Points(NrPoints, @Points[0]);
+    exit;
+  end;
+
   done := 0;
   // a point that ends where the formulas have no value is followed by another one, started elsewhere
   for restarts := 0 to MAX_RESTARTS do begin

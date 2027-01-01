@@ -446,6 +446,18 @@ object RenderForm: TRenderForm
           Layout = tlCenter
           WordWrap = True
         end
+        object chkFine: TCheckBox
+          Left = 336
+          Top = 55
+          Width = 113
+          Height = 17
+          Anchors = [akTop, akRight]
+          Caption = 'Fine textures'
+          ParentShowHint = False
+          ShowHint = True
+          TabOrder = 3
+          OnClick = chkFineClick
+        end
         object chkLimitMem: TCheckBox
           Left = 444
           Top = 119
@@ -490,7 +502,7 @@ object RenderForm: TRenderForm
         object PBMem: TProgressBar
           Left = 232
           Top = 53
-          Width = 217
+          Width = 96
           Height = 21
           TabOrder = 3
         end

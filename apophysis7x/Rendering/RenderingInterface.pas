@@ -26,6 +26,7 @@ unit RenderingInterface;
 interface
 
 uses
+  FineTextures,
   NoiseReduction, FastRandom,
   LCLIntf, LCLType, WinCompat, Graphics, Classes, RenderingCommon,
   ControlPoint, ImageMaker, PngImage, Translation, ColorReactions, RenderStore, BackdropFilter, CounterPacker, SyncObjs;
@@ -85,6 +86,8 @@ type
   TPointWork = record
     placed: array of TPlacedPoint;
     order: array of integer;     // the points of each band together
+    places, sorted: array of TFinePlace;      // the same, when nothing else is kept of them
+    seed: uint64;
   end;
 
 //const
@@ -582,10 +585,58 @@ var
     if layered then AddToLayer(p);
   end;
 
+  // many at a time, see FineTextures
+  procedure AddMany;
+  var
+    view: array[0..8] of double;
+    colors: array[0..255, 0..3] of double;
+    ends: TFineEnds;
+    i, n, turn, band, start, from: integer;
+  begin
+    if Length(work.places) < Length(points) then begin
+      SetLength(work.places, Length(points));
+      SetLength(work.sorted, Length(points));
+      work.seed := uint64(chance.Below(MaxInt)) shl 32 or uint64(chance.Below(MaxInt)) or 1;
+    end;
+    view[0] := 1; view[1] := 0; view[2] := -camX0; view[3] := -camY0;
+    if rotated then begin
+      view[0] := cosa; view[1] := sina; view[2] := rcX; view[3] := rcY;
+    end;
+    view[4] := camW; view[5] := camH; view[6] := bws; view[7] := bhs; view[8] := BucketHeight;
+    for i := 0 to 255 do begin
+      colors[i, 0] := ColorMap[i].Red;
+      colors[i, 1] := ColorMap[i].Green;
+      colors[i, 2] := ColorMap[i].Blue;
+      colors[i, 3] := 1;
+    end;
+    n := FinePlaces(@points[0], Length(points), @view[0], FFirstRow, BucketHeight, @work.seed, @work.places[0]);
+    if locks = nil then begin
+      FineAdd(@Buckets[0], @work.places[0], n, n, @colors[0, 0]);
+      exit;
+    end;
+    FineSort(@work.places[0], n, @work.sorted[0], @ends[0]);
+    start := chance.Below(BANDS);
+    for turn := 0 to BANDS - 1 do begin
+      band := (start + turn) mod BANDS;
+      if band = 0 then from := 0 else from := ends[band - 1];
+      if from = ends[band] then continue;
+      EnterCriticalSection(locks[band]);
+      try
+        FineAdd(@Buckets[0], @work.sorted[from], ends[band] - from, n - from, @colors[0, 0]);
+      finally
+        LeaveCriticalSection(locks[band]);
+      end;
+    end;
+  end;
+
 begin
   rotated := FCP.FAngle <> 0;
   deep := FDepthScale > 0;
   layered := FLayers.Used;
+  if FineTexturesWork and not deep and not layered then begin
+    AddMany;
+    exit;
+  end;
   if Length(work.placed) < Length(points) then begin
     SetLength(work.placed, Length(points));
     SetLength(work.order, Length(points));

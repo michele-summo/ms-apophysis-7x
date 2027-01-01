@@ -190,7 +190,7 @@ end;
 procedure TTestMemory.HalfDoneAndResumed;
 var cp: TControlPoint; r: TBaseRenderer; t: Integer;
 begin
-  cp := Flame(300);
+  cp := Flame(1500);      // se finisce troppo presto non si fa in tempo a fermarlo
   try
     for t := 1 to 2 do begin r := StopAndGo(cp, DefaultNoise, [0.3, 0.6], t, 0, 0, 0); try AssertTrue(r.Batch = r.NrBatches); CheckLike('ripreso', cp, r); finally r.Free; end; end;
   finally cp.Free; end;

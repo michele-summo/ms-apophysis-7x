@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Compila ed esegue i test di unita'. Uso: linux/test.sh [gruppo...]   (Adattatori Motore Rumore Reazioni Memoria Raw Automatico Scelte Obiettivi Sfondo Plugin Lingue Interfaccia Rendering RenderingAutomatico Finestre Editor ComandiPrincipale ComandiEditor ComandiColori ComandiAltre ComandiNuovi Misure100 Misure125 Misure150 Misure175 Misure200)
+# Compila ed esegue i test di unita'. Uso: linux/test.sh [gruppo...]   (Adattatori Motore Rumore Reazioni Memoria Raw Automatico Scelte Obiettivi TrameFini Sfondo Plugin Lingue Interfaccia Rendering RenderingAutomatico Finestre Editor ComandiPrincipale ComandiEditor ComandiColori ComandiAltre ComandiNuovi Misure100 Misure125 Misure150 Misure175 Misure200)
 # Usa una home temporanea, quindi non tocca la configurazione dell'utente. APO_SHOTS=dir salva le finestre, APO_LANG=it le prova in italiano.
 set -u
 D=$(cd "$(dirname "$0")" && pwd); O=$D/build
 [ -n "${NOBUILD:-}" ] || "$D/build.sh" tests/apotests || exit 2
-[ $# -gt 0 ] || set -- Adattatori Motore Rumore Reazioni Memoria Raw Automatico Scelte Obiettivi Sfondo Plugin Lingue Interfaccia Rendering RenderingAutomatico Finestre Editor ComandiPrincipale ComandiEditor ComandiColori ComandiAltre ComandiNuovi Misure100 Misure125 Misure150 Misure175 Misure200
+[ $# -gt 0 ] || set -- Adattatori Motore Rumore Reazioni Memoria Raw Automatico Scelte Obiettivi TrameFini Sfondo Plugin Lingue Interfaccia Rendering RenderingAutomatico Finestre Editor ComandiPrincipale ComandiEditor ComandiColori ComandiAltre ComandiNuovi Misure100 Misure125 Misure150 Misure175 Misure200
 T=$(mktemp -d); C=$(mktemp -d "$O/cache.XXXX"); rc=0; pids=()
 # un solo schermo virtuale per tutti i gruppi
 exec 3<>"$T/disp"; Xvfb -displayfd 3 -screen 0 1920x1080x24 -nolisten tcp >/dev/null 2>&1 & X=$!

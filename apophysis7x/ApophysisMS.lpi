@@ -187,8 +187,8 @@
       <Filename Value="../build/ApophysisMS"/>
     </Target>
     <SearchPaths>
-      <IncludeFiles Value="$(ProjOutDir);ColorMap;Compat;Core;Flame;Forms;IO;Rendering;System;Variations"/>
-      <OtherUnitFiles Value="ColorMap;Compat;Core;Flame;Forms;IO;Rendering;System;Variations"/>
+      <IncludeFiles Value="$(ProjOutDir);ColorMap;Compat;Core;FineTextures;Flame;Forms;IO;Rendering;System;Variations"/>
+      <OtherUnitFiles Value="ColorMap;Compat;Core;FineTextures;Flame;Forms;IO;Rendering;System;Variations"/>
       <UnitOutputDirectory Value="../build/units/ApophysisMS-$(TargetCPU)-$(TargetOS)"/>
     </SearchPaths>
     <Parsing>

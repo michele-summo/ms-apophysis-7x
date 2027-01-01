@@ -285,6 +285,12 @@ A render that was stopped gives a RAW too: when it is opened, it can be complete
 transparent background, retouch and shutdown.
 What would change the points, such as size and quality, cannot.
 
+**Fine textures.** Textures with very fine details need very high qualities, 5000 and more, and no noise reduction can replace the points that are missing.
+*Fine textures*, in the render window, calculates many points together with the vector instructions of the processor (SSE4.1 or AVX2): the picture is the same, with other random points as in
+every render, and each point costs less. It is on from the start; `--fine-textures off` or the box calculate one point at a time, as before. Variations
+without a fast version and plugins are calculated by their own formula in the middle of the others, so a flame made mostly of them gains little. 3D flames when the distances are kept (for the RAW, the retouch or
+the noise reduction), and flames with reactions, gain only on the calculation of the points, not on putting them in the picture.
+
 **Threads.** The options have one number for the final render and one for the previews; at the start both are *All*, one thread for each processor.
 In the command line it is `--threads`.
 
@@ -298,6 +304,7 @@ Saving the file and what the windows do by themselves are not limited. `apophysi
 | option | what it does |
 |---|---|
 | `--threads N` | how many threads calculate (default: one for each processor) |
+| `--fine-textures off` | one point at a time instead of many together (default: `on`) |
 | `--cpu N` | greatest use of all the processors together, 1 to 100 % |
 | `--cores 0-2,4` | only on these processors, counted from 0; without `--threads` there is one thread for each of them |
 | `--priority low` | `normal`, `low` or `idle`: the other programs come first, but if nobody else works all the processors are used |
@@ -344,6 +351,8 @@ Free Pascal 3.2.2 and Lazarus 4 are enough, on both systems. In Lazarus, open `a
 | Windows programs, from Linux | `linux/setup-win64.sh` once, then `TARGET=win64 linux/build.sh` |
 | Plugins | `plugin_build/build.sh linux`, `win64` or `win32` (gcc, mingw-w64) |
 
+`apophysis7x/FineTextures` has some C code, already compiled in its folders `linux` and `win64`: a C compiler is needed only to change it, with `linux/fine.sh`.
+
 The Delphi project has been removed, and with it the scripts, which needed the commercial TMS Scripter.
 
 ## Threads
@@ -362,4 +371,4 @@ Every render follows the same path (`TBaseRenderer.Render`): one or more slices,
 `linux/test.sh` runs the unit tests, `linux/test-cli.sh` tests the command line, and `plugin_build/tests/plugcheck.c`
 compares the results of two builds of the plugins on Windows (or Wine). `linux/test.sh Memoria Rendering` runs only those groups, and
 `APO_ONLY=HalfDoneInTheRenderWindow linux/test.sh Rendering` a single test. Among the groups, `Raw` is about the files of the counters, `Automatico` and
-`Scelte` and `Obiettivi` about the automatic settings (`Scelte` compares them with the best ones found by hand, `Obiettivi` asks for a given amount and stops them in the middle), `Sfondo` about the filters between fractal and background.
+`Scelte` and `Obiettivi` about the automatic settings (`Scelte` compares them with the best ones found by hand, `Obiettivi` asks for a given amount and stops them in the middle), `TrameFini` about the points calculated many at a time (every variation against its formula), `Sfondo` about the filters between fractal and background.

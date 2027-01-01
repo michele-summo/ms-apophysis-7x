@@ -970,6 +970,8 @@ begin
   Add('render-resourceusage-title', 'Resource usage');
   Add('render-resourceusage-infotext', 'The render process will use %u MB of %u MB available physical memory');
   Add('render-resourceusage-infotext2', 'Apophysis will try to use %u processor cores (%u available) - change this in the options');
+  Add('render-resourceusage-fine', 'Fine textures');
+  Add('render-resourceusage-fine-tip', 'Calculates many points together: the same picture in much less time, for the fine textures which need very high densities. It depends on the variations; the plugins keep their speed.');
   Add('render-resourceusage-maxcpu', 'CPU: at most %d %%');
   Add('render-resourceusage-limit', 'Memory limit');
   Add('render-resourceusage-nolimit', 'Automatic');
