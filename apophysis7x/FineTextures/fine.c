@@ -263,7 +263,7 @@ int API(_run)(const oper *ops, int count, block *restrict b, int n) {
     OP(84) { XY double s, c, r = v / PI * atan2_(x, y); sincos_(PI * root(x * x + y * y), &s, &c); X = s * r; Y = c * r; Z *= v; }   // pre_disc
     OP(85) { double x = PX, y = PY, re = 1 + p[1] * x + p[2] * (x * x - y * y), im = p[1] * y + 2 * p[2] * x * y, r = re * re + im * im; PX = (x * re + y * im) / r; PY = (y * re - x * im) / r; }   // post_curl
     OP(86) { XY double s = sin_(p[1] * x), t = sin_(p[1] * y), dx = x + p[2] * (.5 * p[3] * t + abs_(x) * t), dy = y + p[2] * (.5 * p[3] * s + abs_(y) * s); ADD(v * (x + p[4] * (dx - x)), v * dy, v * Z) }   // auger
-    OPR(87, 1) { XY double a = atan2_(y, x), t = R(0) * p[2] * (1 / cos_(p[1] * a)) - p[3], s, c; sincos_(a, &s, &c); PX += v * t * c; PY += v * t * s; }   // epispiral
+    OPR(87, 1) { XY double a = atan2_(y, x), t = (p[2] == 0 ? 1 : R(0) * p[2]) / cos_(p[1] * a) - p[3], s, c; sincos_(a, &s, &c); PX += v * t * c; PY += v * t * s; }   // epispiral
 
     OP(100) { XY double l = root(x * x + y * y), s, c; sincos_(l * atan2_(x, y), &s, &c); l *= v; ADD(l * s, -l * c, v * Z) }   // heart
     OPR(101, 1) { XY double s, c, r = v * root(root(x * x + y * y)); sincos_(atan2_(x, y) / 2 + (R(0) < .5 ? 0 : PI), &s, &c); ADD(r * c, r * s, v * Z) }   // julia

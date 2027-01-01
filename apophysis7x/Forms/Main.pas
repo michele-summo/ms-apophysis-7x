@@ -444,6 +444,8 @@ type
   end;
 
 procedure ListXML(FileName: string; sel: integer);
+function ScanVariations(name:string):boolean;      // whether a flame may use it: also the old names
+function ScanVariables(name:string):boolean;
 function EntryExists(En, Fl: string): boolean;
 function XMLEntryExists(title, filename: string): boolean;
 //procedure ComputeWeights(var cp1: TControlPoint; Triangles: TTriangles; t: integer);
@@ -2570,7 +2572,7 @@ begin
     vname := MainForm.SubstSource[i];
     if (vname = name) then
     begin
-      Result := true;
+      Result := GetVariationIndex(MainForm.SubstTarget[i]) >= 0;      // an old name of something we do have
       exit;
     end;
   end;
@@ -2593,7 +2595,7 @@ begin
   begin
     if (MainForm.SubstSource[i] = name) then
     begin
-      Result := true;
+      Result := (MainForm.SubstTarget[i] = '') or ScanVariables(MainForm.SubstTarget[i]);      // empty: it did nothing
       exit;
     end;
   end;
@@ -4829,7 +4831,7 @@ procedure TMainForm.XMLScannerEmptyTag(Sender: TObject; TagName: string;
 var
   i: integer;
   v, l, l3d: TStringType;
-  d, floatcolor, vl, vl3d: double;
+  d, gain, floatcolor, vl, vl3d: double;
   Tokens: TStringList;
 begin
 
@@ -4966,6 +4968,28 @@ begin
         d := 0;
         SetVariable('hole_a', d);
         SetVariable('hole_inside', d);
+      end;
+
+      // a "sigmoid" of 2010 with "shiftxt" was wider: it is another variation here
+      i := GetVariationIndex('sigmoidxt');
+      if (Attributes.Value('sigmoid_shiftxt') <> '') and (Attributes.Value('sigmoid') <> '') and (i >= 0) then begin
+        SetVariation(i, StrToFloat(String(Attributes.Value('sigmoid'))));
+        if GetVariationIndex('sigmoid') >= 0 then SetVariation(GetVariationIndex('sigmoid'), 0);
+        v := Attributes.Value('sigmoid_shifty');
+        if v <> '' then begin
+          d := StrToFloat(String(v));
+          SetVariable('sigmoidxt_shifty', d);
+        end;
+      end;
+
+      // the plugin "bwraps7" did not divide the gain by the size of the bubbles
+      if Attributes.Value('bwraps7') <> '' then begin
+        GetVariable('bwraps_cellsize', d);
+        GetVariable('bwraps_space', gain);
+        d := 0.5 * Abs(d) / (1 + sqr(gain)) + 1e-6;
+        GetVariable('bwraps_gain', gain);
+        gain := gain * sqrt(d);
+        SetVariable('bwraps_gain', gain);
       end;
 
       // legacy variation/variable notation
@@ -6608,6 +6632,20 @@ begin
   SubstSource.Add('bwraps7_gain'); SubstTarget.Add('bwraps_gain');
   SubstSource.Add('bwraps7_inner_twist'); SubstTarget.Add('bwraps_inner_twist');
   SubstSource.Add('bwraps7_outer_twist'); SubstTarget.Add('bwraps_outer_twist');
+  SubstSource.Add('Transform1'); SubstTarget.Add('powscale');
+  SubstSource.Add('Transform1_var1'); SubstTarget.Add('powscale_x');
+  SubstSource.Add('Transform1_var2'); SubstTarget.Add('powscale_y');
+  SubstSource.Add('Variation1'); SubstTarget.Add('expstretch');
+  SubstSource.Add('Variation1_var1'); SubstTarget.Add('expstretch_x');
+  SubstSource.Add('Variation1_var2'); SubstTarget.Add('expstretch_y');
+  SubstSource.Add('Variation2'); SubstTarget.Add('rosecurve');
+  SubstSource.Add('Variation2_var1'); SubstTarget.Add('rosecurve_petals');
+  SubstSource.Add('Variation2_var2'); SubstTarget.Add('');
+  SubstSource.Add('variation3_1'); SubstTarget.Add('sinerot');
+  SubstSource.Add('variation3_1_x1'); SubstTarget.Add('sinerot_x');
+  SubstSource.Add('variation3_1_r'); SubstTarget.Add('sinerot_turn');
+  SubstSource.Add('variation3_1_y2'); SubstTarget.Add('sinerot_wave');
+  SubstSource.Add('sigmoid_shiftxt'); SubstTarget.Add('sigmoidxt_shiftx');
   SubstSource.Add('logn'); SubstTarget.Add('log');
   SubstSource.Add('logn_base'); SubstTarget.Add('log_base');
 end;

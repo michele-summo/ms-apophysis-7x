@@ -36,29 +36,33 @@ const
   GroupKeys: array[0..OTHER_VARIATIONS] of string = ('linear', 'polar', 'complex', 'julia', 'waves', 'grids', 'shapes', 'blurs', 'depth', 'colour', 'others');
 
   GroupNames: array[0..OTHER_VARIATIONS - 1] of string = (
-    'barycentroid bent bent2 curve flatten linear polynomial post_mirror post_mirror_x post_mirror_y ' +
-    'post_mirror_z post_rotate_x post_rotate_y pre_rotate_x pre_rotate_y pre_zscale pre_ztranslate separation ' +
-    'split splits zcone zscale ztranslate',
+    'barycentroid bent bent2 curve expstretch flatten linear polynomial post_mirror post_mirror_x ' +
+    'post_mirror_y post_mirror_z post_rotate_x post_rotate_y powscale pre_rotate_x pre_rotate_y ' +
+    'pre_zscale pre_ztranslate separation split splits strangelinear2 zcone zscale ztranslate',
     'atan2_spirals blob cardioid collideoscope diamond disc epispiral ex eyefish fan fan2 fdisc fisheye ' +
-    'handkerchief heart hole horseshoe hyperbolic idisc invpolar lazysusan log polar polar2 post_log ' +
-    'post_polar2 power pre_disc pre_log rings rings2 spiral swirl target_sp unpolar wedge wedge_sph whorl',
-    'bipolar bubble cosine curl curl2 curl_sp deltaA edisc elliptic escher eSwirl expo exponential fibonacci ' +
-    'flux foci hypertile hypertile1 hypertile2 jac_asn jac_cn jac_dn jac_sn mobius murl murl2 ortho plusrecip ' +
-    'poincare post_curl post_murl post_spherical pre_curl pre_spherical rational3 scry scry2 sinq spherical ' +
-    'tan twoface xcurl2 xhyperbol',
-    'cpow cpow2 glynnia julia julia3D julia3Dz julian julian2 julian3 julian3Dx juliaq juliascope juni npolar ' +
-    'post_julian2 wavesn',
-    'auger coswrap cylinder gdoffs minkowskope oscilloscope oscilloscope2 pdj petal popcorn popcorn2 ' +
-    'pre_sinusoidal ripple sigmoid sinusgrid sinusoidal stwin synth waves waves2',
-    'boarders2 bwrands bwraps cell checks dc_boarders dc_carpet dc_gridout gridout hexes modulus octapol ' +
-    'post_bwraps post_stripfit pre_boarders2 pre_bwraps rectangles scrambly stripes stripfit truc_eralex1 ' +
-    'truc_eralex2 xtrb',
+    'handkerchief heart hole horseshoe hyperbolic idisc invpolar layered_spiral lazysusan lazyTravis log ' +
+    'polar polar2 post_log post_polar2 power pre_disc pre_log rings rings2 rosecurve spiral swirl swirl2 ' +
+    'target_sp unpolar wedge wedge_sph whorl',
+    'bipolar bubble cosine curl curl2 curl_sp deltaA edisc elliptic escher eSwirl expo exponential ' +
+    'fibonacci flux foci hypertile hypertile1 hypertile2 jac_asn jac_cn jac_dn jac_sn loq mobius murl ' +
+    'murl2 ortho ovoid plusrecip poincare post_curl post_murl post_spherical pre_curl pre_spherical ' +
+    'rational3 scry scry2 sinq spherical tan twoface xcurl2 xhyperbol',
+    'cpow cpow2 glynnia GlynnSim2 GlynnSim3 julia julia3D julia3Dz julian julian2 julian3 julian3Dx ' +
+    'juliaq juliascope juni npolar post_julian2 pow_block wavesn wedge_julia',
+    'auger coswrap cylinder cylindroid gdoffs minkowskope oscilloscope oscilloscope2 pdj petal popcorn ' +
+    'popcorn2 pre_sinusoidal ripple sigmoid sigmoidxt sinerot sinusgrid sinusoidal stwin synth waves ' +
+    'waves2 waves2_wf waves2b',
+    'boarders boarders2 bwrands bwraps cell checkers checks dc_boarders dc_carpet dc_gridout gridout ' +
+    'hexes modulus octapol post_bwraps post_stripfit pre_boarders2 pre_bwraps rectangles scrambly stripes ' +
+    'stripfit tri_boarders2 Truchet truc_eralex1 truc_eralex2 xtrb',
     'asteria bcircle butterfly circlize circlize2 crop cross loonie loonie2 loonie3 ms_hole ms_ngon ' +
-    'ms_ngon_grid ms_parchment ngon post_circlecrop post_crop pre_circlecrop pre_crop rosoni xheart',
+    'ms_ngon_grid ms_parchment ngon polygonal post_circlecrop post_crop pre_circlecrop pre_crop rosoni ' +
+    'sinusoidalxy sinusoidalxz sinusoidalyz star SuperShape3d xheart',
     'blur blur3D blur_circle blur_linear blur_pixelize blur_square blur_zoom circleblur crackle falloff ' +
-    'falloff2 falloff3 gaussian_blur ms_starblur noise pie post_falloff2 post_falloff3 post_rblur post_stun ' +
-    'pre_blur pre_falloff2 pre_falloff3 pre_xfalloff2 radial_blur sineblur starblur zblur',
-    'curl3D extrude hemisphere perspective poincare3D post_curl3D post_depth psphere sph3D Spherical3D',
+    'falloff2 falloff3 farblur gaussian_blur ms_starblur noise pie post_falloff2 post_falloff3 post_rblur ' +
+    'post_stun pre_blur pre_falloff2 pre_falloff3 pre_xfalloff2 radial_blur sineblur starblur zblur',
+    'curl3D extrude hemisphere perspective poincare3D post_curl3D post_depth psphere sph3D Spherical3D ' +
+    'SPS',
     'dc_bubble dc_cube dc_linear dc_mandelbrot dc_triangle dc_ztransl post_dcztransl pre_dcztransl');
 
 function GroupOfVariation(const name: string): integer;
@@ -118,6 +122,12 @@ begin
   end;
 end;
 
+// the same order on every system: the one of TStringList changes with the language
+function ByText(list: TStringList; a, b: integer): integer;
+begin
+  Result := CompareText(list[a], list[b]);
+end;
+
 function GroupedVariations: TGroupedVariations;
 var
   lists: array[0..OTHER_VARIATIONS] of TStringList;
@@ -130,7 +140,7 @@ begin
     n := 0;
     for g := 0 to High(lists) do begin
       if lists[g].Count = 0 then continue;
-      lists[g].Sort;
+      lists[g].CustomSort(@ByText);
       Result[n] := -1 - g;
       inc(n);
       for i := 0 to lists[g].Count - 1 do begin

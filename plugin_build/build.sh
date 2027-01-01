@@ -5,7 +5,7 @@
 # I sorgenti non vengono modificati: si lavora su copie in work/.
 set -u
 B=$(cd "$(dirname "$0")" && pwd); R=$(dirname "$B")
-MW=$R/my_plugins_gitignore
+MW=$R/ms-apophysis-plugins
 T=$HOME/.cache/apophysis-build/tc/usr/bin   # mingw-w64 scaricato senza installarlo
 [ -z "${MINGW_BIN:-}" ] && [ -d "$T" ] && MINGW_BIN=$T
 [ -n "${MINGW_BIN:-}" ] && PATH=$PATH:$MINGW_BIN

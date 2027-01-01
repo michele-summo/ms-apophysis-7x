@@ -57,7 +57,9 @@ var
 begin
   theta := arctan2(FTy^, FTx^);
 
-  t := (random*thickness)*(1/cos(n*theta)) - holes;
+  // without thickness it is the curve itself, as in the plugin of Apophysis 2.09
+  if thickness = 0 then t := 1/cos(n*theta) - holes
+  else t := (random*thickness)*(1/cos(n*theta)) - holes;
 
 
   if (abs(t) = 0) then

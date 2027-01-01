@@ -5,7 +5,7 @@ If you are interested in Fractals, please visit https://www.michelesummo.it
 
 Fork of: https://github.com/xyrus02/apophysis-7x and https://github.com/xyrus02/apophysis-plugins
 
-Version 2.7.1. Adds pre-linked transforms, xaos between groups, more plugins, noise reduction with automatic settings, compressed RAW renders, filters between fractal and background, color reactions, WebP images, a new look that follows the scale of the screen, seven languages, a limit for the CPU, a command line and builds for Windows and Linux.
+Version 2.8. Adds pre-linked transforms, xaos between groups, more plugins, noise reduction with automatic settings, compressed RAW renders, filters between fractal and background, color reactions, WebP images, a new look that follows the scale of the screen, seven languages, a limit for the CPU, a command line and builds for Windows and Linux.
 
 ## Command line
 
@@ -318,9 +318,9 @@ those enabled for random flames in the options are loaded at start. Names and pa
 `ApophysisMS.plugins`, in the settings folder, which is updated when the files change.
 
 The sources of more plugins, by other authors, are in [ms-apophysis-plugins](https://github.com/michele-summo/ms-apophysis-plugins).
-To build them together with those that are here, put them in the folder `my_plugins_gitignore`:
+To build them together with those that are here, put them in the folder `ms-apophysis-plugins`:
 
-    git clone https://github.com/michele-summo/ms-apophysis-plugins my_plugins_gitignore
+    git clone https://github.com/michele-summo/ms-apophysis-plugins
     plugin_build/build.sh linux        # or win64, win32
 
 The results are in `plugin_build/out`.
