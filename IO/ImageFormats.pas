@@ -1,7 +1,7 @@
 {
   The formats of the final images: PNG, WebP, JPEG and BMP.
 
-  WebP is written by libwebp, loaded only when it is needed: on Linux the one of the system, on Windows
+  WebP is written and read by libwebp, loaded only when it is needed: on Linux the one of the system, on Windows
   libwebp.dll next to the program.
 
   This program is free software; you can redistribute it and/or modify it under the terms of the
@@ -40,6 +40,11 @@ function WebPLibraryName: string;
 // alpha can be nil. Raises an exception if the picture cannot be written
 procedure SaveWebP(const fileName: string; width, height: integer; color, alpha: TRowSource; quality: integer; lossless: boolean);
 
+// reading: the rows are red, green, blue and opacity, one after the other
+function WebPCanRead: boolean;
+function WebPSize(data: pointer; size: PtrUInt; out width, height: integer): boolean;
+function ReadWebPPixels(data: pointer; size: PtrUInt; pixels: pointer; width, height: integer): boolean;
+
 implementation
 
 uses
@@ -48,6 +53,8 @@ uses
 type
   TEncode = function(pixels: pointer; width, height, stride: integer; quality: single; out data: pointer): PtrUInt; cdecl;
   TEncodeLossless = function(pixels: pointer; width, height, stride: integer; out data: pointer): PtrUInt; cdecl;
+  TGetInfo = function(data: pointer; size: PtrUInt; out width, height: longint): longint; cdecl;
+  TDecodeInto = function(data: pointer; size: PtrUInt; pixels: pointer; room: PtrUInt; stride: longint): pointer; cdecl;
   TWebPFree = procedure(data: pointer); cdecl;
 
 var
@@ -55,6 +62,8 @@ var
   EncodeBGR, EncodeBGRA: TEncode;
   EncodeLosslessBGR, EncodeLosslessBGRA: TEncodeLossless;
   FreeData: TWebPFree;
+  GetInfo: TGetInfo;
+  DecodeRGBA: TDecodeInto;
 
 function FormatOfFile(const fileName: string): TImageFormat;
 var
@@ -104,10 +113,28 @@ begin
       EncodeLosslessBGR := TEncodeLossless(GetProcAddress(Lib, 'WebPEncodeLosslessBGR'));
       EncodeLosslessBGRA := TEncodeLossless(GetProcAddress(Lib, 'WebPEncodeLosslessBGRA'));
       FreeData := TWebPFree(GetProcAddress(Lib, 'WebPFree'));
+      GetInfo := TGetInfo(GetProcAddress(Lib, 'WebPGetInfo'));
+      DecodeRGBA := TDecodeInto(GetProcAddress(Lib, 'WebPDecodeRGBAInto'));
     end;
   end;
   Result := (Lib <> NilHandle) and Assigned(EncodeBGR) and Assigned(EncodeBGRA) and Assigned(EncodeLosslessBGR)
     and Assigned(EncodeLosslessBGRA) and Assigned(FreeData);
+end;
+
+function WebPCanRead: boolean;
+begin
+  WebPAvailable;
+  Result := (Lib <> NilHandle) and Assigned(GetInfo) and Assigned(DecodeRGBA);
+end;
+
+function WebPSize(data: pointer; size: PtrUInt; out width, height: integer): boolean;
+begin
+  Result := GetInfo(data, size, width, height) <> 0;
+end;
+
+function ReadWebPPixels(data: pointer; size: PtrUInt; pixels: pointer; width, height: integer): boolean;
+begin
+  Result := DecodeRGBA(data, size, pixels, PtrUInt(width) * height * 4, width * 4) <> nil;
 end;
 
 procedure SaveWebP(const fileName: string; width, height: integer; color, alpha: TRowSource; quality: integer; lossless: boolean);

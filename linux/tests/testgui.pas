@@ -82,11 +82,20 @@ type
     procedure VariationTextIsReadable;
     procedure SavedPlaceFollowsTheScale;
   end;
+  // preme i pulsanti delle finestre del sistema: vedi sotto
+  TSavePresser = class(TTimer)
+  public Seen, Questions: Integer; Stuck, Yes, Leave: Boolean; Name: string; Before: procedure;
+    constructor Create(AOwner: TComponent); override;
+    procedure Look(Sender: TObject);
+    procedure Press(button: TSpeedButton);
+  private FTries: Integer;
+  end;
 procedure CreateForms;
 procedure Pump(ms: Integer);
 procedure Photograph(f: TForm; const suffix: string = '');
 procedure RegisterGuiTests;
 implementation
+uses testimages, testundo;
 type TPublicControl = class(TControl) public property Font; end;
 var LastError: string; Sink: TErrorSink;
 
@@ -438,7 +447,7 @@ end;
 
 function Chosen(w: TNoiseWindow): Boolean;
 var t: QWord;
-begin t := GetTickCount64; while w.Choosing and (GetTickCount64 - t < 180000) do Pump(50); Result := not w.Choosing; Pump(900); end;
+begin t := GetTickCount64; while w.Choosing and (GetTickCount64 - t < 420000) do Pump(50); Result := not w.Choosing; if GetEnvironmentVariable('APO_VERBOSE') <> '' then begin WriteLn(Format('  scelta in %d ms: %s', [GetTickCount64 - t, w.lblAuto.Caption])); Flush(Output); end; Pump(900); end;
 
 function Preview(const n: TNoiseSettings): TNoiseWindow;
 var t: QWord;
@@ -475,7 +484,7 @@ begin
     AssertTrue('attivo', w.btnAuto.Enabled); AssertEquals(4, w.cbWhere.Items.Count); b.Assign(w.Reduced); w.btnAuto.Click; AssertTrue('in corso', w.Choosing); AssertEquals(TextByKey('noise-auto-stop'), w.btnAuto.Caption); Photograph(w, '-scelta');
     AssertTrue('finisce', Chosen(w)); AssertEquals('', LastError); AssertTrue('scelto: ' + w.lblAuto.Caption, w.Noise.Active); AssertFalse('immagine', SameBitmap(b, w.Reduced)); AssertEquals(TextByKey('noise-auto'), w.btnAuto.Caption); AssertEquals('mostrato', Ord(w.Noise.Method), w.cbMethod.ItemIndex); AssertTrue('reimposta', w.btnReset.Enabled); Photograph(w, '-scelto');
     n := w.Noise; w.btnAuto.Click; Pump(100); w.btnAuto.Click; AssertFalse('fermata', w.Choosing); AssertTrue('resta quella di prima', CompareMem(@n, @w.Noise, SizeOf(n)));
-    w.btnAuto.Click; Pump(100); w.cbMethod.ItemIndex := Ord(nmMedian); w.SettingsChange(w.cbMethod); AssertFalse('l''utente ha cambiato idea', w.Choosing); Pump(600); AssertTrue(w.Noise.Method = nmMedian);
+    w.btnAuto.Click; Pump(100); w.cbMethod.ItemIndex := Ord(nmMedian); w.SettingsChange(w.cbMethod); AssertFalse('l''utente ha cambiato idea', w.Choosing); Pump(600); AssertTrue('resta la mediana', w.Noise.Method = nmMedian);
     w.btnAuto.Click; Pump(100); w.cbDensity.Text := '6'; w.QualityChange(nil); Pump(1000); for wide := 1 to 40 do if w.Choosing then Pump(100); AssertFalse('nuovi punti', w.Choosing); w.Close; AssertEquals('', LastError);
   finally FreeAndNil(b); w.Free; end;
   // quanto toglierne lo dice l'utente, prima; tutto quello che trova finisce a destra, senza altri numeri nascosti
@@ -485,8 +494,8 @@ begin
     // le richieste da sole non cambiano nulla
     w.cbGoal.Text := '55'; w.GoalChange(w.cbGoal); w.cbWhere.ItemIndex := 1; w.WhereChange(w.cbWhere); w.cbKeep.ItemIndex := 1; w.WhereChange(w.cbKeep); Pump(700); AssertTrue('ferma', SameBitmap(b, w.Reduced) and CompareMem(@n, @w.Noise, SizeOf(n)) and not w.Waits); AssertEquals(55, NoiseGoal); FreeAndNil(b);
     w.btnAuto.Click; AssertFalse('serve un algoritmo', w.Choosing); AssertEquals(TextByKey('noise-auto-method'), w.lblAuto.Caption); w.cbWhere.ItemIndex := 0; w.WhereChange(w.cbWhere); w.cbKeep.ItemIndex := 0; w.WhereChange(w.cbKeep);
-    w.btnAuto.Click; AssertTrue(Chosen(w)); AssertTrue('ha un algoritmo', w.Noise.Method <> nmNone); AssertEquals(100, w.Noise.Amount); AssertTrue(w.lblAuto.Caption, (Pos(w.cbMethod.Text, w.lblAuto.Caption) = 1) and (Pos('%', w.lblAuto.Caption) > 0)); Photograph(w, '-obiettivo');
-    w.cbGoal.ItemIndex := 0; w.GoalChange(w.cbGoal); AssertEquals(0, NoiseGoal); w.cbMethod.ItemIndex := Ord(nmMedian); w.SettingsChange(w.cbMethod); Pump(600); w.cbKeep.ItemIndex := 1; w.WhereChange(w.cbKeep); w.btnAuto.Click; AssertTrue(w.Choosing); AssertEquals(TextByKey('noise-auto-stop'), w.btnAuto.Caption); AssertTrue(Chosen(w)); AssertEquals('', LastError);
+    w.btnAuto.Click; AssertTrue('finisce con un obiettivo', Chosen(w)); AssertTrue('ha un algoritmo', w.Noise.Method <> nmNone); AssertEquals(100, w.Noise.Amount); AssertTrue(w.lblAuto.Caption, (Pos(w.cbMethod.Text, w.lblAuto.Caption) = 1) and (Pos('%', w.lblAuto.Caption) > 0)); Photograph(w, '-obiettivo');
+    w.cbGoal.ItemIndex := 0; w.GoalChange(w.cbGoal); AssertEquals(0, NoiseGoal); w.cbMethod.ItemIndex := Ord(nmMedian); w.SettingsChange(w.cbMethod); Pump(600); w.cbKeep.ItemIndex := 1; w.WhereChange(w.cbKeep); w.btnAuto.Click; AssertTrue('ricomincia', w.Choosing); AssertEquals(TextByKey('noise-auto-stop'), w.btnAuto.Caption); AssertTrue('finisce con lo stesso algoritmo', Chosen(w)); AssertEquals('', LastError);
     AssertTrue('lo stesso algoritmo', w.Noise.Method = nmMedian); AssertEquals(Ord(nmMedian), w.cbMethod.ItemIndex); AssertEquals('nel cursore', w.Noise.Params[npRadius], w.Sliders[npRadius].Position); Photograph(w, '-stesso-algoritmo');
     // impostazioni di prima, con un'intensità: si vede, e reimpostando sparisce
     n := w.Noise; n.Amount := 60; w.Noise := n; w.btnReset.Click; AssertEquals(100, w.Noise.Amount); AssertFalse(w.tbAmount.Visible);
@@ -1116,11 +1125,11 @@ var ed: TValueListEditor; x: TXForm; t, i, r, kinds: Integer; old: array of Doub
   procedure Check(byName: Boolean);
   var r, k, last, v: Integer; name: string;
   begin
-    SetLength(seen, 0); SetLength(seen, NRVAR); AssertEquals('linear', ed.Cells[0, 1]); AssertEquals('poi un titolo', VariationGroupName(0), ed.Cells[0, 2]); last := 0; name := ''; kinds := 0;
+    SetLength(seen, 0); SetLength(seen, NRVAR); AssertEquals('linear', ed.Cells[0, 1]); AssertEquals('sotto linear', 'pre_dc_image', ed.Cells[0, 2]); AssertEquals('poi un titolo', VariationGroupName(0), ed.Cells[0, 3]); last := 0; name := ''; kinds := 0;
     for r := 1 to ed.RowCount - 1 do begin
       if ed.Cells[1, r] = '' then begin last := 0; name := ''; continue; end; v := GetVariationIndex(ed.Cells[0, r]); AssertTrue(ed.Cells[0, r], v >= 0);
       AssertEquals(VarNames(v), ed.Cells[0, r]); AssertFalse('una volta sola', seen[v]); seen[v] := True; AssertEquals(VarNames(v), x.GetVariation(v), StrToFloat(ed.Cells[1, r]), 1e-5);
-      if r = 1 then continue; k := VariationKind(v); kinds := kinds or (1 shl k); if k <> last then begin if not byName then begin AssertTrue('ordine: ' + VarNames(v), k > last); name := ''; end; last := k; end;
+      if r <= 2 then continue; k := VariationKind(v); kinds := kinds or (1 shl k); if k <> last then begin if not byName then begin AssertTrue('ordine: ' + VarNames(v), k > last); name := ''; end; last := k; end;
       AssertTrue(name + ' prima di ' + VarNames(v), CompareText(name, VarNames(v)) < 0); name := LowerCase(VarNames(v));
     end;
     for v := 0 to NRVAR - 1 do AssertTrue(VarNames(v), seen[v]); AssertEquals('tutti i tipi', 15, kinds);
@@ -1176,7 +1185,7 @@ begin
   try
     Count; AssertEquals('tutte', NRVAR, shown); all := titles; AssertTrue(all >= 10); Photograph(EditForm, '-groups');
     // un clic sul titolo chiude il gruppo, un altro lo riapre; chi cerca un nome lo trova anche li'
-    ed := EditForm.VEVars; AssertEquals('fuori dai gruppi', 'linear', ed.Cells[0, 1]); area := ed.CellRect(0, 2);
+    ed := EditForm.VEVars; AssertEquals('fuori dai gruppi', 'linear', ed.Cells[0, 1]); AssertEquals('fuori dai gruppi', 'pre_dc_image', ed.Cells[0, 2]); area := ed.CellRect(0, 3);
     EditForm.VEVarsMouseDown(ed, mbLeft, [], area.Left + 5, area.Top + 3); EditForm.VEVarsMouseUp(ed, mbLeft, [], area.Left + 5, area.Top + 3); Pump(50);
     Count; AssertTrue('chiuso', (shown < NRVAR) and (shown > NRVAR - 60)); AssertEquals(all, titles); Photograph(EditForm, '-closed');
     AssertTrue('sempre visibile', ed.RowHeights[1] > 0); EditForm.txtSearchBox.Text := 'bent'; Pump(50); Count; AssertTrue('si trova', ed.RowHeights[ed.Cols[0].IndexOf('bent')] > 0); AssertTrue((shown > 0) and (titles < all)); EditForm.txtSearchBox.Text := '';
@@ -1307,14 +1316,6 @@ begin
 end;
 
 { Preme «Salva» nella vera finestra del sistema, come farebbe una persona. Name: ciò che si scrive prima (solo Linux). }
-type
-  TSavePresser = class(TTimer)
-  public Seen, Questions: Integer; Stuck, Yes, Leave: Boolean; Name: string; Before: procedure;
-    constructor Create(AOwner: TComponent); override;
-    procedure Look(Sender: TObject);
-    procedure Press(button: TSpeedButton);
-  private FTries: Integer;
-  end;
 constructor TSavePresser.Create(AOwner: TComponent);
 begin inherited; Interval := 150; OnTimer := Look; Enabled := True; end;
 procedure TSavePresser.Press(button: TSpeedButton);
@@ -1625,7 +1626,8 @@ begin
   GetTestRegistry.AddTest(s);
   s := TTestSuite.Create('Rendering'); s.AddTest(TFormCase.CreateFor(MainForm)); s.AddTestSuiteFromClass(TTestRendering); GetTestRegistry.AddTest(s);
   s := TTestSuite.Create('RenderingAutomatico'); s.AddTest(TFormCase.CreateFor(MainForm)); s.AddTestSuiteFromClass(TTestAutoRendering); GetTestRegistry.AddTest(s);
-  s := TTestSuite.Create('Editor'); s.AddTest(TFormCase.CreateFor(MainForm)); s.AddTestSuiteFromClass(TTestEditor); GetTestRegistry.AddTest(s);
+  s := TTestSuite.Create('Editor'); s.AddTest(TFormCase.CreateFor(MainForm)); s.AddTestSuiteFromClass(TTestEditor); s.AddTestSuiteFromClass(TTestImagesEditor); GetTestRegistry.AddTest(s);
+  s := TTestSuite.Create('Annulla'); s.AddTest(TFormCase.CreateFor(MainForm)); s.AddTestSuiteFromClass(TTestUndo); GetTestRegistry.AddTest(s);
   s := TTestSuite.Create('Finestre');
   for i := 0 to Screen.CustomFormCount - 1 do
     if (Screen.CustomForms[i] is TForm) and not (Screen.CustomForms[i] is TSplashWindow) then

@@ -478,6 +478,9 @@ type
   public
     // the last one that is shown: the final transform counts only when it is on
     function LastTriangle: integer;
+    // the image of pre_dc_image: the first one asks for the file
+    procedure ChoosePicture;
+    procedure UsePicture(const fileName: string);
     // as if the mouse were on it; -1 = none
     procedure HighlightTriangle(n: integer);
   private
@@ -488,6 +491,9 @@ type
     FRowHead: array of integer;          // see HeadOfRow
     FCanRandomize: array of boolean;     // for each variation
     FPressedHead: integer;               // row of the button held down, 0 = none
+    FPressedChoice: integer;             // the same for a parameter that is chosen
+    FChoices: TPopupMenu;
+    FPictureFolder: string;              // where the last one was
     procedure FillVariables;
     function HeadOfRow(row: integer): integer;
     procedure FillVariations;
@@ -501,8 +507,21 @@ type
     procedure PressRandom(row: integer);
     procedure ShowRandomHint(const cell: TGridCoord);
 
+    // pre_dc_image: its button and its first parameter open an image, the others that are a choice open a menu
+    function PictureVariable(row: integer): string;      // empty if the row is not one of those
+    function VariableShown(const name: string; value: double): string;
+    procedure vleVariablesResize(Sender: TObject);
+    procedure OpenPictureRow(row: integer);
+    procedure ChooseOfMenu(Sender: TObject);
+    procedure ChangeVariable(const name: string; value: double);
+
+    procedure RememberShown;
+    function ShownBox(index: integer): TEdit;
+    function AsShown(Sender: TObject): boolean;
+
   private
     TriangleView: TCustomDrawControl;
+    FShown: array[0..17] of string;
     cmap: TColorMap;
     PreviewDensity: double;
 
@@ -625,7 +644,7 @@ function ScaleTrianglePoint(t: TTriangle; x, y, scale: double): TTriangle;
 implementation
 
 uses
-  Main, Global, Adjust, Mutate, XFormMan, ScanBuf, ColorReactions, Icons, BackdropFilter;
+  FlameImages, varPreDcImage, Main, Global, Adjust, Mutate, XFormMan, ScanBuf, ColorReactions, Icons, BackdropFilter;
 
 {$R *.lfm}
 
@@ -879,6 +898,49 @@ begin
   PreviewImage.refresh;
 end;
 
+// The boxes of the triangle and of the coefficients, as they were filled: who only passes through one of them changes
+// nothing. Their text has fewer digits than the value
+procedure TEditForm.RememberShown;
+var
+  i: integer;
+begin
+  for i := 0 to High(FShown) do FShown[i] := ShownBox(i).Text;
+end;
+
+function TEditForm.ShownBox(index: integer): TEdit;
+begin
+  case index of
+    0: Result := txtAx;
+    1: Result := txtAy;
+    2: Result := txtBx;
+    3: Result := txtBy;
+    4: Result := txtCx;
+    5: Result := txtCy;
+    6: Result := txtA;
+    7: Result := txtB;
+    8: Result := txtC;
+    9: Result := txtD;
+    10: Result := txtE;
+    11: Result := txtF;
+    12: Result := txtPost00;
+    13: Result := txtPost01;
+    14: Result := txtPost10;
+    15: Result := txtPost11;
+    16: Result := txtPost20;
+  else
+    Result := txtPost21;
+  end;
+end;
+
+function TEditForm.AsShown(Sender: TObject): boolean;
+var
+  i: integer;
+begin
+  Result := false;
+  for i := 0 to High(FShown) do
+    if Sender = ShownBox(i) then exit(ShownBox(i).Text = FShown[i]);
+end;
+
 procedure TEditForm.ShowSelectedInfo;
 var
   i: integer;
@@ -945,6 +1007,8 @@ begin
       txtPost20.text := Format('%.6g', [Hypot(p[2][0], p[2][1])]);
       txtPost21.text := Format('%.6g', [arctan2(-p[2][1], p[2][0])*180/PI]);
     end;
+
+    RememberShown;
 
     tbPostXswap.Down := postXswap;
     tb2PostXswap.Down := postXswap;
@@ -1034,8 +1098,8 @@ begin
 
     for i:= 0 to GetNrVariableNames - 1 do begin
 {$ifndef VAR_STR}
-      GetVariable(GetVariableNameAt(i), v);
-      strval := Format('%.6g', [v]);
+      GetVariableAt(i, v);
+      strval := VariableShown(GetVariableNameAt(i), v);
 {$else}
       strval := GetVariableStr(GetVariableNameAt(i));
 {$endif}
@@ -2931,6 +2995,7 @@ var
   OldText: string;
   Val: string;
 begin
+  if AsShown(Sender) then exit;
   Allow := True;
   if Sender = txtAx then
     Val := Format('%.6f', [MainTriangles[SelectedTriangle].x[0]])
@@ -2986,65 +3051,10 @@ begin
 end;
 
 procedure TEditForm.CornerEditKeyPress(Sender: TObject; var Key: Char);
-var
-  Allow: boolean;
-  OldText: string;
-  Val: string;
 begin
-  if key = #13 then
-  begin
-    Allow := True;
-    if Sender = txtAx then
-      Val := Format('%.6f', [MainTriangles[SelectedTriangle].x[0]])
-    else if Sender = txtAy then
-      Val := Format('%.6f', [MainTriangles[SelectedTriangle].y[0]])
-    else if Sender = txtBx then
-      Val := Format('%.6f', [MainTriangles[SelectedTriangle].x[1]])
-    else if Sender = txtBy then
-      Val := Format('%.6f', [MainTriangles[SelectedTriangle].y[1]])
-    else if Sender = txtCx then
-      Val := Format('%.6f', [MainTriangles[SelectedTriangle].x[2]])
-    else if Sender = txtCy then
-      Val := Format('%.6f', [MainTriangles[SelectedTriangle].y[2]])
-    else if Sender = txtP then
-      val := Format('%.6f', [cp.xform[SelectedTriangle].density]);
-    OldText := Val;
-    { Stop the beep }
-    Key := #0;
-    { Test that it's a valid floating point number }
-    try
-      StrToFloat(TEdit(Sender).Text);
-    except on Exception do
-      begin
-        { It's not, so we restore the old value }
-        TEdit(Sender).Text := OldText;
-        Allow := False;
-      end;
-    end;
-    { If it's not the same as the old value and it was valid }
-    if (val <> TEdit(Sender).Text) and Allow then
-    begin
-      if Sender = txtAx then
-        MainTriangles[SelectedTriangle].x[0] := StrToFloat(TEdit(Sender).Text)
-      else if Sender = txtAy then
-        MainTriangles[SelectedTriangle].y[0] := StrToFloat(TEdit(Sender).Text)
-      else if Sender = txtBx then
-        MainTriangles[SelectedTriangle].x[1] := StrToFloat(TEdit(Sender).Text)
-      else if Sender = txtBy then
-        MainTriangles[SelectedTriangle].y[1] := StrToFloat(TEdit(Sender).Text)
-      else if Sender = txtCx then
-        MainTriangles[SelectedTriangle].x[2] := StrToFloat(TEdit(Sender).Text)
-      else if Sender = txtCy then
-        MainTriangles[SelectedTriangle].y[2] := StrToFloat(TEdit(Sender).Text)
-      else if Sender = txtP then
-      begin
-        cp.xform[SelectedTriangle].density := StrToFloat(TEdit(Sender).Text);
-        TEdit(Sender).Text := Format('%.6g', [cp.xform[SelectedTriangle].density]);
-      end;
-      MainForm.UpdateUndo;
-      UpdateFlame(True);
-    end;
-  end;
+  if key <> #13 then exit;
+  key := #0;      // no beep
+  CornerEditExit(Sender);
 end;
 
 { ************************* Probability input ******************************** }
@@ -3339,6 +3349,7 @@ var
   NewVal: double;
   x, y, r, a: double; // dumb... must optimize
 begin
+  if AsShown(Sender) then exit;
   try
     NewVal := Round6(StrToFloat(TEdit(Sender).Text));
   except on Exception do
@@ -3827,6 +3838,11 @@ begin
       if cell.X = 1 then PressRandom(cell.Y);
       exit;
     end;
+    if (Sender = vleVariables) and (PictureVariable(cell.Y) <> '') then begin
+      if vleVariables.Row <> cell.Y then vleVariables.Row := cell.Y;
+      if cell.X = 1 then FPressedChoice := cell.Y;
+      exit;
+    end;
     if (cell.y < 1) or (cell.y >= TValueListEditor(Sender).RowCount) or
        (cell.x <> 0) then exit;
 
@@ -3906,6 +3922,8 @@ end;
 
 procedure TEditForm.VEVarsMouseUp(Sender: TObject; Button: TMouseButton;
   Shift: TShiftState; X, Y: Integer);
+var
+  n: integer;
 begin
   if Button <> mbLeft then exit;
   SetCaptureControl(nil);
@@ -3914,6 +3932,12 @@ begin
       RandomizeVariables(HeadOfRow(FPressedHead));
     FPressedHead := 0;
     vleVariables.Invalidate;
+  end;
+  if FPressedChoice > 0 then begin
+    n := FPressedChoice;
+    FPressedChoice := 0;
+    if (Sender = vleVariables) and (vleVariables.MouseCoord(X, Y).X = 1) and (vleVariables.MouseCoord(X, Y).Y = n) then OpenPictureRow(n);
+    exit;
   end;
   if varDragMode then
   begin
@@ -3939,7 +3963,7 @@ begin
   n := TValueListEditor(Sender).Row - 1;
   assert(n >= 0);
   assert(n < TValueListEditor(Sender).rowCount);
-  if (Sender = vleVariables) and (HeadOfRow(n + 1) >= 0) then exit;
+  if (Sender = vleVariables) and ((HeadOfRow(n + 1) >= 0) or (PictureVariable(n + 1) <> '')) then exit;
   if Sender = VEVars then begin
     n := VariationOfRow(n + 1);
     if n < 0 then exit;
@@ -4594,7 +4618,7 @@ var
   str, oldstr: string;
 begin
   i := vleVariables.Row;
-  if HeadOfRow(i) >= 0 then exit;
+  if (HeadOfRow(i) >= 0) or (PictureVariable(i) <> '') then exit;
 
 {$ifndef VAR_STR}
   cp.xform[SelectedTriangle].GetVariable(vleVariables.Keys[i], OldVal);
@@ -4791,7 +4815,7 @@ begin
       vleVariables.InsertRow(Varnames(vari), '', True);
       SetLength(FRowHead, Length(FRowHead) + 1);
       FRowHead[High(FRowHead)] := vari;
-      FCanRandomize[vari] := (vari >= NRLOCVAR) and GetRegisteredVariation(vari - NRLOCVAR).CanRandomize;
+      FCanRandomize[vari] := (vari >= NRLOCVAR) and GetRegisteredVariation(vari - NRLOCVAR).CanRandomize or StandsAlone(Varnames(vari));
       last := vari;
     end;
     vleVariables.InsertRow(GetVariableNameAt(i), '0', True);
@@ -4803,6 +4827,13 @@ begin
   vleVariables.OnSelectEditor := vleVariablesSelectEditor;
   vleVariables.OnKeyDown := vleVariablesKeyDown;
   vleVariables.ShowHint := True;
+  vleVariables.OnResize := vleVariablesResize;
+end;
+
+// the names are long, the values short
+procedure TEditForm.vleVariablesResize(Sender: TObject);
+begin
+  vleVariables.ColWidths[0] := vleVariables.ClientWidth * 52 div 100;
 end;
 
 // the variation whose name is in the row, -1 for the rows of the parameters
@@ -4814,6 +4845,10 @@ end;
 procedure TEditForm.RandomizeVariables(variation: integer);
 begin
   if (variation < 0) or not FCanRandomize[variation] or (SelectedTriangle < 0) then exit;
+  if StandsAlone(Varnames(variation)) then begin
+    ChoosePicture;
+    exit;
+  end;
   MainForm.UpdateUndo;
   if not cp.xform[SelectedTriangle].RandomizeVariables(variation) then exit;
   ShowSelectedInfo;
@@ -4833,8 +4868,11 @@ var
   s: string;
 begin
   s := '';
-  if HeadOfRow(cell.Y) >= 0 then
-    if FCanRandomize[HeadOfRow(cell.Y)] then s := Format(TextByKey('editor-tab-variables-randomtip'), [vleVariables.Cells[0, cell.Y]])
+  if (cell.Y > 0) and (HeadOfRow(cell.Y) < 0) and (Pos(PICTURE_VARIATION + '_', vleVariables.Keys[cell.Y]) = 1) then
+    s := vleVariables.Keys[cell.Y] + LineEnding + TextByKey('editor-' + StringReplace(vleVariables.Keys[cell.Y], '_', '-', [rfReplaceAll]) + '-tip')
+  else if HeadOfRow(cell.Y) >= 0 then
+    if StandsAlone(Varnames(HeadOfRow(cell.Y))) then s := TextByKey('editor-pre-dc-image-opentip')
+    else if FCanRandomize[HeadOfRow(cell.Y)] then s := Format(TextByKey('editor-tab-variables-randomtip'), [vleVariables.Cells[0, cell.Y]])
     else s := Format(TextByKey('editor-tab-variables-norandomtip'), [vleVariables.Cells[0, cell.Y]]);
   if vleVariables.Hint = s then exit;
   Application.CancelHint;
@@ -4849,8 +4887,19 @@ var
   flags, w, side: integer;
   can: boolean;
 begin
-  if HeadOfRow(ARow) < 0 then exit;
   c := vleVariables.Canvas;
+  if (ACol = 1) and (PictureVariable(ARow) <> '') then begin
+    // an arrow: it opens something
+    side := Max(3, (Rect.Bottom - Rect.Top) div 6);
+    w := Rect.Right - 2 * side - Scale96ToForm(4);
+    flags := (Rect.Top + Rect.Bottom - side) div 2;
+    c.FillRect(Types.Rect(w - Scale96ToForm(3), Rect.Top, Rect.Right, Rect.Bottom));
+    c.Pen.Color := c.Font.Color;
+    c.Line(w, flags, w + side, flags + side);
+    c.Line(w + side, flags + side, w + 2 * side + 1, flags - 1);
+    exit;
+  end;
+  if HeadOfRow(ARow) < 0 then exit;
   can := FCanRandomize[HeadOfRow(ARow)];
   if ACol = 0 then begin
     if gdSelected in State then c.Brush.Color := clHighlight else c.Brush.Color := clBtnFace;
@@ -4869,7 +4918,8 @@ begin
   c.FillRect(Rect);
   r := Rect;
   DrawFrameControl(c.Handle, r, DFC_BUTTON, flags);
-  s := TextByKey('editor-tab-variables-random');
+  if StandsAlone(Varnames(HeadOfRow(ARow))) then s := TextByKey('editor-pre-dc-image-open')
+  else s := TextByKey('editor-tab-variables-random');
   side := Min(Scale96ToForm(16), Rect.Bottom - Rect.Top - 2);
   w := side + Scale96ToForm(4) + c.TextWidth(s);
   if w > Rect.Right - Rect.Left - 4 then begin
@@ -4879,7 +4929,7 @@ begin
   r.Left := (Rect.Left + Rect.Right - w) div 2;
   r.Top := (Rect.Top + Rect.Bottom - side) div 2;
   if FPressedHead = ARow then OffsetRect(r, 1, 1);
-  AppIcons.DrawForPPI(c, r.Left, r.Top, IconIndex('dice'), 16, MulDiv(96, side, 16), 1, can);
+  AppIcons.DrawForPPI(c, r.Left, r.Top, IconIndex(IfThen(StandsAlone(Varnames(HeadOfRow(ARow))), 'open', 'dice')), 16, MulDiv(96, side, 16), 1, can);
   if s <> '' then begin
     if can then c.Font.Color := clBtnText else c.Font.Color := clGrayText;
     c.Brush.Style := bsClear;
@@ -4891,15 +4941,168 @@ end;
 
 procedure TEditForm.vleVariablesSelectEditor(Sender: TObject; ACol, ARow: Integer; var Editor: TWinControl);
 begin
-  if HeadOfRow(ARow) >= 0 then Editor := nil;
+  if (HeadOfRow(ARow) >= 0) or (PictureVariable(ARow) <> '') then Editor := nil;
 end;
 
 // space or Enter on the head of a variation: its button
 procedure TEditForm.vleVariablesKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
 begin
+  if (PictureVariable(vleVariables.Row) <> '') and (Key in [VK_SPACE, VK_RETURN, VK_DELETE]) then begin
+    if Key = VK_DELETE then ChangeVariable(PictureVariable(vleVariables.Row), 0)
+    else OpenPictureRow(vleVariables.Row);
+    Key := 0;
+    exit;
+  end;
   if (HeadOfRow(vleVariables.Row) < 0) or not (Key in [VK_SPACE, VK_RETURN]) then exit;
   Key := 0;
   RandomizeVariables(HeadOfRow(vleVariables.Row));
+end;
+
+const
+  // how many values each of them has: for the image, any
+  PictureChoices: array[0..3] of record name: string; count: integer end = (
+    (name: PICTURE_FILE; count: 0), (name: 'pre_dc_image_save'; count: 3),
+    (name: 'pre_dc_image_mode'; count: 2), (name: 'pre_dc_image_colors'; count: 2));
+
+function ChoiceText(const name: string; value: integer): string;
+begin
+  Result := TextByKey('editor-' + StringReplace(name, '_', '-', [rfReplaceAll]) + '-' + IntToStr(value));
+end;
+
+function TEditForm.PictureVariable(row: integer): string;
+var
+  i: integer;
+begin
+  Result := '';
+  if (row < 1) or (row >= vleVariables.RowCount) or (HeadOfRow(row) >= 0) then exit;
+  for i := 0 to High(PictureChoices) do
+    if vleVariables.Keys[row] = PictureChoices[i].name then exit(PictureChoices[i].name);
+end;
+
+function TEditForm.VariableShown(const name: string; value: double): string;
+var
+  i: integer;
+begin
+  Result := Format('%.6g', [value]);
+  if Copy(name, 1, Length(PICTURE_VARIATION)) <> PICTURE_VARIATION then exit;
+  if name = PICTURE_FILE then begin
+    Result := PictureName(Round(value));
+    if Result = '' then Result := TextByKey('editor-pre-dc-image-none')
+    else if PictureOf(Round(value)).Missing then Result := Format(TextByKey('editor-pre-dc-image-missing'), [Result]);
+    exit;
+  end;
+  for i := 1 to High(PictureChoices) do
+    if PictureChoices[i].name = name then Result := ChoiceText(name, Round(value));
+end;
+
+procedure TEditForm.ChangeVariable(const name: string; value: double);
+var
+  old: double;
+begin
+  if SelectedTriangle < 0 then exit;
+  old := 0;
+  cp.xform[SelectedTriangle].GetVariable(name, old);
+  if old = value then exit;
+  MainForm.UpdateUndo;
+  cp.xform[SelectedTriangle].SetVariable(name, value);
+  ShowSelectedInfo;
+  UpdateFlame(True);
+end;
+
+procedure TEditForm.OpenPictureRow(row: integer);
+var
+  i, k: integer;
+  name: string;
+  value: double;
+  item: TMenuItem;
+  place: TPoint;
+begin
+  name := PictureVariable(row);
+  if SelectedTriangle < 0 then exit;
+  if name = PICTURE_FILE then begin
+    ChoosePicture;
+    exit;
+  end;
+  if FChoices = nil then FChoices := TPopupMenu.Create(Self);
+  FChoices.Items.Clear;
+  value := 0;
+  cp.xform[SelectedTriangle].GetVariable(name, value);
+  for i := 1 to High(PictureChoices) do
+    if PictureChoices[i].name = name then
+      for k := 0 to PictureChoices[i].count - 1 do begin
+        item := TMenuItem.Create(FChoices);
+        item.Caption := ChoiceText(name, k);
+        item.Hint := name;
+        item.Tag := k;
+        item.RadioItem := True;
+        item.Checked := k = Round(value);
+        item.OnClick := ChooseOfMenu;
+        FChoices.Items.Add(item);
+      end;
+  place := vleVariables.ClientToScreen(Point(vleVariables.CellRect(1, row).Left, vleVariables.CellRect(1, row).Bottom));
+  FChoices.PopUp(place.X, place.Y);
+end;
+
+procedure TEditForm.ChooseOfMenu(Sender: TObject);
+begin
+  ChangeVariable(TMenuItem(Sender).Hint, TMenuItem(Sender).Tag);
+end;
+
+procedure TEditForm.ChoosePicture;
+var
+  dialog: TOpenDialog;
+  old: TPicture;
+  number: double;
+begin
+  if SelectedTriangle < 0 then exit;
+  dialog := TOpenDialog.Create(Self);
+  try
+    dialog.Title := TextByKey('editor-pre-dc-image-opentip');
+    dialog.Filter := TextByKey('editor-pre-dc-image-filter') + '|*.png;*.jpg;*.jpeg;*.webp;*.svg;*.gif;*.bmp;*.tif;*.tiff|' + TextByKey('common-filter-allfiles') + '|*';
+    dialog.Options := dialog.Options + [ofFileMustExist, ofEnableSizing];
+    number := 0;
+    cp.xform[SelectedTriangle].GetVariable(PICTURE_FILE, number);
+    old := PictureOf(Round(number));
+    if (old <> nil) and (old.FileName <> '') then dialog.InitialDir := ExtractFilePath(old.FileName)
+    else dialog.InitialDir := FPictureFolder;
+    if not dialog.Execute then exit;
+    FPictureFolder := ExtractFilePath(dialog.FileName);
+    UsePicture(dialog.FileName);
+  finally
+    dialog.Free;
+  end;
+end;
+
+// in the selected transform; the variation is turned on, if it was not
+procedure TEditForm.UsePicture(const fileName: string);
+var
+  number: integer;
+  value: double;
+begin
+  if SelectedTriangle < 0 then exit;
+  Screen.Cursor := crHourGlass;
+  try
+    try
+      number := PictureFromFile(fileName);
+    finally
+      Screen.Cursor := crDefault;
+    end;
+  except
+    on E: Exception do begin
+      Application.MessageBox(PChar(E.Message), PChar(PICTURE_VARIATION), 48);
+      exit;
+    end;
+  end;
+  MainForm.UpdateUndo;
+  value := number;
+  with cp.xform[SelectedTriangle] do begin
+    SetVariable(PICTURE_FILE, value);
+    if GetVariation(GetVariationIndex(PICTURE_VARIATION)) = 0 then SetVariation(GetVariationIndex(PICTURE_VARIATION), 1);
+  end;
+  ShowSelectedInfo;
+  UpdateFlame(True);
+  chkCollapseVariationsClick(nil);
+  chkCollapseVariablesClick(nil);
 end;
 
 procedure TEditForm.vleVariablesExit(Sender: TObject);
@@ -4997,6 +5200,7 @@ procedure TEditForm.mnuResetAllClick(Sender: TObject);
 var
   i: integer;
 begin
+  if not ConfirmNewFlame then exit;
   MainForm.UpdateUndo;
   for i := 0 to Transforms do cp.xform[i].Clear;
   cp.xform[0].SetVariation(0, 1);
@@ -5156,6 +5360,7 @@ var
   NewVal: double;
   x, y, r, a: double; // dumb... must optimize
 begin
+  if AsShown(Sender) then exit;
   try
     NewVal := Round6(StrToFloat(TEdit(Sender).Text));
   except on Exception do
@@ -5809,6 +6014,8 @@ end;
 
 procedure TEditForm.chkAutoZscaleClick(Sender: TObject);
 begin
+  // shown, not chosen: this runs also during an undo
+  if cp.xform[SelectedTriangle].autoZscale = chkAutoZscale.Checked then exit;
   MainForm.UpdateUndo;
   cp.xform[SelectedTriangle].autoZscale := chkAutoZscale.Checked;
   UpdateFlame(True);
@@ -6207,11 +6414,13 @@ begin
   if chkXformSolo.Checked <> (cp.soloXform >=0) then begin
     if chkXformSolo.Checked then begin
       if (SelectedTriangle < Transforms) then begin
+        MainForm.UpdateUndo;
         cp.soloXform := SelectedTriangle;
         UpdateFlame(true);
       end;
     end
     else begin
+      MainForm.UpdateUndo;
       cp.soloXform := -1;
       UpdateFlame(true);
     end;

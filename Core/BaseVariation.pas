@@ -32,6 +32,14 @@ uses
 type
   TCalcFunction = procedure of object;
 
+  // what a variation that takes the colours from an image says of the point, see varPreDcImage
+  TPicturePoint = record
+    r, g, b: single;       // 0 to 1
+    colored: boolean;      // they are to be used, instead of the gradient
+    hidden: boolean;       // nothing can be seen there: no such point
+  end;
+  PPicturePoint = ^TPicturePoint;
+
 type
   TBaseVariation = class
 
@@ -60,6 +68,7 @@ type
     // more params :)
     color : ^double;
     a, b, c, d, e, f : double;
+    picture: PPicturePoint;
 
     class function GetName: string; virtual; abstract;
     class function GetInstance: TBaseVariation; virtual; abstract;
@@ -73,6 +82,16 @@ type
 
     function GetVariableStr(const Name: string): string; virtual;
     function SetVariableStr(const Name: string; var strValue: string): boolean; virtual;
+
+    // the value as it is written in the files of the flames, and read there. False: it is a number like the others
+    function VariableForFlame(const Name: string): string; virtual;
+    function SetVariableFromFlame(const Name, text: string): boolean; virtual;
+    // one of some values, which cannot be mixed
+    function IsChoice(const Name: string): boolean; virtual;
+
+    // the points have a colour that is not in the gradient, or may be refused
+    function UsesPicture: boolean; virtual;
+    function PictureProblem: string; virtual;      // for the user, empty if there is none
 
     // Gives the parameters random values which make sense for the formula; false if the variation does not know them
     function Randomize: boolean; virtual;
@@ -226,6 +245,31 @@ begin
     Result := true;
   end
   else Result := false;
+end;
+
+function TBaseVariation.VariableForFlame(const Name: string): string;
+begin
+  Result := GetVariableStr(Name);
+end;
+
+function TBaseVariation.SetVariableFromFlame(const Name, text: string): boolean;
+begin
+  Result := false;
+end;
+
+function TBaseVariation.IsChoice(const Name: string): boolean;
+begin
+  Result := false;
+end;
+
+function TBaseVariation.UsesPicture: boolean;
+begin
+  Result := false;
+end;
+
+function TBaseVariation.PictureProblem: string;
+begin
+  Result := '';
 end;
 
 ///////////////////////////////////////////////////////////////////////////////

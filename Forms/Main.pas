@@ -427,7 +427,10 @@ type
     procedure DrawPreview;
     procedure DrawFlame;
     procedure UpdateUndo;
-    procedure LoadUndoFlame(index: integer; filename: string);
+    function UndoStepText: string;
+    procedure SaveUndoStep;
+    procedure LoadUndoFlame;
+    procedure ShowUndoButtons;
     procedure SmoothPalette;
     procedure RandomizeCP(var cp1: TControlPoint; alg: integer = 0);
     function SaveGradient(Gradient, Title, FileName: string): boolean;
@@ -441,8 +444,11 @@ type
     function SystemErrorMessage: string;
     function SystemErrorMessage2(errno:cardinal): string;
     function RetrieveXML(cp : TControlPoint):string;
+    procedure TellPictureProblems;
   end;
 
+function UndoFile: string;
+function ConfirmNewFlame: boolean;                 // asks before a new flame takes the place of this one
 procedure ListXML(FileName: string; sel: integer);
 function ScanVariations(name:string):boolean;      // whether a flame may use it: also the old names
 function ScanVariables(name:string):boolean;
@@ -484,7 +490,7 @@ var
 implementation
 
 uses
-  VariationGroups, Editor, Options, Settings, Template,
+  VariationGroups, FlameImages, varPreDcImage, Editor, Options, Settings, Template,
   Fullscreen, FormRender, Mutate, Adjust, Browser, Save, About, cmapdata,
   {$ifdef LCLqt5}qt5, qtwidgets,{$endif}
   FormExport, RndFlame, Tracer, Types, SplashForm, varGenericPlugin, ConsoleArgs, ColorReactions, ReactionForm, BackdropFilter, Icons, ImageFormats, RenderStore;
@@ -1088,26 +1094,104 @@ begin
   StatusBar.Panels[3].Text := MainCp.name;
 end;
 
+function UndoFile: string;
+begin
+  Result := GetEnvVarValue('APPDATA') + PathDelim + undoFilename;
+end;
+
+function ConfirmNewFlame: boolean;
+begin
+  Result := Application.MessageBox(PChar(TextByKey('main-confirmnew')), 'Apophysis MS', MB_ICONQUESTION or MB_YESNO) = IDYES;
+end;
+
+var
+  UndoSteps: array of string;          // what undo and redo read
+  UndoPlaces: array of int64;          // where each step begins in the file, which is a copy of them
+
+// The flame as it is now: "name {", its parameters, its gradient
+function TMainForm.UndoStepText: string;
+var
+  lines: TStringList;
+  i: integer;
+  density: double;
+begin
+  // the one of the window is a setting of the program, and comes back as it is
+  density := MainCp.sample_density;
+  MainCp.sample_density := defSampleDensity;
+  lines := TStringList.Create;
+  try
+    MainCp.SaveToStringlist(lines);
+    lines.Insert(0, StringReplace(StringReplace(MainCp.name, #13, ' ', [rfReplaceAll]), #10, ' ', [rfReplaceAll]) + ' {');
+    lines.Add('palette:');
+    for i := 0 to 255 do lines.Add(Format('%d %d %d', [MainCp.cmap[i][0], MainCp.cmap[i][1], MainCp.cmap[i][2]]));
+    lines.Add(' }');
+    lines.Add(' ');
+    Result := lines.Text;
+  finally
+    MainCp.sample_density := density;
+    lines.Free;
+  end;
+end;
+
+// The flame as it is now, as the step UndoIndex. The steps after this one are worth nothing any more: they are cut off
+procedure TMainForm.SaveUndoStep;
+var
+  f: TFileStream;
+  s: string;
+begin
+  SetLength(UndoSteps, UndoIndex + 1);
+  UndoSteps[UndoIndex] := UndoStepText;
+  s := Format('%.4d-', [UndoIndex]) + UndoSteps[UndoIndex];
+  try
+    if (UndoIndex > 0) and FileExists(UndoFile) then f := TFileStream.Create(UndoFile, fmOpenReadWrite or fmShareDenyWrite)
+    else f := TFileStream.Create(UndoFile, fmCreate);
+    try
+      // another window of the program may have written in it
+      if (UndoIndex > 0) and (UndoIndex <= High(UndoPlaces)) then f.Size := Min(UndoPlaces[UndoIndex], f.Size);
+      SetLength(UndoPlaces, UndoIndex + 1);
+      UndoPlaces[UndoIndex] := f.Size;
+      f.Position := f.Size;
+      f.WriteBuffer(s[1], Length(s));
+    finally
+      f.Free;
+    end;
+  except
+    on EStreamError do ;               // no room: undo works all the same
+  end;
+end;
+
 procedure TMainForm.UpdateUndo;
 begin
   MainCp.FillUsedPlugins;
-  SaveFlame(MainCp, Format('%.4d-', [UndoIndex]) + MainCp.name,
-    GetEnvVarValue('APPDATA') + PathDelim + undoFilename);
-  Inc(UndoIndex);
+  // a command that changed nothing leaves no step behind
+  if (UndoIndex = 0) or (UndoIndex < UndoMax) or (UndoStepText <> UndoSteps[UndoIndex - 1]) then begin
+    SaveUndoStep;
+    Inc(UndoIndex);
+  end;
   UndoMax := UndoIndex; //Inc(UndoMax);
   mnuSaveUndo.Enabled := true;
-  mnuUndo.Enabled := True;
-  mnuPopUndo.Enabled := True;
-  mnuRedo.Enabled := false;
-  mnuPopRedo.Enabled := false;
-  btnUndo.enabled := true;
-  btnRedo.Enabled := false;
-  EditForm.mnuUndo.Enabled := True;
-  EditForm.mnuRedo.Enabled := false;
-  EditForm.tbUndo.enabled := true;
-  EditForm.tbRedo.enabled := false;
-  AdjustForm.btnUndo.enabled := true;
-  AdjustForm.btnRedo.enabled := false;
+  ShowUndoButtons;
+end;
+
+// in every window
+procedure TMainForm.ShowUndoButtons;
+var
+  undo, redo: boolean;
+begin
+  undo := UndoIndex > 0;
+  redo := UndoIndex < UndoMax;
+  mnuUndo.Enabled := undo;
+  mnuPopUndo.Enabled := undo;
+  btnUndo.Enabled := undo;
+  EditForm.mnuUndo.Enabled := undo;
+  EditForm.tbUndo.Enabled := undo;
+  AdjustForm.btnUndo.Enabled := undo;
+  mnuRedo.Enabled := redo;
+  mnuPopRedo.Enabled := redo;
+  btnRedo.Enabled := redo;
+  EditForm.mnuRedo.Enabled := redo;
+  EditForm.tbRedo.Enabled := redo;
+  AdjustForm.btnRedo.Enabled := redo;
 end;
 
 function GradientEntries(gFilename: string): string;
@@ -1515,7 +1599,7 @@ var
   FileList: TStringList;
   x, y: double;
   parameters: string;
-  curves, str: string;
+  curves, str, images: string;
 begin
   FileList := TStringList.create;
   x := cp1.center[0];
@@ -1631,6 +1715,8 @@ begin
       // 'enabled' flag disabled in this release
       FileList.Add(cp1.xform[t].FinalToXMLString(cp1.finalXformEnabled));
     end;
+    images := EndPictures;
+    if (images <> '') and not exporting then FileList.Add(TrimRight(images));
 
     { Write palette data }
     if exporting or OldPaletteFormat then
@@ -1707,7 +1793,7 @@ var
   FileList: TStringList;
   x, y: double;
   parameters: string;
-  curves, str, buf, xdata: string;
+  curves, str, buf, xdata, images: string;
 begin
   FileList := TStringList.create;
   x := cp1.center[0];
@@ -1826,6 +1912,8 @@ begin
       // 'enabled' flag disabled in this release
       FileList.Add(cp1.xform[t].FinalToXMLString(cp1.finalXformEnabled));
     end;
+    images := EndPictures;
+    if (images <> '') and not exporting then FileList.Add(TrimRight(images));
 
     if (embedthumb and EmbedThumbnails) then begin
       xdata := GetThumbnailBase64(cp1);
@@ -1973,6 +2061,7 @@ begin
           FileList.Delete(FileList.Count - 1);
         end;
 
+        StartPictures(ExtractFilePath(ExpandFileName(filename)));
         FileList.Add(Trim(FlameToXML(cp1, false, true)));
         FileList.Add('</flames>');
         FileList.SaveToFile(filename);
@@ -1988,6 +2077,7 @@ begin
     begin
     // New file ... easy
       FileList := TStringList.Create;
+      StartPictures(ExtractFilePath(ExpandFileName(filename)));
       FileList.Text := '<flames name="' + Tag + '">' + #$0D#$0A +
         FlameToXML(cp1, false, true) + #$0D#$0A + '</flames>';
       FileList.SaveToFile(filename, TEncoding.UTF8);
@@ -2464,6 +2554,7 @@ begin
   time := -1;
   FileStrings := TStringList.Create;
   ParamStrings := TStringList.Create;
+  PictureFolder := ExtractFilePath(ExpandFileName(filename));      // it is read at once
   Result := '';
 
   if pos('*untitled', name) <> 0 then
@@ -3356,7 +3447,9 @@ begin
     until pos('</flame>', Lowercase(FileStrings[i])) <> 0;
 
     StopThread;
+    PictureFolder := ExtractFilePath(ExpandFileName(filename));
     ParseXML(MainCp,PAramStrings.Text, true);
+    TellPictureProblems;
 
     mnuSaveUndo.Enabled := false;
     mnuUndo.Enabled := False;
@@ -3562,80 +3655,58 @@ begin
   
 end;
 
-procedure TMainForm.LoadUndoFlame(index: integer; filename: string);
+// back to the step UndoIndex
+procedure TMainForm.LoadUndoFlame;
 var
-  FStrings: TStringList;
-  IFSStrings: TStringList;
-  EntryStrings, Tokens: TStringList;
-  SavedPal: Boolean;
+  lines, tokens: TStringList;
   i, j: integer;
-  s: string;
-  Palette: TColorMap;
+  s, title: string;
+  palette: TColorMap;
+  savedPal: boolean;
 begin
-  FStrings := TStringList.Create;
-  IFSStrings := TStringList.Create;
-  Tokens := TStringList.Create;
-  EntryStrings := TStringList.Create;
+  lines := TStringList.Create;
+  tokens := TStringList.Create;
   try
-    FStrings.LoadFromFile(filename);
-    for i := 0 to FStrings.count - 1 do
-      if Pos(Format('%.4d-', [UndoIndex]), Trim(FStrings[i])) = 1 then
-        break;
-    IFSStrings.Add(FStrings[i]);
-    repeat
-      inc(i);
-      IFSStrings.Add(FStrings[i]);
-    until Pos('}', FStrings[i]) <> 0;
-    for i := 0 to FStrings.count - 1 do
-    begin
-      if Pos(Format('%.4d-', [UndoIndex]), Trim(Lowercase(FStrings[i]))) = 1 then
-        break;
-    end;
-    inc(i);
-    while (Pos('}', FStrings[i]) = 0) and (Pos('palette:', FStrings[i]) = 0) do
-    begin
-      EntryStrings.Add(FStrings[i]);
-      inc(i);
-    end;
-    SavedPal := false;
-    if Pos('palette:', FStrings[i]) = 1 then
-    begin
-      SavedPal := True;
-      inc(i);
+    lines.Text := UndoSteps[UndoIndex];
+    title := lines[0];
+    lines.Delete(0);
+    savedPal := false;
+    i := 0;
+    while (i < lines.Count) and (lines[i] <> 'palette:') do inc(i);
+    if i + 256 < lines.Count then begin
+      savedPal := true;
       for j := 0 to 255 do begin
-        s := FStrings[i];
+        s := lines[i + 1 + j];
         GetTokens(s, tokens);
-        Palette[j][0] := StrToInt(Tokens[0]);
-        Palette[j][1] := StrToInt(Tokens[1]);
-        Palette[j][2] := StrToInt(Tokens[2]);
-        inc(i);
+        palette[j][0] := StrToInt(tokens[0]);
+        palette[j][1] := StrToInt(tokens[1]);
+        palette[j][2] := StrToInt(tokens[2]);
       end;
     end;
+    while lines.Count > i do lines.Delete(lines.Count - 1);
+
     maincp.Clear;
-    FlameString := EntryStrings.Text;
     maincp.zoom := 0;
     maincp.center[0] := 0;
-    maincp.center[0] := 0;
-    maincp.ParseString(FlameString);
+    maincp.center[1] := 0;
+    maincp.ParseString(lines.Text);
     maincp.sample_density := defSampleDensity;
     Center[0] := maincp.Center[0];
     Center[1] := maincp.Center[1];
-//    cp.CalcBoundbox;
-//    MainCP.NormalizeWeights;
     Transforms := MainCp.TrianglesFromCP(MainTriangles);
-    // Trim undo index from title
-    maincp.name := Copy(Fstrings[0], 6, length(Fstrings[0]) - 7);
+    // "name {"
+    maincp.name := Copy(title, 1, Length(title) - 2);
 
-    if SavedPal then maincp.cmap := palette;
+    if savedPal then maincp.cmap := palette;
+    maincp.FillUsedPlugins;
+    ResizeImage;
     if AdjustForm.visible then AdjustForm.UpdateDisplay;
 
     RedrawTimer.Enabled := True;
     UpdateWindows;
   finally
-    IFSStrings.Free;
-    FStrings.Free;
-    Tokens.free;
-    EntryStrings.free;
+    lines.Free;
+    tokens.Free;
   end;
 end;
 
@@ -3922,26 +3993,24 @@ end;
 
 procedure TMainForm.Undo;
 begin
-  if UndoIndex = UndoMax then
-    SaveFlame(maincp, Format('%.4d-', [UndoIndex]) + maincp.name,
-      GetEnvVarValue('APPDATA') + PathDelim + undoFilename);
+  if UndoIndex = 0 then exit;
   StopThread;
-  Dec(UndoIndex);
-  LoadUndoFlame(UndoIndex, GetEnvVarValue('APPDATA') + PathDelim + undoFilename);
-  mnuRedo.Enabled := True;
-  mnuPopRedo.Enabled := True;
-  btnRedo.Enabled := True;
-  EditForm.mnuRedo.Enabled := True;
-  EditForm.tbRedo.enabled := true;
-  AdjustForm.btnRedo.enabled := true;
-  if UndoIndex = 0 then begin
-    mnuUndo.Enabled := false;
-    mnuPopUndo.Enabled := false;
-    btnUndo.Enabled := false;
-    EditForm.mnuUndo.Enabled := false;
-    EditForm.tbUndo.enabled := false;
-    AdjustForm.btnUndo.enabled := false;
+  if UndoIndex = UndoMax then begin
+    MainCp.FillUsedPlugins;
+    // the last command changed nothing: its step does not count
+    if UndoStepText = UndoSteps[UndoIndex - 1] then begin
+      Dec(UndoIndex);
+      UndoMax := UndoIndex;
+      if UndoIndex = 0 then begin
+        ShowUndoButtons;
+        exit;
+      end;
+    end
+    else SaveUndoStep;
   end;
+  Dec(UndoIndex);
+  LoadUndoFlame;
+  ShowUndoButtons;
 end;
 
 procedure TMainForm.mnuUndoClick(Sender: TObject);
@@ -3952,26 +4021,11 @@ end;
 
 procedure TMainForm.Redo;
 begin
+  if UndoIndex >= UndoMax then exit;
   StopThread;
   Inc(UndoIndex);
-
-  assert(UndoIndex <= UndoMax, 'Undo list index out of range!');
-
-  LoadUndoFlame(UndoIndex, GetEnvVarValue('APPDATA') + PathDelim + undoFilename);
-  mnuUndo.Enabled := True;
-  mnuPopUndo.Enabled := True;
-  btnUndo.Enabled := True;
-  EditForm.mnuUndo.Enabled := True;
-  EditForm.tbUndo.enabled := true;
-  AdjustForm.btnUndo.enabled := true;
-  if UndoIndex = UndoMax then begin
-    mnuRedo.Enabled := false;
-    mnuPopRedo.Enabled := false;
-    btnRedo.Enabled := false;
-    EditForm.mnuRedo.Enabled := false;
-    EditForm.tbRedo.enabled := false;
-    AdjustForm.btnRedo.enabled := false;
-  end;
+  LoadUndoFlame;
+  ShowUndoButtons;
 end;
 
 procedure TMainForm.mnuRedoClick(Sender: TObject);
@@ -4326,12 +4380,23 @@ begin
   SurpressHandleMissingPlugins := false;
 end;
 
+// the images of the flame that are not there: it is shown without them
+procedure TMainForm.TellPictureProblems;
+var
+  s: string;
+begin
+  s := MainCp.PictureProblems;
+  if s <> '' then Application.MessageBox(PChar(s), PChar(PICTURE_VARIATION), 48);
+end;
+
 procedure TMainForm.mnuPasteClick(Sender: TObject);
 begin
   if Clipboard.HasFormat(CF_TEXT) then begin
     UpdateUndo;
     StopThread;
+    PictureFolder := '';
     ParseXML(MainCP, PCHAR(Clipboard.AsText), false);
+    TellPictureProblems;
     AnnoyUser;
     Transforms := MainCp.TrianglesFromCP(MainTriangles);
     Statusbar.Panels[3].Text := MainCp.name;
@@ -4951,7 +5016,7 @@ begin
       for i := 0 to GetNrVariableNames - 1 do begin
         v := TStringType(ReadWithSubst(Attributes, GetVariableNameAt(i)));
         //v := Attributes.Value(AnsiString(GetVariableNameAt(i)));
-        if v <> '' then begin
+        if (v <> '') and not SetVariableFromFlame(GetVariableNameAt(i), String(v)) then begin
           {$ifndef VAR_STR}
           d := StrToFloat(String(v));
           SetVariable(GetVariableNameAt(i), d);
@@ -5040,6 +5105,7 @@ begin
       i := StrToInt(String(Attributes.value('kind')));
       Parsecp.symmetry := i;
     end;
+    if TagName = 'image' then TakePicture(String(Attributes.Value('id')), String(Attributes.Value('name')), String(Attributes.Value('data')));
     if TagName = 'xdata' then
     begin
       Parsecp.xdata := Parsecp.xdata + String(Attributes.value('content'));
@@ -5683,7 +5749,7 @@ var
   i: integer;
 begin
   for i := 0 to High(VarMenus) do
-    if VarMenus[i] <> item then VarMenus[i].Checked := False;
+    if (VarMenus[i] <> item) and (VarMenus[i] <> nil) then VarMenus[i].Checked := False;      // nil: one that is not in the menu
   item.Checked := True;
 end;
 
@@ -6171,6 +6237,7 @@ begin
           FileList.Delete(FileList.Count - 1);
         end;
 
+        StartPictures(ExtractFilePath(ExpandFileName(filename)));
         FileList.Add(Trim(FlameToXMLAS(maincp, title, false)));
         FileList.Add('</flames>');
         FileList.SaveToFile(filename);
@@ -6189,6 +6256,7 @@ begin
       AssignFile(IFile, filename);
       ReWrite(IFile);
       Writeln(IFile, '<flames name="' + Tag + '">');
+      StartPictures(ExtractFilePath(ExpandFileName(filename)));
       Write(IFile, FlameToXMLAS(maincp, title, false));
       Writeln(IFile, '</flames>');
       CloseFile(IFile);
@@ -6248,6 +6316,8 @@ end;
 
 function TMainForm.RetrieveXML(cp : TControlPoint):string;
 begin
+    // with the images inside: who reads it may be in another folder, or on another computer
+    StartPictures('', true);
     Result := FlameToXML(cp, false, false);
 end;
 

@@ -109,6 +109,7 @@ type
     cameraZpos: double;
     ProjectionFunc: procedure(pPoint: PCPPoint) of object;
     ManyPoints: TObject;       // the points of IterateXYC, when many are calculated together
+    WithPictures: boolean;     // the points also carry the colour of an image: set by Prepare
     Chance: TRandomState;     // each calculation has its own copy of the flame, and its own random numbers
 
     xform: array[0..NXFORMS] of TXForm;
@@ -163,7 +164,9 @@ type
     DofCoef: double;
     gauss_rnd: array [0..3] of double;
     gauss_N: integer;
+    FNothing: boolean;         // no point can be seen, after many attempts
 
+    procedure IteratePictures(NrPoints: integer; var Points: TPointsArray);
     procedure ProjectNone(pPoint: PCPPoint);
     procedure ProjectPitch(pPoint: PCPPoint);
     procedure ProjectPitchYaw(pPoint: PCPPoint);
@@ -203,6 +206,9 @@ type
 //    procedure IterateXYCC(NrPoints: integer; var Points: T2CPointsArray);
 
     procedure Prepare;
+    // whether a transform takes its colours or its points from an image, see varPreDcImage
+    function UsesPictures: boolean;
+    function PictureProblems: string;       // a line for each image that cannot be drawn
 //    procedure Testiterate(NrPoints: integer; var Points: TPointsArray);
 
     function Clone: TControlPoint;
@@ -455,6 +461,8 @@ begin
     //totValue := totValue + xform[i].density;
   end;
   invalidXform.PrepareInvalidXForm;
+  WithPictures := UsesPictures;
+  FNothing := false;
 
   if soloXform >= 0 then begin
     for i := 0 to n - 1 do begin
@@ -588,6 +596,10 @@ var
   pPoint: PCPPoint;
   xf: TXform;
 begin
+  if WithPictures then begin
+    IteratePictures(NrPoints, Points);
+    exit;
+  end;
   if ManyPoints = nil then
     if TFineWalk.Useful(Self) then ManyPoints := TFineWalk.Create(Self);
   if ManyPoints <> nil then begin
@@ -647,6 +659,153 @@ begin
     Points[i].o := 0;
     Points[i].g := 0;
   end;
+end;
+
+function TControlPoint.UsesPictures: boolean;
+var
+  i, n: integer;
+begin
+  n := NumXForms;
+  for i := 0 to n - 1 do
+    if (xform[i].density > 0) and xform[i].UsesPicture then exit(true);
+  Result := finalXformEnabled and HasFinalXForm and xform[n].UsesPicture;
+end;
+
+function TControlPoint.PictureProblems: string;
+var
+  i, n: integer;
+  s: string;
+begin
+  Result := '';
+  n := NumXForms;
+  for i := 0 to n do begin
+    if (i = n) and not finalXformEnabled then break;
+    s := xform[i].PictureProblem;
+    if (s <> '') and (Pos(s, Result) = 0) then Result := Result + s + LineEnding;
+  end;
+  Result := Trim(Result);
+end;
+
+// As IterateXYC, when some transforms take the colours from an image: the point also carries how much of it there is,
+// which fades with the following transforms as the position in the gradient does. A point that falls where the image is
+// transparent does not exist: another one is made in its place, from the same as before.
+procedure TControlPoint.IteratePictures(NrPoints: integer; var Points: TPointsArray);
+const
+  MAX_RESTARTS = 100;
+  MAX_REFUSED = 20000;
+type
+  TTint = record r, g, b, share: single end;
+var
+  i, done, restarts, refused: integer;
+  p: TCPPoint;
+  tint, seen: TTint;
+  pPoint: PCPPoint;
+  xf: TXForm;
+
+  procedure Follow(by: TXForm; var tint: TTint);
+  var
+    kept, taken: single;
+  begin
+    kept := by.ColorKept;
+    taken := 0;
+    if by.Picture.colored then begin
+      taken := by.pluginColor;
+      kept := kept * (1 - taken);
+    end;
+    tint.r := tint.r * kept + by.Picture.r * taken;
+    tint.g := tint.g * kept + by.Picture.g * taken;
+    tint.b := tint.b * kept + by.Picture.b * taken;
+    tint.share := tint.share * kept + taken;
+  end;
+
+  procedure Start(by: TXForm);
+  begin
+    by.Picture.colored := false;
+    by.Picture.hidden := false;
+  end;
+
+  function Next: boolean;
+  var
+    by: TXForm;
+    q: TCPPoint;
+  begin
+    by := xf.PropTable[Chance.Below(PROP_TABLE_SIZE)];
+    q := p;
+    Start(by);
+    by.NextPoint(q);
+    Result := not by.Picture.hidden;
+    if not Result then begin
+      inc(refused);
+      exit;
+    end;
+    if not ((Abs(q.x) <= MaxDouble) and (Abs(q.y) <= MaxDouble) and (Abs(q.z) <= MaxDouble) and (Abs(q.c) <= MaxDouble)) then
+      raise EMathError.Create('no value');
+    Follow(by, tint);
+    p := q;
+    xf := by;
+  end;
+
+  function Part(v: single): byte;
+  begin
+    Result := EnsureRange(Round(v * 255), 0, 255);
+  end;
+
+begin
+  done := 0;
+  if not FNothing then
+    for restarts := 0 to MAX_RESTARTS do begin
+      p.x := 2 * Chance.Real - 1;
+      p.y := 2 * Chance.Real - 1;
+      p.c := Chance.Real;
+      p.z := 0;
+      p.o := 0;
+      FillChar(tint, SizeOf(tint), 0);
+      refused := 0;
+      try
+        xf := xform[0];
+        i := 0;
+        while (i <= FUSE) and (refused < MAX_REFUSED) do
+          if Next then inc(i);
+
+        pPoint := @Points[done];
+        while (done < NrPoints) and (refused < MAX_REFUSED) do begin
+          if not Next then continue;
+          seen := tint;
+          if UseFinalXform then begin
+            Start(finalXform);
+            finalXform.NextPointTo(p, pPoint^);
+            if finalXform.Picture.hidden then begin
+              inc(refused);
+              continue;
+            end;
+            Follow(finalXform, seen);
+          end
+          else pPoint^ := p;
+          ProjectionFunc(pPoint);
+          pPoint^.o := xf.transOpacity;
+          if not ((Abs(pPoint^.x) < 1e100) and (Abs(pPoint^.y) < 1e100) and (Abs(pPoint^.z) < 1e100)) then begin
+            pPoint^.x := 1e100;
+            pPoint^.y := 1e100;
+            pPoint^.z := 0;
+            pPoint^.o := 0;
+          end;
+          pPoint^.g := xf.number;
+          pPoint^.tint.r := Part(seen.r);
+          pPoint^.tint.g := Part(seen.g);
+          pPoint^.tint.b := Part(seen.b);
+          pPoint^.tint.share := Part(seen.share);
+          refused := 0;
+          Inc(pPoint);
+          Inc(done);
+        end;
+        if done = NrPoints then exit;
+      except
+        on EMathError do ;
+      end;
+    end;
+  // nothing has been found: it is not looked for again at each call
+  if done = 0 then FNothing := true;
+  for i := done to NrPoints - 1 do FillChar(Points[i], SizeOf(Points[i]), 0);
 end;
 
 procedure TControlPoint.ProjectNone(pPoint: PCPPoint);
@@ -1183,11 +1342,11 @@ begin
 {
       v := 0;
       for i:= 0 to GetNrVariableNames-1 do begin
-        xform[CurrentXForm].SetVariable(GetVariableNameAt(i), v);
+        xform[CurrentXForm].SetVariableAt(i, v);
       end;
 }
       for i:= 0 to GetNrVariableNames-1 do begin
-        xform[CurrentXForm].ResetVariable(GetVariableNameAt(i));
+        xform[CurrentXForm].ResetVariableAt(i);
       end;
 
       i := 0;
@@ -1199,7 +1358,7 @@ begin
 
         Inc(ParsePos);
         v := StrToFloat(ParseValues[ParsePos]);
-        xform[CurrentXForm].SetVariable(GetVariableNameAt(i), v);
+        xform[CurrentXForm].SetVariableAt(i, v);
         Inc(i);
       end;
 
@@ -1217,6 +1376,28 @@ begin
         Inc(i);
       end;
 
+    end else if AnsiCompareText(CurrentToken, 'name') = 0 then begin
+      Inc(ParsePos);
+      xform[CurrentXForm].TransformName := ParseValues[ParsePos];
+    end else if AnsiCompareText(CurrentToken, 'nick') = 0 then begin
+      Inc(ParsePos);
+      nick := ParseValues[ParsePos];
+    end else if AnsiCompareText(CurrentToken, 'url') = 0 then begin
+      Inc(ParsePos);
+      url := ParseValues[ParsePos];
+    end else if AnsiCompareText(CurrentToken, 'estimator') = 0 then begin
+      Inc(ParsePos);
+      estimator := StrToFloat(ParseValues[ParsePos]);
+      Inc(ParsePos);
+      estimator_min := StrToFloat(ParseValues[ParsePos]);
+      Inc(ParsePos);
+      estimator_curve := StrToFloat(ParseValues[ParsePos]);
+    end else if AnsiCompareText(CurrentToken, 'enable_de') = 0 then begin
+      Inc(ParsePos);
+      enable_de := ParseValues[ParsePos] = '1';
+    end else if AnsiCompareText(CurrentToken, 'transparent') = 0 then begin
+      Inc(ParsePos);
+      Transparency := ParseValues[ParsePos] = '1';
     end else if AnsiCompareText(CurrentToken, 'plotmode') = 0 then begin
       Inc(ParsePos);
       if((StrToInt(ParseValues[ParsePos]) = 1)) then
@@ -1586,10 +1767,10 @@ begin
       Result.xform[i].vars[j] := c0 * cp1.xform[i].vars[j] + c1 * cp2.xform[i].vars[j];
     end;
     for j:= 0 to GetNrVariableNames-1 do begin
-      cp1.xform[i].GetVariable(GetVariableNameAt(j), v1);
-      cp2.xform[i].GetVariable(GetVariableNameAt(j), v2);
+      cp1.xform[i].GetVariableAt(j, v1);
+      cp2.xform[i].GetVariableAt(j, v2);
       v1 := c0 * v1 + c1 * v2;
-      Result.xform[i].SetVariable(GetVariableNameAt(j), v1);
+      Result.xform[i].SetVariableAt(j, v1);
     end;
 
 {
@@ -1761,7 +1942,10 @@ begin
           vn := GetVariableNameAt(k);
           cp1.xform[i].GetVariable(vn, v1);
           cp2.xform[i].GetVariable(vn, v2);
-          v1 := c0 * v1 + c1 * v2;
+          if Result.xform[i].IsChoice(vn) then begin
+            if c0 * Abs(cp1.xform[i].GetVariation(j)) < c1 * Abs(cp2.xform[i].GetVariation(j)) then v1 := v2;
+          end
+          else v1 := c0 * v1 + c1 * v2;
           Result.xform[i].SetVariable(vn, v1);
         end;
       end;
@@ -1774,7 +1958,10 @@ begin
           vn := GetVariableNameAt(k);
           cp1.xform[i].GetVariable(vn, v1);
           cp2.xform[i].GetVariable(vn, v2);
-          v1 := c0 * v1 + c1 * v2;
+          if Result.xform[i].IsChoice(vn) then begin
+            if c0 * Abs(cp1.xform[i].GetVariation(j)) < c1 * Abs(cp2.xform[i].GetVariation(j)) then v1 := v2;
+          end
+          else v1 := c0 * v1 + c1 * v2;
           Result.xform[i].SetVariable(vn, v1);
         end;
       end;
@@ -1851,11 +2038,19 @@ var
   v: double;
   str: string;
   curves: string;
+
+  // one word for ParseString, on one line
+  function Quoted(const s: string): string;
+  begin
+    Result := AnsiQuotedStr(StringReplace(StringReplace(s, #13, ' ', [rfReplaceAll]), #10, ' ', [rfReplaceAll]), '"');
+  end;
+
 begin
   OldDecimalSperator := FormatSettings.DecimalSeparator;
   FormatSettings.DecimalSeparator := '.';
 
-  sl.add(format('time %f', [time]));
+  // all the digits: an undo must give back the same flame
+  sl.add(format('time %g', [time]));
   if cmapindex >= 0 then
     sl.add(format('cmap %d', [cmapindex]));
   sl.add(format('zoom %g', [zoom])); // mt
@@ -1889,22 +2084,29 @@ begin
   curves := trim(curves);
   sl.Add(Format('curves %s', [curves]));
 
-  sl.add(format('image_size %d %d center %g %g pixels_per_unit %f',
+  sl.add(format('image_size %d %d center %g %g pixels_per_unit %g',
     [Width, Height, center[0], center[1], pixels_per_unit]));
-  sl.add(format('spatial_oversample %d spatial_filter_radius %f',
+  sl.add(format('spatial_oversample %d spatial_filter_radius %g',
     [spatial_oversample, spatial_filter_radius]));
   sl.add(format('sample_density %g', [sample_density]));
 //  sl.add(format('nbatches %d white_level %d background %f %f %f', - changed to integers - mt
   sl.add(format('nbatches %d white_level %d background %d %d %d',
     [nbatches, white_level, background[0], background[1], background[2]]));
   // MS
-  sl.add(format('brightness %f gamma %f vibrancy %f gamma_threshold %f hue_rotation %f cmap_inter %d invert_luminance %d',
-    [Fbrightness * BRIGHT_ADJUST, gamma, vibrancy, gamma_threshold, hue_rotation, cmap_inter, IfThen(invert_luminance, 1, 0)]));
+  sl.add(format('brightness %g contrast %g gamma %g vibrancy %g gamma_threshold %g hue_rotation %g cmap_inter %d invert_luminance %d',
+    [Fbrightness * BRIGHT_ADJUST, contrast, gamma, vibrancy, gamma_threshold, hue_rotation, cmap_inter, IfThen(invert_luminance, 1, 0)]));
   sl.add(format('finalxformenabled %d', [ifthen(finalxformenabled, 1, 0)]));
   sl.add(format('soloxform %d', [soloXform]));
   if reactions.AsText <> '' then sl.add('reactions ' + reactions.AsText);
   if backdrop.Active then sl.add('backdrop ' + backdrop.AsText);
   if groupXaos.AsText <> '' then sl.add('group_chaos ' + groupXaos.AsText);
+
+  if WithXForms then begin
+    sl.add(format('estimator %g %g %g', [estimator, estimator_min, estimator_curve]));
+    sl.add(format('enable_de %d transparent %d', [Ord(enable_de), Ord(Transparency)]));
+    sl.add('nick ' + Quoted(nick));
+    sl.add('url ' + Quoted(url));
+  end;
 
   (*str := '';
   for i := 0 to used_plugins.Count-1 do begin
@@ -1928,16 +2130,16 @@ begin
       s := 'variables';
       for j:= 0 to GetNrVariableNames-1 do begin
 {$ifndef VAR_STR}
-        GetVariable(GetVariableNameAt(j), v);
+        GetVariableAt(j, v);
         s := s + format(' %g', [v]);
 {$else}
         s := s + ' ' + GetVariableStr(GetVariableNameAt(j));
 {$endif}
       end;
       sl.add(s);
-      sl.Add(format('coefs %.6f %.6f %.6f %.6f %.6f %.6f',
+      sl.Add(format('coefs %g %g %g %g %g %g',
         [c[0][0], c[0][1], c[1][0], c[1][1], c[2][0], c[2][1]]));
-      sl.Add(format('post %.6f %.6f %.6f %.6f %.6f %.6f',
+      sl.Add(format('post %g %g %g %g %g %g',
         [p[0][0], p[0][1], p[1][0], p[1][1], p[2][0], p[2][1]]));
       if postXswap then
         sl.Add('postxswap 1')
@@ -1956,7 +2158,7 @@ begin
       sl.Add(format('opacity %g', [transOpacity]));
       sl.Add(format('var_color %g', [pluginColor]));
       if group > 0 then sl.Add('group ' + GroupName(group));
-
+      if TransformName <> '' then sl.Add('name ' + Quoted(TransformName));
     end;
   FormatSettings.DecimalSeparator := OldDecimalSperator;
 end;
@@ -2175,7 +2377,7 @@ begin
 
       SetLength(dbl, nvariables);
       for j := 0 to nvariables-1 do
-        GetVariable(GetVariableNameAt(j), dbl[j]);
+        GetVariableAt(j, dbl[j]);
       WriteDoubles(handle, dbl);
 
       SetLength(dbl, nchaos);

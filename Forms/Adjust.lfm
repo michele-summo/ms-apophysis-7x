@@ -1384,8 +1384,8 @@ object AdjustForm: TAdjustForm
     TabOrder = 9
     Text = '0'
     OnEnter = txtCamEnter
-    OnExit = txtCamDistExit
-    OnKeyPress = txtCamDistKeyPress
+    OnExit = txtCamZposExit
+    OnKeyPress = txtCamZposKeyPress
   end
   object pnlDOF: TLabel
     Left = 232

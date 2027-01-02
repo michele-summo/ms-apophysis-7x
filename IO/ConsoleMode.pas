@@ -16,7 +16,7 @@ implementation
 
 uses
   LCLIntf, LCLType, WinCompat, Classes, SysUtils, Math, Forms, Registry, Global, XFormMan, ControlPoint, RenderingCommon, RenderStore, HalfRender,
-  RenderingInterface, RenderingImplementation, NoiseReduction, NoiseTuning, BackdropFilter, ToneTuning, AutoFinish, ColorReactions, varGenericPlugin, MissingPlugin, SplashForm, Main, ImageFormats, CpuLimit, FineTextures{$ifndef MSWINDOWS}, BaseUnix{$endif};
+  RenderingInterface, RenderingImplementation, NoiseReduction, NoiseTuning, BackdropFilter, ToneTuning, AutoFinish, ColorReactions, varGenericPlugin, MissingPlugin, SplashForm, Main, ImageFormats, FlameImages, CpuLimit, FineTextures{$ifndef MSWINDOWS}, BaseUnix{$endif};
 
 type
   TConsoleError = class(Exception);
@@ -712,6 +712,8 @@ begin
   cp := TControlPoint.Create;
   try
     MainForm.ParseXML(cp, xml, true);
+    if cp.PictureProblems <> '' then
+      Complain('warning: ' + StringReplace(cp.PictureProblems, LineEnding, '; ', [rfReplaceAll]));
     if MissingNames <> '' then
       Complain(Format('warning: not known, some plugin is missing: %s (%d plugins found in %s)', [MissingNames, NrVar - NumBuiltinVars, PluginPath]));
     // the window has its own settings for these, and does not read them with the flame
@@ -964,6 +966,7 @@ begin
   flames := TStringList.Create;
   try
     text.LoadFromFile(FInput);
+    PictureFolder := ExtractFilePath(ExpandFileName(FInput));
     SplitFlames(text.Text, flames);
     if flames.Count = 0 then raise TConsoleError.Create('no flame in ' + FInput);
 
