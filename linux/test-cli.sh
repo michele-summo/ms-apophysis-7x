@@ -4,7 +4,7 @@
 set -u
 D=$(cd "$(dirname "$0")" && pwd); F=$D/tests/due.flame; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 bad=0; n=0
-ok() { n=$((n+1)); if ! eval "$2"; then bad=$((bad+1)); echo "FALLITO $1"; sed 's/^/    /' "$T/out" | head -5; fi; }
+ok() { n=$((n+1)); if ! eval "$2"; then bad=$((bad+1)); echo "FALLITO $1"; { cat "$T/out"; tr '\r' '\n' < "$T/err" | grep -v '^ *[0-9]*%'; } | sed 's/^/    /' | head -8; fi; }
 run() { env -u WAYLAND_DISPLAY HOME="${KEEPHOME:-$T}" timeout 240 "${CMD[@]}" "$@" > "$T/out" 2> "$T/err"; rc=$?; tr -d '\r' < "$T/out" > "$T/o"; mv "$T/o" "$T/out"; cat "$T/err" >> "$T/all"; }
 size() { magick identify -format '%wx%h' "$1" 2>/dev/null; }
 lit() { [ "$(magick "$1" -alpha off -colorspace Gray -format '%[fx:mean>0.002?1:0]' info: 2>/dev/null)" = 1 ]; }
@@ -14,7 +14,7 @@ grain() { magick "$1" -alpha off -colorspace Gray \( +clone -roll +1+0 \) -compo
 diff_of() { magick "$1" "$2" -alpha off -metric RMSE -compare -format '%[fx:int(1000*%[distortion])]' info: 2>/dev/null || echo 9999; }
 suite() {
   cp "$F" "$T/due.flame"; cd "$T"
-  run --version;                                  ok versione     '[ $rc = 0 ] && grep -q "^Apophysis MS 2\.8" out'
+  run --version;                                  ok versione     '[ $rc = 0 ] && grep -q "^Apophysis MS 2\.9" out'
   # CPU: le quattro opzioni; quanto ne usa davvero lo dice il tempo di processore del programma (solo Linux)
   run due.flame -o cpu.png -w 160 -q 20 --cpu 50 --priority low --cores 0 ; ok 'CPU: opzioni insieme' '[ $rc = 0 ] && grep -q "1 threads, at most 50 % of the CPU, processors 0, low priority" out && lit cpu.png'
   run due.flame -o cpu.png -w 160 -q 20 --cores 0 --threads 3 ;     ok 'CPU: thread scelti'      '[ $rc = 0 ] && grep -q "3 threads, processors 0" out'
@@ -60,6 +60,19 @@ suite() {
   # punti che finiscono all'infinito: su Windows fermavano il rendering col RAW
   echo '<flame name="lontano" size="64 36" center="-0.08 0.19" scale="18" quality="1"><xform weight="1" color="1" expo="0.5" coefs="-0.545 0.171 -0.171 -0.545 0.97 0.248" expo_real="-1" expo_imaginary="1"/><xform weight="0.5" color="0" expo="0.5" coefs="0.437 -0.102 0.102 0.437 0.246 -0.23" expo_real="-1" expo_imaginary="1"/><xform weight="0.5" color="0" symmetry="1" julian="1" coefs="0.589 0 0 0.589 -0.155 0.541" julian_power="3" julian_dist="2" opacity="0"/></flame>' > lontano.flame
   run lontano.flame -o x.png -w 160 -q 20 --raw x.aporender; ok punti-all-infinito '[ $rc = 0 ] && [ -s x.png ] && [ -s x.aporender ]'; rm -f x.png x.aporender
+  # pre_dc_image: un'immagine nel frattale, rossa a sinistra e trasparente a destra, in ogni formato; accanto al flame o dentro
+  mkdir -p img; magick -size 40x20 xc:none -fill red -draw 'rectangle 0,0 19,19' PNG32:img/a.png; magick img/a.png -define webp:lossless=true img/a.webp; magick img/a.png img/a.tif; magick img/a.png img/a.gif
+  magick img/a.png -background blue -flatten -quality 100 img/a.jpg; magick img/a.jpg BMP3:img/a.bmp; echo '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="20" height="20" fill="#f00"/></svg>' > img/a.svg
+  picture() { echo "<flame name=\"i\" size=\"80 40\" center=\"0 0\" scale=\"40\" quality=\"60\" background=\"0 0 0\" brightness=\"4\" gamma=\"4\"><xform weight=\"1\" color=\"0\" linear=\"1\" coefs=\"1 0 0 1 0 0\" pre_dc_image=\"1\" pre_dc_image_file=\"$1\" ${2-}/>${3-}</flame>" > i.flame; }
+  # un punto a sinistra e uno a destra: cosa c'è
+  here() { magick "$1" -alpha off -format '%[fx:p{20,20}.r>0.6&&p{20,20}.g<0.1&&p{20,20}.b<0.1?1:0] %[fx:p{60,20}.r+p{60,20}.g+p{60,20}.b<0.05?1:0] %[fx:p{60,20}.b>0.6&&p{60,20}.r<0.1?1:0]' info:; }
+  for x in png webp tif gif svg jpg bmp; do picture "img/a.$x"; run i.flame -o i.png; w="1 1 0"; case $x in jpg|bmp) w="1 0 1";; esac; ok "immagine $x" '[ $rc = 0 ] && ! grep -q warning err && [ "$(here i.png)" = "$w" ]'; rm -f i.png; done
+  picture img/a.png 'pre_dc_image_mode="1"' '<xform weight="1" color="1" opacity="0" blur="2" coefs="1 0 0 1 0 0"/>'; run i.flame -o i.png; ok 'immagine: dipinge' '[ $rc = 0 ] && [ "$(here i.png)" = "1 1 0" ]'
+  picture '#46cb259cbc1686b3' '' "<image id=\"46cb259cbc1686b3\" name=\"a.svg\" data=\"$(printf '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="1"><path fill="red" d="M0 0h1v1H0z"/></svg>' | base64 -w 0)\"/>"
+  run i.flame -o i.png --raw i.aporender;         ok 'immagine: dentro il flame' '[ $rc = 0 ] && ! grep -q warning err && [ "$(here i.png)" = "1 1 0" ] && grep -aq "<image id=\"46cb259cbc1686b3\"" i.aporender'; rm -f i.png
+  run --develop i.aporender -o i.png;             ok 'immagine: dal RAW' '[ $rc = 0 ] && [ "$(here i.png)" = "1 1 0" ]'; rm -f i.png i.aporender
+  picture via/manca.png;  run i.flame -o i.png;   ok 'immagine: manca' '[ $rc = 0 ] && [ -s i.png ] && grep -q "manca.png" err'; rm -f i.png
+  echo ciao > img/b.png; picture img/b.png; run i.flame -o i.png; ok 'immagine: non lo è' '[ $rc = 0 ] && [ -s i.png ] && grep -q "b.png" err'; rm -f i.png
   run due.flame -o x.png --lossless;              ok senza-perdita-altrui '[ $rc = 2 ]'
   run due.flame -o n0.png -w 160 -q 3;            ok senza-rumore '[ $rc = 0 ]'
   for m in "adaptive --noise-points 30 --noise-spread 6" "nlm --noise-strength 70 --noise-patch 2" "adaptive+nlm --noise-strength 40 --noise-space 3d --noise-tolerance 20" \

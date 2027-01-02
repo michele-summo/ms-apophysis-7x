@@ -441,6 +441,7 @@ type
     function SystemErrorMessage: string;
     function SystemErrorMessage2(errno:cardinal): string;
     function RetrieveXML(cp : TControlPoint):string;
+    procedure TellPictureProblems;
   end;
 
 procedure ListXML(FileName: string; sel: integer);
@@ -484,7 +485,7 @@ var
 implementation
 
 uses
-  VariationGroups, Editor, Options, Settings, Template,
+  VariationGroups, FlameImages, varPreDcImage, Editor, Options, Settings, Template,
   Fullscreen, FormRender, Mutate, Adjust, Browser, Save, About, cmapdata,
   {$ifdef LCLqt5}qt5, qtwidgets,{$endif}
   FormExport, RndFlame, Tracer, Types, SplashForm, varGenericPlugin, ConsoleArgs, ColorReactions, ReactionForm, BackdropFilter, Icons, ImageFormats, RenderStore;
@@ -1515,7 +1516,7 @@ var
   FileList: TStringList;
   x, y: double;
   parameters: string;
-  curves, str: string;
+  curves, str, images: string;
 begin
   FileList := TStringList.create;
   x := cp1.center[0];
@@ -1631,6 +1632,8 @@ begin
       // 'enabled' flag disabled in this release
       FileList.Add(cp1.xform[t].FinalToXMLString(cp1.finalXformEnabled));
     end;
+    images := EndPictures;
+    if (images <> '') and not exporting then FileList.Add(TrimRight(images));
 
     { Write palette data }
     if exporting or OldPaletteFormat then
@@ -1707,7 +1710,7 @@ var
   FileList: TStringList;
   x, y: double;
   parameters: string;
-  curves, str, buf, xdata: string;
+  curves, str, buf, xdata, images: string;
 begin
   FileList := TStringList.create;
   x := cp1.center[0];
@@ -1826,6 +1829,8 @@ begin
       // 'enabled' flag disabled in this release
       FileList.Add(cp1.xform[t].FinalToXMLString(cp1.finalXformEnabled));
     end;
+    images := EndPictures;
+    if (images <> '') and not exporting then FileList.Add(TrimRight(images));
 
     if (embedthumb and EmbedThumbnails) then begin
       xdata := GetThumbnailBase64(cp1);
@@ -1973,6 +1978,7 @@ begin
           FileList.Delete(FileList.Count - 1);
         end;
 
+        StartPictures(ExtractFilePath(ExpandFileName(filename)));
         FileList.Add(Trim(FlameToXML(cp1, false, true)));
         FileList.Add('</flames>');
         FileList.SaveToFile(filename);
@@ -1988,6 +1994,7 @@ begin
     begin
     // New file ... easy
       FileList := TStringList.Create;
+      StartPictures(ExtractFilePath(ExpandFileName(filename)));
       FileList.Text := '<flames name="' + Tag + '">' + #$0D#$0A +
         FlameToXML(cp1, false, true) + #$0D#$0A + '</flames>';
       FileList.SaveToFile(filename, TEncoding.UTF8);
@@ -2464,6 +2471,7 @@ begin
   time := -1;
   FileStrings := TStringList.Create;
   ParamStrings := TStringList.Create;
+  PictureFolder := ExtractFilePath(ExpandFileName(filename));      // it is read at once
   Result := '';
 
   if pos('*untitled', name) <> 0 then
@@ -3356,7 +3364,9 @@ begin
     until pos('</flame>', Lowercase(FileStrings[i])) <> 0;
 
     StopThread;
+    PictureFolder := ExtractFilePath(ExpandFileName(filename));
     ParseXML(MainCp,PAramStrings.Text, true);
+    TellPictureProblems;
 
     mnuSaveUndo.Enabled := false;
     mnuUndo.Enabled := False;
@@ -4326,12 +4336,23 @@ begin
   SurpressHandleMissingPlugins := false;
 end;
 
+// the images of the flame that are not there: it is shown without them
+procedure TMainForm.TellPictureProblems;
+var
+  s: string;
+begin
+  s := MainCp.PictureProblems;
+  if s <> '' then Application.MessageBox(PChar(s), PChar(PICTURE_VARIATION), 48);
+end;
+
 procedure TMainForm.mnuPasteClick(Sender: TObject);
 begin
   if Clipboard.HasFormat(CF_TEXT) then begin
     UpdateUndo;
     StopThread;
+    PictureFolder := '';
     ParseXML(MainCP, PCHAR(Clipboard.AsText), false);
+    TellPictureProblems;
     AnnoyUser;
     Transforms := MainCp.TrianglesFromCP(MainTriangles);
     Statusbar.Panels[3].Text := MainCp.name;
@@ -4951,7 +4972,7 @@ begin
       for i := 0 to GetNrVariableNames - 1 do begin
         v := TStringType(ReadWithSubst(Attributes, GetVariableNameAt(i)));
         //v := Attributes.Value(AnsiString(GetVariableNameAt(i)));
-        if v <> '' then begin
+        if (v <> '') and not SetVariableFromFlame(GetVariableNameAt(i), String(v)) then begin
           {$ifndef VAR_STR}
           d := StrToFloat(String(v));
           SetVariable(GetVariableNameAt(i), d);
@@ -5040,6 +5061,7 @@ begin
       i := StrToInt(String(Attributes.value('kind')));
       Parsecp.symmetry := i;
     end;
+    if TagName = 'image' then TakePicture(String(Attributes.Value('id')), String(Attributes.Value('name')), String(Attributes.Value('data')));
     if TagName = 'xdata' then
     begin
       Parsecp.xdata := Parsecp.xdata + String(Attributes.value('content'));
@@ -5683,7 +5705,7 @@ var
   i: integer;
 begin
   for i := 0 to High(VarMenus) do
-    if VarMenus[i] <> item then VarMenus[i].Checked := False;
+    if (VarMenus[i] <> item) and (VarMenus[i] <> nil) then VarMenus[i].Checked := False;      // nil: one that is not in the menu
   item.Checked := True;
 end;
 
@@ -6171,6 +6193,7 @@ begin
           FileList.Delete(FileList.Count - 1);
         end;
 
+        StartPictures(ExtractFilePath(ExpandFileName(filename)));
         FileList.Add(Trim(FlameToXMLAS(maincp, title, false)));
         FileList.Add('</flames>');
         FileList.SaveToFile(filename);
@@ -6189,6 +6212,7 @@ begin
       AssignFile(IFile, filename);
       ReWrite(IFile);
       Writeln(IFile, '<flames name="' + Tag + '">');
+      StartPictures(ExtractFilePath(ExpandFileName(filename)));
       Write(IFile, FlameToXMLAS(maincp, title, false));
       Writeln(IFile, '</flames>');
       CloseFile(IFile);
@@ -6248,6 +6272,8 @@ end;
 
 function TMainForm.RetrieveXML(cp : TControlPoint):string;
 begin
+    // with the images inside: who reads it may be in another folder, or on another computer
+    StartPictures('', true);
     Result := FlameToXML(cp, false, false);
 end;
 

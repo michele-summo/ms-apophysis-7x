@@ -1,16 +1,29 @@
-# Apophysis MS 2.8.1
+# Apophysis MS 2.9
 
-The plugins say where the program lists them, and those with the formula of an old version are in pink. The
-[README](https://github.com/michele-summo/ms-apophysis-7x/blob/v2.8.1/README.md) says how each thing works.
+An image can be part of the fractal. The [README](https://github.com/michele-summo/ms-apophysis-7x/blob/v2.9/README.md) says how each
+thing works.
 
 ## Downloads
 
-* `ms-apophysis-2.8.1.zip` is the program, for Windows and Linux at 64 bits.
-* `ms-apophysis-2.8.1-plugins.zip` is the 175 plugins, for the same systems. With those of 2.8 the program works, but lists them
-  all under *Others*.
+* `ms-apophysis-2.9.zip` is the program, for Windows and Linux at 64 bits.
+* `ms-apophysis-2.9-plugins.zip` is the 175 plugins, for the same systems: the same as in 2.8.1.
 
 Unpack both in the same place: the plugins go by themselves in the `Plugins` folder next to the program. Then start
 `windows\ApophysisMS.exe`, or `linux/ApophysisMS` (Qt 5 is needed). The program also works without the plugins.
+
+## New in 2.9
+
+* **An image inside the fractal**: `pre_dc_image`, in the editor right under `linear`. It puts a PNG, JPEG, WebP, SVG, GIF, BMP or TIFF in a
+  transform, with its own colours, or uses it to paint the points that are already there. Where the image is transparent no point is
+  calculated.
+* The image is kept inside the flame (base64), or with a path, relative to the flame or absolute: each transform can choose.
+* Random flames and mutations never add it.
+* SVG needs `apophysis-svg.dll` (Windows) or `libapophysis-svg.so` (Linux), which are in the package.
+* Flames with an image do not work in older versions or in other programs: they ignore the image.
+
+# Apophysis MS 2.8.1
+
+The plugins say where the program lists them, and those with the formula of an old version are in pink.
 
 ## New in 2.8.1
 

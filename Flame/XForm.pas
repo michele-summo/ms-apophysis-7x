@@ -48,9 +48,16 @@ const
   {$endif}
 
 type
+  // the colour that comes from an image, multiplied by how much of it there is: the rest is of the gradient. Set only
+  // if the flame has images
+  TPackedTint = packed record
+    r, g, b, share: byte;
+  end;
+
   TCPpoint = record
     x, y, z, c, o: double;
     g: integer;      // number of the transform
+    tint: TPackedTint;
   end;
   PCPpoint = ^TCPpoint;
 
@@ -95,6 +102,7 @@ type
     modWeights: array [0..NXFORMS] of double;
     //modWeights: array of double;
     PropTable: array of TXForm;
+    Picture: TPicturePoint;              // what an image says of the last point, see varPreDcImage
 
     Orientationtype: integer;
   private
@@ -213,6 +221,10 @@ type
     // the same on a block of points; false if some of them must be calculated by NextPoint, from their old place
     function NextPoints(b: PFineBlock; n: integer): boolean;
     property IsFine: integer read FFineCount;
+    // images, see varPreDcImage
+    function UsesPicture: boolean;       // it can change before Prepare too
+    function PictureProblem: string;
+    property ColorKept: double read colorC1;      // of the colour that the point had, before the variations
     procedure NextPointXY(var px, py: double);
     procedure NextPoint2C(var p: T2CPoint);
 
@@ -229,6 +241,8 @@ type
 
     function GetVariableStr(const name: string): string;
     procedure SetVariableStr(const name: string; var Value: string);
+    function SetVariableFromFlame(const name, text: string): boolean;     // false: it is a number
+    function IsChoice(const name: string): boolean;
 
     function ToXMLString: string;
     function FinalToXMLString(IsEnabled: boolean): string;
@@ -351,6 +365,7 @@ begin
     FRegVariations[i].e := c20;
     FRegVariations[i].f := c21;
     FRegVariations[i].color := @vc;
+    FRegVariations[i].picture := @Picture;
     FRegVariations[i].RandomState := RandomState;
 
     FRegVariations[i].vvar := vars[i + NRLOCVAR];
@@ -1221,6 +1236,27 @@ begin
   pluginColor := xform.pluginColor;
 end;
 
+function TXForm.UsesPicture: boolean;
+var
+  i: integer;
+begin
+  for i := 0 to High(FRegVariations) do
+    if (vars[i + NRLOCVAR] <> 0) and FRegVariations[i].UsesPicture then exit(true);
+  Result := false;
+end;
+
+function TXForm.PictureProblem: string;
+var
+  i: integer;
+begin
+  Result := '';
+  for i := 0 to High(FRegVariations) do
+    if vars[i + NRLOCVAR] <> 0 then begin
+      Result := FRegVariations[i].PictureProblem;
+      if Result <> '' then exit;
+    end;
+end;
+
 ///////////////////////////////////////////////////////////////////////////////
 function TXForm.ToXMLString: string;
 var
@@ -1246,7 +1282,7 @@ begin
         Name := FRegVariations[i].GetVariableNameAt(j);
 //        FRegVariations[i].GetVariable(Name,Value);
 //        Result := Result + Format('%s="%g" ', [name, value]);
-        Result := Result + Format('%s="%s" ', [name, FRegVariations[i].GetVariableStr(Name)]);
+        Result := Result + Format('%s="%s" ', [name, FRegVariations[i].VariableForFlame(Name)]);
       end;
   end;
 
@@ -1302,7 +1338,7 @@ begin
         Name := FRegVariations[i].GetVariableNameAt(j);
 //        FRegVariations[i].GetVariable(Name,Value);
 //        Result := Result + Format('%s="%g" ', [name, value]);
-        Result := Result + Format('%s="%s" ', [name, FRegVariations[i].GetVariableStr(Name)]);
+        Result := Result + Format('%s="%s" ', [name, FRegVariations[i].VariableForFlame(Name)]);
       end;
   end;
 
@@ -1360,6 +1396,24 @@ begin
   for i := 0 to High(FRegVariations) do begin
     if FRegVariations[i].SetVariableStr(name, value) then break;
   end;
+end;
+
+function TXForm.SetVariableFromFlame(const name, text: string): boolean;
+var
+  i: integer;
+begin
+  Result := false;
+  for i := 0 to High(FRegVariations) do
+    if FRegVariations[i].SetVariableFromFlame(name, text) then exit(true);
+end;
+
+function TXForm.IsChoice(const name: string): boolean;
+var
+  i: integer;
+begin
+  Result := false;
+  for i := 0 to High(FRegVariations) do
+    if FRegVariations[i].IsChoice(name) then exit(true);
 end;
 
 function TXForm.Variations: TEnumerable<integer>;

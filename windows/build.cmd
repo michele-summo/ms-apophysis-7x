@@ -31,6 +31,7 @@ if "%~1"=="" (
   call :compile "%~1" || exit /b 1
 )
 copy /y "%~dp0libwebp\libwebp.dll" "%O%" >nul
+copy /y "%~dp0svg\apophysis-svg.dll" "%O%" >nul
 echo Fatto: %O%
 exit /b 0
 

@@ -29,7 +29,7 @@ uses
   FineTextures,
   NoiseReduction, FastRandom,
   LCLIntf, LCLType, WinCompat, Graphics, Classes, RenderingCommon,
-  ControlPoint, ImageMaker, PngImage, Translation, ColorReactions, RenderStore, BackdropFilter, CounterPacker, SyncObjs;
+  XForm, ControlPoint, ImageMaker, PngImage, Translation, ColorReactions, RenderStore, BackdropFilter, CounterPacker, SyncObjs;
 
 ///////////////////////////////////////////////////////////////////////////////
 //
@@ -79,6 +79,7 @@ type
     x, y: integer;      // bucket
     color: integer;
     layer: integer;     // group, if the points of each are kept
+    tint: TPackedTint;  // the colour of an image, if the flame has some
     z: double;
   end;
 
@@ -158,6 +159,8 @@ type
     FStored: TRowPlanes;        // those in it
     FPartial: TPartialRender;   // where the render was left
     FPartialFile, FFlameText, FRawFile: string;
+    FTinted: boolean;             // the points have colours of images too
+    FTintWhite: double;
     FSaveRaw, FRawSaved: boolean;
     FAsItIs: boolean;           // no more points
     FAllPoints: boolean;
@@ -236,6 +239,7 @@ type
     procedure CalcMargin;
     procedure PrepareDepth;
     procedure AddDepth(x, y: integer; z, count: double); inline;
+    procedure AddColor(bucket: PBucket; const p: TPlacedPoint); inline;
     // locks is nil if there is only one thread
     procedure AddPoints(const points: TPointsArray; var work: TPointWork; var chance: TRandomState; locks: PBandLocks);
     function HasDepths: boolean;
@@ -543,6 +547,26 @@ begin
   else Depths[y][x] := Depths[y][x] + (z - Depths[y][x]) / count;
 end;
 
+procedure TBaseRenderer.AddColor(bucket: PBucket; const p: TPlacedPoint);
+var
+  color: PColorMapColor;
+  rest: double;
+begin
+  color := @ColorMap[p.color];
+  if FTinted and (p.tint.share > 0) then begin
+    rest := 1 - p.tint.share / 255;
+    bucket.Red := bucket.Red + color.Red * rest + p.tint.r * FTintWhite;
+    bucket.Green := bucket.Green + color.Green * rest + p.tint.g * FTintWhite;
+    bucket.Blue := bucket.Blue + color.Blue * rest + p.tint.b * FTintWhite;
+  end
+  else begin
+    bucket.Red := bucket.Red + color.Red;
+    bucket.Green := bucket.Green + color.Green;
+    bucket.Blue := bucket.Blue + color.Blue;
+  end;
+  bucket.Count := bucket.Count + 1;
+end;
+
 procedure TBaseRenderer.AddPoints(const points: TPointsArray; var work: TPointWork; var chance: TRandomState; locks: PBandLocks);
 const
   AHEAD = 12;
@@ -550,37 +574,25 @@ var
   first: array[0..BANDS] of integer;
   i, n, band, turn, start, row: integer;
   px, py: double;
-  rotated, deep, layered: boolean;
+  rotated, deep, layered, tinted: boolean;
 
   procedure AddToLayer(const p: TPlacedPoint);
   var
-    bucket: PBucket;
-    color: PColorMapColor;
     all: integer;
   begin
     all := High(FLayers.Index);
     if all >= 0 then FLayers.Index[all][p.y][p.x] := FLayers.Index[all][p.y][p.x] + p.color / 255;
     if p.layer < 0 then exit;
     if all >= 0 then FLayers.Index[p.layer][p.y][p.x] := FLayers.Index[p.layer][p.y][p.x] + p.color / 255;
-    bucket := @FLayers.Buckets[p.layer][p.y][p.x];
-    color := @ColorMap[p.color];
-    bucket.Red := bucket.Red + color.Red;
-    bucket.Green := bucket.Green + color.Green;
-    bucket.Blue := bucket.Blue + color.Blue;
-    bucket.Count := bucket.Count + 1;
+    AddColor(@FLayers.Buckets[p.layer][p.y][p.x], p);
   end;
 
   procedure Add(const p: TPlacedPoint); inline;
   var
     bucket: PBucket;
-    color: PColorMapColor;
   begin
     bucket := @Buckets[p.y][p.x];
-    color := @ColorMap[p.color];
-    bucket.Red := bucket.Red + color.Red;
-    bucket.Green := bucket.Green + color.Green;
-    bucket.Blue := bucket.Blue + color.Blue;
-    bucket.Count := bucket.Count + 1;
+    AddColor(bucket, p);
     if deep then AddDepth(p.x, p.y, p.z, bucket.Count);
     if layered then AddToLayer(p);
   end;
@@ -633,7 +645,8 @@ begin
   rotated := FCP.FAngle <> 0;
   deep := FDepthScale > 0;
   layered := FLayers.Used;
-  if FineTexturesWork and not deep and not layered then begin
+  tinted := FTinted;
+  if FineTexturesWork and not tinted and not deep and not layered then begin
     AddMany;
     exit;
   end;
@@ -665,6 +678,7 @@ begin
       else work.placed[n].color := Round(c * 255);
       if deep then work.placed[n].z := z;
       if layered then work.placed[n].layer := FLayerOf[g];
+      if tinted then work.placed[n].tint := tint;
       inc(n);
     end;
 
@@ -1025,6 +1039,8 @@ procedure TBaseRenderer.CreateColorMap;
 var
   i: integer;
 begin
+  FTinted := fcp.UsesPictures;
+  FTintWhite := fcp.white_level / 256;
   for i := 0 to 255 do
     with ColorMap[i] do begin
       Red   := (fcp.CMap[i][0] * fcp.white_level) div 256;
@@ -1529,6 +1545,7 @@ begin
           work.placed[n].x := column - areas[a].X;
           work.placed[n].y := row - areas[a].Y;
           work.placed[n].layer := a;
+          if FTinted then work.placed[n].tint := tint;
           if not (c > 0) then work.placed[n].color := 0
           else if c >= 1 then work.placed[n].color := 255
           else work.placed[n].color := Round(c * 255);
@@ -1539,12 +1556,7 @@ begin
   lock.Enter;
   try
     for i := 0 to n - 1 do
-      with work.placed[i], areas[layer].Buckets[y][x] do begin
-        Red := Red + ColorMap[color].Red;
-        Green := Green + ColorMap[color].Green;
-        Blue := Blue + ColorMap[color].Blue;
-        Count := Count + 1;
-      end;
+      with work.placed[i] do AddColor(@areas[layer].Buckets[y][x], work.placed[i]);
   finally
     lock.Leave;
   end;

@@ -62,6 +62,7 @@ begin
   for i in l do if i < 0 then begin AssertTrue('gruppi in ordine', -1 - i > g); g := -1 - i; AssertTrue(VariationGroupName(g) <> ''); end
     else begin AssertFalse(VarNames(i), seen[i]); seen[i] := True; Inc(n); AssertEquals(VarNames(i), g, GroupOfVariation(VarNames(i)));
       AssertTrue(VarNames(i) + ' non ha un gruppo', g <> OTHER_VARIATIONS); end;
+  for i := 0 to NrVar - 1 do if StandsAlone(VarNames(i)) then begin AssertFalse('da sola', seen[i]); Inc(n); end;
   AssertEquals('ci sono tutte', NrVar, n);
   AssertEquals(OTHER_VARIATIONS, GroupOfVariation('mai_vista')); AssertEquals(GroupOfVariation('julian'), GroupOfVariation('post_julian'));
 end;
@@ -341,7 +342,7 @@ begin
   bad := ''; RandSeed := 7;
   for v := NRLOCVAR to NrVar - 1 do begin
     vars := GetVariables(v); if vars.Count = 0 then begin AssertFalse(VarNames(v), GetRegisteredVariation(v - NRLOCVAR).CanRandomize); continue; end;
-    n := VarNames(v); said := '';
+    n := VarNames(v); said := ''; if StandsAlone(n) then begin AssertFalse(n, GetRegisteredVariation(v - NRLOCVAR).CanRandomize); continue; end;
     if not GetRegisteredVariation(v - NRLOCVAR).CanRandomize then begin bad := bad + n + ': manca' + LineEnding; continue; end;
     around := (Pos('pre_', n) = 1) or (Pos('post_', n) = 1);
     cp := TControlPoint.Create;

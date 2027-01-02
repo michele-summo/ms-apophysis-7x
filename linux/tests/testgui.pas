@@ -87,6 +87,7 @@ procedure Pump(ms: Integer);
 procedure Photograph(f: TForm; const suffix: string = '');
 procedure RegisterGuiTests;
 implementation
+uses testimages;
 type TPublicControl = class(TControl) public property Font; end;
 var LastError: string; Sink: TErrorSink;
 
@@ -1116,11 +1117,11 @@ var ed: TValueListEditor; x: TXForm; t, i, r, kinds: Integer; old: array of Doub
   procedure Check(byName: Boolean);
   var r, k, last, v: Integer; name: string;
   begin
-    SetLength(seen, 0); SetLength(seen, NRVAR); AssertEquals('linear', ed.Cells[0, 1]); AssertEquals('poi un titolo', VariationGroupName(0), ed.Cells[0, 2]); last := 0; name := ''; kinds := 0;
+    SetLength(seen, 0); SetLength(seen, NRVAR); AssertEquals('linear', ed.Cells[0, 1]); AssertEquals('sotto linear', 'pre_dc_image', ed.Cells[0, 2]); AssertEquals('poi un titolo', VariationGroupName(0), ed.Cells[0, 3]); last := 0; name := ''; kinds := 0;
     for r := 1 to ed.RowCount - 1 do begin
       if ed.Cells[1, r] = '' then begin last := 0; name := ''; continue; end; v := GetVariationIndex(ed.Cells[0, r]); AssertTrue(ed.Cells[0, r], v >= 0);
       AssertEquals(VarNames(v), ed.Cells[0, r]); AssertFalse('una volta sola', seen[v]); seen[v] := True; AssertEquals(VarNames(v), x.GetVariation(v), StrToFloat(ed.Cells[1, r]), 1e-5);
-      if r = 1 then continue; k := VariationKind(v); kinds := kinds or (1 shl k); if k <> last then begin if not byName then begin AssertTrue('ordine: ' + VarNames(v), k > last); name := ''; end; last := k; end;
+      if r <= 2 then continue; k := VariationKind(v); kinds := kinds or (1 shl k); if k <> last then begin if not byName then begin AssertTrue('ordine: ' + VarNames(v), k > last); name := ''; end; last := k; end;
       AssertTrue(name + ' prima di ' + VarNames(v), CompareText(name, VarNames(v)) < 0); name := LowerCase(VarNames(v));
     end;
     for v := 0 to NRVAR - 1 do AssertTrue(VarNames(v), seen[v]); AssertEquals('tutti i tipi', 15, kinds);
@@ -1176,7 +1177,7 @@ begin
   try
     Count; AssertEquals('tutte', NRVAR, shown); all := titles; AssertTrue(all >= 10); Photograph(EditForm, '-groups');
     // un clic sul titolo chiude il gruppo, un altro lo riapre; chi cerca un nome lo trova anche li'
-    ed := EditForm.VEVars; AssertEquals('fuori dai gruppi', 'linear', ed.Cells[0, 1]); area := ed.CellRect(0, 2);
+    ed := EditForm.VEVars; AssertEquals('fuori dai gruppi', 'linear', ed.Cells[0, 1]); AssertEquals('fuori dai gruppi', 'pre_dc_image', ed.Cells[0, 2]); area := ed.CellRect(0, 3);
     EditForm.VEVarsMouseDown(ed, mbLeft, [], area.Left + 5, area.Top + 3); EditForm.VEVarsMouseUp(ed, mbLeft, [], area.Left + 5, area.Top + 3); Pump(50);
     Count; AssertTrue('chiuso', (shown < NRVAR) and (shown > NRVAR - 60)); AssertEquals(all, titles); Photograph(EditForm, '-closed');
     AssertTrue('sempre visibile', ed.RowHeights[1] > 0); EditForm.txtSearchBox.Text := 'bent'; Pump(50); Count; AssertTrue('si trova', ed.RowHeights[ed.Cols[0].IndexOf('bent')] > 0); AssertTrue((shown > 0) and (titles < all)); EditForm.txtSearchBox.Text := '';
@@ -1625,7 +1626,7 @@ begin
   GetTestRegistry.AddTest(s);
   s := TTestSuite.Create('Rendering'); s.AddTest(TFormCase.CreateFor(MainForm)); s.AddTestSuiteFromClass(TTestRendering); GetTestRegistry.AddTest(s);
   s := TTestSuite.Create('RenderingAutomatico'); s.AddTest(TFormCase.CreateFor(MainForm)); s.AddTestSuiteFromClass(TTestAutoRendering); GetTestRegistry.AddTest(s);
-  s := TTestSuite.Create('Editor'); s.AddTest(TFormCase.CreateFor(MainForm)); s.AddTestSuiteFromClass(TTestEditor); GetTestRegistry.AddTest(s);
+  s := TTestSuite.Create('Editor'); s.AddTest(TFormCase.CreateFor(MainForm)); s.AddTestSuiteFromClass(TTestEditor); s.AddTestSuiteFromClass(TTestImagesEditor); GetTestRegistry.AddTest(s);
   s := TTestSuite.Create('Finestre');
   for i := 0 to Screen.CustomFormCount - 1 do
     if (Screen.CustomForms[i] is TForm) and not (Screen.CustomForms[i] is TSplashWindow) then

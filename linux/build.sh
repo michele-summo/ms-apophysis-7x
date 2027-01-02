@@ -23,6 +23,8 @@ esac
 mkdir -p "$O/units"
 # WebP: su Linux si usa la libreria del sistema
 [ "$TARGET" = win64 ] && cp -u "$S/windows/libwebp/libwebp.dll" "$O/"
+# Le immagini SVG di pre_dc_image: la libreria viene da linux/svg.sh
+if [ "$TARGET" = win64 ]; then cp -u "$S/windows/svg/apophysis-svg.dll" "$O/"; else cp -u "$D/svg/libapophysis-svg.so" "$O/"; fi
 # FPC non si accorge se e' cambiata solo la form, o il file delle lingue o delle icone: si toglie l'unita' gia' compilata
 for f in "$S"/{Forms,System}/*.lfm "$S/Resources/languages.res" "$S/Resources/icons.res"; do
   u=${f##*/}; u=${u%.lfm}; [ "$u" = languages.res ] && u=Translation; [ "$u" = icons.res ] && u=Icons

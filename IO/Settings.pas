@@ -35,7 +35,7 @@ procedure ReadLanguageSetting;
 
 implementation
 
-uses LCLIntf, LCLType, WinCompat, Classes, SysUtils, StrUtils, Forms, Registry, Global, Dialogs, XFormMan, NoiseReduction, Math, CpuLimit, varGenericPlugin, FineTextures;
+uses LCLIntf, LCLType, WinCompat, Classes, SysUtils, StrUtils, Forms, Registry, Global, Dialogs, XFormMan, NoiseReduction, Math, CpuLimit, varGenericPlugin, FineTextures, VariationGroups;
 
 (*
 procedure UnpackVariations(v: int64);
@@ -943,6 +943,8 @@ begin
       for i := 0 to maxVars do
         Variations[i] := boolean(VariationOptions shr i and 1);
     end;
+    for i := 0 to NRVAR - 1 do
+      if StandsAlone(Varnames(i)) then Variations[i] := false;      // never by chance
     Registry.CloseKey;
 
     { Editor } // --Z-- moved from EditForm

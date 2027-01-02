@@ -80,3 +80,5 @@ Out/
 
 # the WebP library for Windows, which goes beside the program
 !/windows/libwebp/*.dll
+!/windows/svg/*.dll
+!/linux/svg/*.so

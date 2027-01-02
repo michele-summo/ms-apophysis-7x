@@ -5,7 +5,7 @@ If you are interested in Fractals, please visit https://www.michelesummo.it
 
 Fork of: https://github.com/xyrus02/apophysis-7x and https://github.com/xyrus02/apophysis-plugins
 
-Version 2.8.1. Adds pre-linked transforms, xaos between groups, more plugins, noise reduction with automatic settings, compressed RAW renders, filters between fractal and background, color reactions, WebP images, a new look that follows the scale of the screen, seven languages, a limit for the CPU, a command line and builds for Windows and Linux.
+Version 2.9. Adds images inside the fractal, pre-linked transforms, xaos between groups, more plugins, noise reduction with automatic settings, compressed RAW renders, filters between fractal and background, color reactions, WebP images, a new look that follows the scale of the screen, seven languages, a limit for the CPU, a command line and builds for Windows and Linux.
 
 ## Command line
 
@@ -38,6 +38,40 @@ background that the flame has.
 From the command line, the extension of the output chooses the format; `--image-quality N` (1-100) is for JPEG and WebP, `--lossless`
 for WebP. The program writes WebP with [libwebp](https://developers.google.com/speed/webp): on Linux that of the system (package
 `libwebp7`), on Windows `libwebp.dll`, which must be next to the program. `linux/webp-win64.sh` builds it from its source.
+
+## An image inside the fractal: `pre_dc_image`
+
+It is in the *Variations* tab of the editor, right under `linear` and outside the groups: more than a formula, it is a way to put an image in a
+transform. Write its value, then in the *Variables* tab *Image...* chooses a PNG, JPEG, WebP, SVG, GIF, BMP or TIFF. Random flames and mutations never add it, and the
+*Random* button does not change it.
+
+The longest side of the image goes from -1 to 1, multiplied by the value of the variation, and the triangle moves, turns, stretches and bends it with the other
+variations. **Where the image is completely transparent no point is calculated**; where it is partly transparent there are fewer. The colours are
+those of the image, not of the gradient: in the copies made by the other transforms they fade into the gradient, as much as *Color speed* says.
+*Direct color* mixes them with the gradient in the transform itself.
+
+| Parameter | Values | What it does |
+|---|---|---|
+| `pre_dc_image_file` | an image | click to choose it, Del to remove it |
+| `pre_dc_image_save` | 0 inside the flame (default), 1 relative path, 2 absolute path | where the image is kept when the flame is saved |
+| `pre_dc_image_mode` | 0 insert (default), 1 paint | *insert*: the points are those of the image; *paint*: the points of the flame stay where they are and take the colour the image has there, and where it is transparent, or outside it, they are left out |
+| `pre_dc_image_colors` | 0 of the image (default), 1 of the gradient | with 1 the brightness of the image is a position in the gradient |
+| `pre_dc_image_x`, `_y`, `_angle` | numbers, degrees | move and turn the image in the triangle: to place it when it paints |
+| `pre_dc_image_resolution` | 16 to 8192 (2048) | only for SVG: the longest side in pixels |
+
+*Paint* on the final transform is like a stencil over the whole fractal.
+
+**Where the image is kept.** *Inside the flame* writes its bytes in base64, in an element `<image>` of the flame: one file is enough, and the image is there only once
+even if more transforms use it. *Relative path* copies it in the folder `images` next to the flame, unless it is already in the folder of the flame or in one below:
+move them together. *Absolute path* writes where the image is, without copying it; if it is no longer there, or has changed, the one in use is saved in `images`. What is copied to the
+clipboard has the image inside, unless the path is absolute, and a RAW render always does. If an image is missing the program says it, in the command line too, and the rest of the flame
+works; the path stays written in the flame.
+
+An image can have up to 64 million pixels and 64 MB. Photographs are turned as the camera was held. An SVG cannot bring in other files, and a path to the network or to the web
+is not followed. Flames without images are calculated as before; those with an image do not use the faster calculation of the fine textures.
+
+WebP needs the same library as the final images. SVG is drawn by [lunasvg](https://github.com/sammycage/lunasvg), in `apophysis-svg.dll` on Windows and `libapophysis-svg.so` on Linux, which must be next to the program;
+`linux/svg.sh` builds both from its source. The text in an SVG uses the fonts of the computer that renders it, and is left out if the font is not there: to have it the same everywhere, turn it into paths.
 
 ## Size of the windows
 
@@ -337,7 +371,7 @@ program have their group in `Core/VariationGroups.pas`; a plugin says its own, a
 
 Without that header, export `const char* PluginVarGetGroup(void)` and `int PluginVarIsLegacy(void)`.
 
-In the editor `linear` is above all the groups, and each group has first the original variations (white), then the added ones (light blue), then the plugins (yellow) and
+In the editor `linear` and `pre_dc_image` are above all the groups, and each group has first the original variations (white), then the added ones (light blue), then the plugins (yellow) and
 those of old versions (pink); the button beside the search changes between this and the alphabetical order, and the choice is kept.
 
 **Flames of Apophysis 2.09.** `bent`, `blob`, `cosine`, `exponential`, `fan`, `heart`, `julia`, `perspective`, `popcorn`, `power`, `rings` and `waves`, which Apophysis 7X had taken
@@ -389,4 +423,4 @@ Every render follows the same path (`TBaseRenderer.Render`): one or more slices,
 `linux/test.sh` runs the unit tests, `linux/test-cli.sh` tests the command line, and `plugin_build/tests/plugcheck.c`
 compares the results of two builds of the plugins on Windows (or Wine). `linux/test.sh Memoria Rendering` runs only those groups, and
 `APO_ONLY=HalfDoneInTheRenderWindow linux/test.sh Rendering` a single test. Among the groups, `Raw` is about the files of the counters, `Automatico` and
-`Scelte` and `Obiettivi` about the automatic settings (`Scelte` compares them with the best ones found by hand, `Obiettivi` asks for a given amount and stops them in the middle), `TrameFini` about the points calculated many at a time (every variation against its formula), `Sfondo` about the filters between fractal and background.
+`Scelte` and `Obiettivi` about the automatic settings (`Scelte` compares them with the best ones found by hand, `Obiettivi` asks for a given amount and stops them in the middle), `TrameFini` about the points calculated many at a time (every variation against its formula), `Sfondo` about the filters between fractal and background, `Immagini` about `pre_dc_image`.
