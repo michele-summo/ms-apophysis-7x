@@ -94,6 +94,8 @@ type
     function GetNrVariables: integer; virtual; abstract;
     function GetVariableNameAt(const Index: integer): string; virtual; abstract;
     function CanRandomize: boolean; virtual;   // see TBaseVariation.Randomize
+    function GroupKey: string; virtual;        // what a plugin says of itself, see VariationGroups
+    function IsLegacy: boolean; virtual;       // the formula of an old version, for the flames of then
   end;
 
 type
@@ -245,6 +247,16 @@ end;
 
 ///////////////////////////////////////////////////////////////////////////////
 function TVariationLoader.CanRandomize: boolean;
+begin
+  Result := false;
+end;
+
+function TVariationLoader.GroupKey: string;
+begin
+  Result := '';
+end;
+
+function TVariationLoader.IsLegacy: boolean;
 begin
   Result := false;
 end;

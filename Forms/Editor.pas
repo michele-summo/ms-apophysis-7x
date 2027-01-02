@@ -5379,10 +5379,11 @@ begin
   vari := VariationOfRow(ARow);
   if (vari >= NRLOCVAR) and not (gdSelected in	State) then
   begin
-    if vari >= NumBuiltinVars then
-      col := $e0ffff
-    else
-      col := $ffe0e0;
+    case VariationKind(vari) of
+      3: col := $d9cbff;    // #ffcbd9
+      2: col := $e0ffff;
+      else col := $ffe0e0;
+    end;
     VEVars.canvas.brush.Color := col;
     VEVars.canvas.fillRect(Rect);
     VEVars.canvas.TextOut(Rect.Left+2, Rect.Top+2, VEVars.Cells[ACol,ARow]);

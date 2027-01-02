@@ -294,6 +294,13 @@ static inline double random01(void) { return (double) (int) (apo_next() >> 36) /
 
 static inline double sqr(double x) { return x * x; }
 
+/* Where the program lists the variation, both optional and written after APO_PLUGIN:
+       APO_GROUP("polar");   one of linear, polar, complex, julia, waves, grids, shapes, blurs, depth, colour
+       APO_LEGACY;           the formula of an old version, kept for the flames of then: it has a color of its own
+   Without the group the variation is among the others. */
+#define APO_GROUP(x) APO_EXPORT const char* PluginVarGetGroup(void) { return (x); } extern int apo_plugin_dummy_
+#define APO_LEGACY APO_EXPORT int PluginVarIsLegacy(void) { return TRUE; } extern int apo_plugin_dummy_
+
 /* Random parameters, optional: a plugin which knows sensible values for its formula writes, after its variables,
        APO_RANDOMIZE { VAR(power) = RND_INT(2, 6); VAR(dist) = RND_OR(0.5, 1, RND(0.5, 2)); return TRUE; }
    and the program enables its button. The random numbers come from the program. */

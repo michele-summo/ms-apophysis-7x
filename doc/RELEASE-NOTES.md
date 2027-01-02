@@ -1,16 +1,29 @@
-# Apophysis MS 2.8
+# Apophysis MS 2.8.1
 
-The first release since [2022-08-25](https://github.com/michele-summo/ms-apophysis-7x/releases/tag/2022-08-25), when the program was
-still called MS Apophysis 7X: versions 1.0 to 2.7.1 were never released on their own, so what they brought is here too. The
-[README](https://github.com/michele-summo/ms-apophysis-7x/blob/v2.8/README.md) says how each thing works.
+The plugins say where the program lists them, and those with the formula of an old version are in pink. The
+[README](https://github.com/michele-summo/ms-apophysis-7x/blob/v2.8.1/README.md) says how each thing works.
 
 ## Downloads
 
-* `ms-apophysis-2.8.zip` is the program, for Windows and Linux at 64 bits.
-* `ms-apophysis-2.8-plugins.zip` is the 171 plugins, for the same systems.
+* `ms-apophysis-2.8.1.zip` is the program, for Windows and Linux at 64 bits.
+* `ms-apophysis-2.8.1-plugins.zip` is the 175 plugins, for the same systems. With those of 2.8 the program works, but lists them
+  all under *Others*.
 
 Unpack both in the same place: the plugins go by themselves in the `Plugins` folder next to the program. Then start
 `windows\ApophysisMS.exe`, or `linux/ApophysisMS` (Qt 5 is needed). The program also works without the plugins.
+
+## New in 2.8.1
+
+* 4 more plugins, with formulas that changed after the flames of 2009 and 2010: ex_209, fan2_209, handkerchief_209 and
+  polygonal_209. To use them, change the name of the variation in the flame, as `PLUGINS.md` explains. The editor shows them in
+  pink, after the other plugins of their group.
+* Each plugin says its group, and whether it is of an old version: a new one no longer needs a change in the program.
+* `sinusoidalyz` had x and y the wrong way round: now it gives what the original DLL gives.
+
+# Apophysis MS 2.8
+
+The first release since [2022-08-25](https://github.com/michele-summo/ms-apophysis-7x/releases/tag/2022-08-25), when the program was
+still called MS Apophysis 7X: versions 1.0 to 2.7.1 were never released on their own, so what they brought is here too.
 
 ## New in 2.8
 
@@ -55,4 +68,3 @@ Unpack both in the same place: the plugins go by themselves in the `Plugins` fol
 
 * Flames of Apophysis 2.09 and 7X open.
 * The program is for 64 bits only, so plugins for 32 bits do not work in it.
-* The height in `sinusoidalxy`, `sinusoidalxz` and `sinusoidalyz` is a supposition: neither their sources nor their DLLs could be found.

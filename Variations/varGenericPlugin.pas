@@ -70,6 +70,9 @@ type
     PluginVarResetVariable:function(MyVariation: Pointer; const Name: PAnsiChar) : LongBool; cdecl;
     // optional: sensible random values for the parameters
     PluginVarRandomize:    function(MyVariation: Pointer; Random: TPluginRandom): LongBool; cdecl;
+    // optional: the group where it is listed, and whether it is the formula of an old version
+    PluginVarGetGroup:     function: PAnsiChar; cdecl;
+    PluginVarIsLegacy:     function: LongBool; cdecl;
   end;
   PPluginData = ^TPluginData;
 
@@ -116,6 +119,8 @@ type
     function GetVariableNameAt(const Index: integer): string; override;
 
     function CanRandomize: boolean; override;
+    function GroupKey: string; override;
+    function IsLegacy: boolean; override;
 
     function Load: boolean;   // thread safe; false if the file cannot be used
     function Loaded: boolean;
@@ -125,8 +130,8 @@ type
 
   private
     PluginData : TPluginData;
-    FileName, Key, Name: string;
-    Has3D, HasDC, HasRandom, Ready, Failed: boolean;
+    FileName, Key, Name, Group: string;
+    Has3D, HasDC, HasRandom, Legacy, Ready, Failed: boolean;
     VarNames: array of string;
     Defaults: array of double;
     function Open(out problem: string): boolean;
@@ -174,7 +179,7 @@ var
   CatalogFormat: TFormatSettings;
 
 const
-  CatalogVersion = 'ApophysisMS plugins 2';
+  CatalogVersion = 'ApophysisMS plugins 3';
 
 { TVariationPluginLoader }
 
@@ -216,6 +221,16 @@ begin
   Result := HasRandom and (Length(VarNames) > 0);
 end;
 
+function TVariationPluginLoader.GroupKey: string;
+begin
+  Result := Group;
+end;
+
+function TVariationPluginLoader.IsLegacy: boolean;
+begin
+  Result := Legacy;
+end;
+
 function TVariationPluginLoader.Loaded: boolean;
 begin
   Result := Ready;
@@ -247,6 +262,8 @@ begin
     @PluginVarSetVariable       := GetProcAddress(PluginHandle,'PluginVarSetVariable');
     @PluginVarResetVariable     := GetProcAddress(PluginHandle,'PluginVarResetVariable');
     @PluginVarRandomize         := GetProcAddress(PluginHandle,'PluginVarRandomize');
+    @PluginVarGetGroup          := GetProcAddress(PluginHandle,'PluginVarGetGroup');
+    @PluginVarIsLegacy          := GetProcAddress(PluginHandle,'PluginVarIsLegacy');
     if (@PluginVarGetName = nil) or (@PluginVarGetNrVariables = nil) or (@PluginVarGetVariableNameAt = nil)
       or (@PluginVarCreate = nil) or (@PluginVarDestroy = nil) or (@PluginVarPrepare = nil) or (@PluginVarCalc = nil)
       or (@PluginVarGetVariable = nil) or (@PluginVarSetVariable = nil)
@@ -260,7 +277,7 @@ begin
   Result := true;
 end;
 
-// Reads name, parameters and their initial values from the open file
+// Reads name, group, parameters and their initial values from the open file
 procedure TVariationPluginLoader.Describe;
 var
   i: integer;
@@ -271,6 +288,8 @@ begin
     Has3D := @PluginVarInit3D <> nil;
     HasDC := @PluginVarInitDC <> nil;
     HasRandom := @PluginVarRandomize <> nil;
+    if @PluginVarGetGroup <> nil then Group := String(PluginVarGetGroup) else Group := '';
+    Legacy := (@PluginVarIsLegacy <> nil) and PluginVarIsLegacy;
     SetLength(VarNames, PluginVarGetNrVariables);
     SetLength(Defaults, Length(VarNames));
     v := PluginVarCreate;
@@ -325,12 +344,13 @@ begin
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
-// One line for each file: file, size and date, name, features, then parameter=initial value
+// One line for each file: file, size and date, name, features, group, then parameter=initial value
 function TVariationPluginLoader.ToCatalog: string;
 var
   i: integer;
 begin
-  Result := ExtractFileName(FileName) + #9 + Key + #9 + Name + #9 + IfThen(Has3D, '3') + IfThen(HasDC, 'C') + IfThen(HasRandom, 'R');
+  Result := ExtractFileName(FileName) + #9 + Key + #9 + Name + #9 + IfThen(Has3D, '3') + IfThen(HasDC, 'C') + IfThen(HasRandom, 'R')
+    + IfThen(Legacy, 'L') + #9 + Group;
   for i := 0 to High(VarNames) do
     Result := Result + #9 + VarNames[i] + '=' + FloatToStrF(Defaults[i], ffGeneral, 17, 0, CatalogFormat);
 end;
@@ -347,18 +367,20 @@ begin
     p.QuoteChar := #0;
     p.Delimiter := #9;
     p.DelimitedText := line;
-    if (p.Count < 4) or (p[1] <> Key) or (p[2] = '') then exit;
+    if (p.Count < 5) or (p[1] <> Key) or (p[2] = '') then exit;
     if FileName = '' then FileName := PluginPath + p[0];
     Name := p[2];
     Has3D := Pos('3', p[3]) > 0;
     HasDC := Pos('C', p[3]) > 0;
     HasRandom := Pos('R', p[3]) > 0;
-    SetLength(VarNames, p.Count - 4);
-    SetLength(Defaults, p.Count - 4);
+    Legacy := Pos('L', p[3]) > 0;
+    Group := p[4];
+    SetLength(VarNames, p.Count - 5);
+    SetLength(Defaults, p.Count - 5);
     for i := 0 to High(VarNames) do begin
-      n := Pos('=', p[i + 4]);
-      VarNames[i] := Copy(p[i + 4], 1, n - 1);
-      if (n < 2) or not TryStrToFloat(Copy(p[i + 4], n + 1, MaxInt), Defaults[i], CatalogFormat) then exit;
+      n := Pos('=', p[i + 5]);
+      VarNames[i] := Copy(p[i + 5], 1, n - 1);
+      if (n < 2) or not TryStrToFloat(Copy(p[i + 5], n + 1, MaxInt), Defaults[i], CatalogFormat) then exit;
     end;
     Result := true;
   finally
