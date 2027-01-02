@@ -328,10 +328,17 @@ The results are in `plugin_build/out`.
 
 **The variations in groups.** The *Variations* tab of the editor, the *Variation* menu, the options and the trend of the mutations list the variations
 in ten groups, the same as the [page with their formulas](https://mikelab.it/apophysis-math/en/): a click on the title of a group in the editor closes or opens it, and the number
-next to it says how many of its variations the transform uses. In the options the box of a group turns on or off all of it. A new variation goes in
-`Core/VariationGroups.pas`; a plugin that is not there is listed under *Others*.
-In the editor `linear` is above all the groups, and each group has first the original variations (white), then the added ones (light blue), then the plugins (yellow);
-the button beside the search changes between this and the alphabetical order, and the choice is kept.
+next to it says how many of its variations the transform uses. In the options the box of a group turns on or off all of it. The variations inside the
+program have their group in `Core/VariationGroups.pas`; a plugin says its own, and without it is listed under *Others*. With `plugin_build/include/apoplugin.h`:
+
+    APO_PLUGIN("my_variation");
+    APO_GROUP("polar");    /* linear, polar, complex, julia, waves, grids, shapes, blurs, depth or colour */
+    APO_LEGACY;            /* only for the formula of an old version, kept for the flames of then */
+
+Without that header, export `const char* PluginVarGetGroup(void)` and `int PluginVarIsLegacy(void)`.
+
+In the editor `linear` is above all the groups, and each group has first the original variations (white), then the added ones (light blue), then the plugins (yellow) and
+those of old versions (pink); the button beside the search changes between this and the alphabetical order, and the choice is kept.
 
 **Flames of Apophysis 2.09.** `bent`, `blob`, `cosine`, `exponential`, `fan`, `heart`, `julia`, `perspective`, `popcorn`, `power`, `rings` and `waves`, which Apophysis 7X had taken
 away, are there again with the formulas of 2.09 (`Variations/varClassic.pas`), and so is `sinq`, a plugin of those years. A flame with the `hole` of that time, which had only

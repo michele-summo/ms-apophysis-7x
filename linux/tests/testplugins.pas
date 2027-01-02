@@ -17,6 +17,7 @@ type
     procedure UnusableFileIsReportedOnce;
     procedure RandomValuesMakeSense;
     procedure RandomValuesAreOptional;
+    procedure PluginsSayTheirGroup;
     procedure OldEpispiralAndBubbles;  // i valori vengono dalle plugin di Apophysis 2.09
     procedure OldHoleIsConverted;      // usa un plugin: dopo quelli che li contano
     procedure PetalsInAnyOrder;
@@ -315,7 +316,7 @@ begin
   before := PluginFailures; old := PluginErrorsToConsole; m := PluginMessages; PluginErrorsToConsole := True;
   l := TVariationPluginLoader.Create;
   try
-    AssertTrue(l.FromCatalog('manca.so'#9#9'manca'#9'3'#9'manca_a=2.5'));
+    AssertTrue(l.FromCatalog('manca.so'#9#9'manca'#9'3'#9#9'manca_a=2.5'));
     v := l.GetInstance;
     try
       a := 0; AssertTrue(v.GetVariable('manca_a', a)); AssertEquals(2.5, a, 1e-12);
@@ -384,11 +385,30 @@ var l: TVariationPluginLoader; v: TBaseVariation; a: Double;
 begin
   l := TVariationPluginLoader.Create;
   try
-    AssertTrue(l.FromCatalog('altro.so'#9#9'altro'#9'3C'#9'altro_a=2.5')); AssertFalse(l.CanRandomize);
+    AssertTrue(l.FromCatalog('altro.so'#9#9'altro'#9'3C'#9#9'altro_a=2.5')); AssertFalse(l.CanRandomize);
     v := l.GetInstance; try AssertFalse(v.Randomize); a := 0; v.GetVariable('altro_a', a); AssertEquals(2.5, a, 0); finally v.Free; end;
-    AssertTrue(l.FromCatalog('altro.so'#9#9'altro'#9'3CR'#9'altro_a=2.5')); AssertTrue(l.CanRandomize);
+    AssertTrue(l.FromCatalog('altro.so'#9#9'altro'#9'3CR'#9#9'altro_a=2.5')); AssertTrue(l.CanRandomize);
     AssertTrue(Pos(#9'3CR'#9, l.ToCatalog) > 0);
   finally l.Free; end;
+end;
+
+// gruppo e vecchia versione li dice il plugin, e restano nel catalogo; uno di altri, che non li dice, sta fra gli altri
+procedure TTestPluginSet.PluginsSayTheirGroup;
+var l: TVariationPluginLoader; i, old: Integer; n: string;
+begin
+  l := TVariationPluginLoader.Create;
+  try
+    AssertTrue(l.FromCatalog('altro.so'#9#9'altro'#9'3'#9#9'altro_a=2.5')); AssertEquals('', l.GroupKey); AssertFalse(l.IsLegacy);
+    AssertTrue(l.FromCatalog('altro.so'#9#9'altro'#9'3L'#9'polar'#9'altro_a=2.5')); AssertEquals('polar', l.GroupKey); AssertTrue(l.IsLegacy);
+    AssertEquals('altro.so'#9#9'altro'#9'3L'#9'polar'#9'altro_a=2.5', l.ToCatalog);
+  finally l.Free; end;
+  old := 0;
+  for i := NumBuiltinVars to NrVar - 1 do begin
+    n := VarNames(i); AssertTrue(n + ' non dice il suo gruppo', GetRegisteredVariation(i - NRLOCVAR).GroupKey <> '');
+    AssertEquals(n, Pos('_209', n) > 0, GetRegisteredVariation(i - NRLOCVAR).IsLegacy);
+    if VariationKind(i) = 3 then begin Inc(old); AssertEquals(n, GroupOfVariation(Copy(n, 1, Pos('_209', n) - 1)), GroupOfVariation(n)); end;
+  end;
+  AssertEquals('delle vecchie versioni', 4, old); AssertEquals(0, VariationKind(0)); AssertEquals(1, VariationKind(GetVariationIndex('julian')));
 end;
 
 constructor TPluginCase.CreateFor(index: Integer);

@@ -7,7 +7,7 @@ still called MS Apophysis 7X: versions 1.0 to 2.7.1 were never released on their
 ## Downloads
 
 * `ms-apophysis-2.8.zip` is the program, for Windows and Linux at 64 bits.
-* `ms-apophysis-2.8-plugins.zip` is the 171 plugins, for the same systems.
+* `ms-apophysis-2.8-plugins.zip` is the 175 plugins, for the same systems. It was updated on 2 January 2027.
 
 Unpack both in the same place: the plugins go by themselves in the `Plugins` folder next to the program. Then start
 `windows\ApophysisMS.exe`, or `linux/ApophysisMS` (Qt 5 is needed). The program also works without the plugins.
@@ -18,6 +18,9 @@ Unpack both in the same place: the plugins go by themselves in the `Plugins` fol
   layered_spiral, lazyTravis, loq, ovoid, polygonal, pow_block, powscale, rosecurve, sigmoidxt, sinerot, sinusoidalxy,
   sinusoidalxz, sinusoidalyz, SPS, star, strangelinear2, SuperShape3d, swirl2, tri_boarders2, Truchet, waves2_wf, waves2b and
   wedge_julia.
+* 4 more plugins in the package of 2 January 2027, with formulas that changed after the flames of 2009 and 2010: ex_209, fan2_209,
+  handkerchief_209 and polygonal_209. To use them, change the name of the variation in the flame, as `PLUGINS.md` explains.
+* `sinusoidalyz` had x and y the wrong way round: in the package of 2 January 2027 it gives what the original DLL gives.
 * `epispiral` with thickness 0 and the old `bwraps7` give the same picture as in Apophysis 2.09.
 * Flames with the old names `Transform1`, `Variation1`, `Variation2`, `variation3_1` and `sigmoid_shiftxt` still open.
 * The sources of all the plugins are now in
@@ -55,4 +58,3 @@ Unpack both in the same place: the plugins go by themselves in the `Plugins` fol
 
 * Flames of Apophysis 2.09 and 7X open.
 * The program is for 64 bits only, so plugins for 32 bits do not work in it.
-* The height in `sinusoidalxy`, `sinusoidalxz` and `sinusoidalyz` is a supposition: neither their sources nor their DLLs could be found.

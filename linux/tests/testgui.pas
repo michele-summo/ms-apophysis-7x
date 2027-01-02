@@ -77,6 +77,7 @@ type
     procedure RandomValuesFromTheHead;
     procedure UnusedVariationsAreHidden;
     procedure VariationsInOrder;
+    procedure KindsHaveTheirColour;
     procedure OptionsTurnOnAWholeGroup;
     procedure VariationTextIsReadable;
     procedure SavedPlaceFollowsTheScale;
@@ -1109,7 +1110,7 @@ begin
   finally OptionsForm.Close; for i := 0 to NrVar - 1 do Variations[i] := old[i]; end;
 end;
 
-// prima linear, poi in ogni gruppo le bianche, le azzurre e le gialle; il pulsante le mette in ordine alfabetico e torna indietro
+// prima linear, poi in ogni gruppo le bianche, le azzurre, le gialle e le rosa; il pulsante le mette in ordine alfabetico e torna indietro
 procedure TTestEditor.VariationsInOrder;
 var ed: TValueListEditor; x: TXForm; t, i, r, kinds: Integer; old: array of Double; seen: array of Boolean; hint: string;
   procedure Check(byName: Boolean);
@@ -1122,7 +1123,7 @@ var ed: TValueListEditor; x: TXForm; t, i, r, kinds: Integer; old: array of Doub
       if r = 1 then continue; k := VariationKind(v); kinds := kinds or (1 shl k); if k <> last then begin if not byName then begin AssertTrue('ordine: ' + VarNames(v), k > last); name := ''; end; last := k; end;
       AssertTrue(name + ' prima di ' + VarNames(v), CompareText(name, VarNames(v)) < 0); name := LowerCase(VarNames(v));
     end;
-    for v := 0 to NRVAR - 1 do AssertTrue(VarNames(v), seen[v]); AssertEquals('tutti i tipi', 7, kinds);
+    for v := 0 to NRVAR - 1 do AssertTrue(VarNames(v), seen[v]); AssertEquals('tutti i tipi', 15, kinds);
   end;
 begin
   AssertFalse('all''inizio per tipo', VariationsByName); EditForm.Show; EditForm.PageControl.ActivePage := EditForm.tabVariations; EditForm.UpdateDisplay; Pump(100); ed := EditForm.VEVars; t := EditForm.cbTransforms.ItemIndex; x := EditForm.cp.xform[t]; SetLength(old, NRVAR); for i := 0 to NRVAR - 1 do old[i] := x.GetVariation(i);
@@ -1137,6 +1138,26 @@ begin
   finally
     VariationsByName := False; SaveSettings; for i := 0 to NRVAR - 1 do x.SetVariation(i, old[i]); EditForm.UpdateDisplay; EditForm.Close;
   end;
+end;
+
+// il colore disegnato in fondo alla cella del valore: bianche le originali, azzurre le aggiunte, gialli i plugin, rosa quelli delle vecchie versioni
+procedure TTestEditor.KindsHaveTheirColour;
+const names: array[0..3] of string = ('swirl', 'julian', 'ex', 'ex_209'); colours: array[0..3] of string = ('FFFFFF', 'FFE0E0', 'E0FFFF', 'D9CBFF');
+var ed: TValueListEditor; i, r: Integer; b: TBitmap; area: TRect; p: TPoint;
+begin
+  EditForm.Show; EditForm.PageControl.ActivePage := EditForm.tabVariations; EditForm.UpdateDisplay; Pump(100); ed := EditForm.VEVars;
+  try
+    for i := 0 to 3 do begin
+      r := ed.Cols[0].IndexOf(names[i]); AssertTrue(names[i], r > 0); AssertEquals(names[i], i, VariationKind(GetVariationIndex(names[i])));
+      ed.Row := 1; ed.TopRow := r - 2; Pump(100); area := ed.CellRect(1, r); AssertTrue(names[i] + ' si vede', area.Bottom > area.Top);
+      b := EditForm.GetFormImage;
+      try
+        p := EditForm.ScreenToClient(ed.ClientToScreen(Point(area.Right - 8, (area.Top + area.Bottom) div 2)));
+        AssertEquals(names[i], colours[i], IntToHex(ColorToRGB(b.Canvas.Pixels[p.x, p.y]), 6));
+      finally b.Free; end;
+      if i = 3 then Photograph(EditForm, '-legacy');
+    end;
+  finally ed.TopRow := 1; EditForm.Close; end;
 end;
 
 procedure TTestEditor.UnusedVariationsAreHidden;
