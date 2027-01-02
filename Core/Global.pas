@@ -69,7 +69,7 @@ const
   FULL_WIDTH = 1920;
   FULL_HEIGHT = 1080;
   APP_NAME: string = 'Apophysis MS';
-  APP_VERSION: string = '2.8';
+  APP_VERSION: string = '2.8.1';
   MAX_PREVIEW_QUALITY = 10000;
   APP_REGKEY: string = 'Apophysis 7x'; // settings key: unchanged, so that existing settings are kept
   APP_BUILD: string = '64 bit';

@@ -1,16 +1,29 @@
-# Apophysis MS 2.8
+# Apophysis MS 2.8.1
 
-The first release since [2022-08-25](https://github.com/michele-summo/ms-apophysis-7x/releases/tag/2022-08-25), when the program was
-still called MS Apophysis 7X: versions 1.0 to 2.7.1 were never released on their own, so what they brought is here too. The
-[README](https://github.com/michele-summo/ms-apophysis-7x/blob/v2.8/README.md) says how each thing works.
+The plugins say where the program lists them, and those with the formula of an old version are in pink. The
+[README](https://github.com/michele-summo/ms-apophysis-7x/blob/v2.8.1/README.md) says how each thing works.
 
 ## Downloads
 
-* `ms-apophysis-2.8.zip` is the program, for Windows and Linux at 64 bits.
-* `ms-apophysis-2.8-plugins.zip` is the 175 plugins, for the same systems. It was updated on 2 January 2027.
+* `ms-apophysis-2.8.1.zip` is the program, for Windows and Linux at 64 bits.
+* `ms-apophysis-2.8.1-plugins.zip` is the 175 plugins, for the same systems. With those of 2.8 the program works, but lists them
+  all under *Others*.
 
 Unpack both in the same place: the plugins go by themselves in the `Plugins` folder next to the program. Then start
 `windows\ApophysisMS.exe`, or `linux/ApophysisMS` (Qt 5 is needed). The program also works without the plugins.
+
+## New in 2.8.1
+
+* 4 more plugins, with formulas that changed after the flames of 2009 and 2010: ex_209, fan2_209, handkerchief_209 and
+  polygonal_209. To use them, change the name of the variation in the flame, as `PLUGINS.md` explains. The editor shows them in
+  pink, after the other plugins of their group.
+* Each plugin says its group, and whether it is of an old version: a new one no longer needs a change in the program.
+* `sinusoidalyz` had x and y the wrong way round: now it gives what the original DLL gives.
+
+# Apophysis MS 2.8
+
+The first release since [2022-08-25](https://github.com/michele-summo/ms-apophysis-7x/releases/tag/2022-08-25), when the program was
+still called MS Apophysis 7X: versions 1.0 to 2.7.1 were never released on their own, so what they brought is here too.
 
 ## New in 2.8
 
@@ -18,9 +31,6 @@ Unpack both in the same place: the plugins go by themselves in the `Plugins` fol
   layered_spiral, lazyTravis, loq, ovoid, polygonal, pow_block, powscale, rosecurve, sigmoidxt, sinerot, sinusoidalxy,
   sinusoidalxz, sinusoidalyz, SPS, star, strangelinear2, SuperShape3d, swirl2, tri_boarders2, Truchet, waves2_wf, waves2b and
   wedge_julia.
-* 4 more plugins in the package of 2 January 2027, with formulas that changed after the flames of 2009 and 2010: ex_209, fan2_209,
-  handkerchief_209 and polygonal_209. To use them, change the name of the variation in the flame, as `PLUGINS.md` explains.
-* `sinusoidalyz` had x and y the wrong way round: in the package of 2 January 2027 it gives what the original DLL gives.
 * `epispiral` with thickness 0 and the old `bwraps7` give the same picture as in Apophysis 2.09.
 * Flames with the old names `Transform1`, `Variation1`, `Variation2`, `variation3_1` and `sigmoid_shiftxt` still open.
 * The sources of all the plugins are now in
