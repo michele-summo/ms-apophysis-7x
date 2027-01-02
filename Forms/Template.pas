@@ -311,6 +311,7 @@ var
   fn:string;
   ci:integer;
 begin
+  if not ConfirmNewFlame then exit;
   fn:=Files.Items[TemplateList.Selected.Index];
   if (TemplateList.Selected.Index = 0) then flameXML := BlankXML
   else flameXML := LoadXMLFlameText(fn, TemplateList.Selected.Caption);

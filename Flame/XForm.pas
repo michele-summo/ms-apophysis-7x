@@ -233,6 +233,10 @@ type
     procedure Multiply(const a, b, c, d: double);
     procedure Scale(const s: double);
 
+    function OwnerOf(variable: integer): TBaseVariation;
+    procedure GetVariableAt(variable: integer; var Value: double);
+    procedure SetVariableAt(variable: integer; var Value: double);
+    procedure ResetVariableAt(variable: integer);
     procedure GetVariable(const name: string; var Value: double);
     procedure SetVariable(const name: string; var Value: double);
     procedure ResetVariable(const name: string);
@@ -257,7 +261,7 @@ type
 implementation
 
 uses
-  SysUtils, Math, StrUtils, FastMath, ColorReactions, varGenericPlugin;
+  SysUtils, Math, StrUtils, FastMath, ColorReactions, FlameImages, varGenericPlugin;
 
 const
   EPS: double = 1E-300;
@@ -330,6 +334,7 @@ begin
 
   transOpacity := 1;
   pluginColor := 1;
+  TransformName := '';
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -1303,7 +1308,7 @@ begin
   if group > 0 then Result := Result + 'group="' + GroupName(group) + '" ';
   
   if TransformName <> '' then
-    Result := Result + 'name="' + TransformName + '"';
+    Result := Result + 'name="' + XMLText(TransformName) + '" ';
 
   if pluginColor <> 1 then
     Result := Result + Format('var_color="%g" ', [pluginColor]);
@@ -1346,6 +1351,27 @@ begin
 end;
 
 ///////////////////////////////////////////////////////////////////////////////
+// the same, for the variable of this number: without asking all the variations for each name
+function TXForm.OwnerOf(variable: integer): TBaseVariation;
+begin
+  Result := FRegVariations[GetVariationIndexFromVariableNameIndex(variable) - NRLOCVAR];
+end;
+
+procedure TXForm.GetVariableAt(variable: integer; var Value: double);
+begin
+  OwnerOf(variable).GetVariable(XFormMan.GetVariableNameAt(variable), Value);
+end;
+
+procedure TXForm.SetVariableAt(variable: integer; var Value: double);
+begin
+  OwnerOf(variable).SetVariable(XFormMan.GetVariableNameAt(variable), Value);
+end;
+
+procedure TXForm.ResetVariableAt(variable: integer);
+begin
+  OwnerOf(variable).ResetVariable(XFormMan.GetVariableNameAt(variable));
+end;
+
 procedure TXForm.GetVariable(const name: string; var Value: double);
 var
   i: integer;

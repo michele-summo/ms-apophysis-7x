@@ -1283,6 +1283,7 @@ begin
   Add('template-blank', 'Blank Flame');
   Add('template-file', 'Template file: %s');
   Add('main-confirmopen', 'Do you really want to open another flame? All changes made to the current flame will be lost.');
+  Add('main-confirmnew', 'Start a new flame? It takes the place of the current one, which comes back with Undo.');
   Add('render-preset-saveerror', 'Cannot save preset.');
   Add('plugins-warningtitle', 'Warning');
   Add('plugins-problems', 'There were problems with some of the plugins:');

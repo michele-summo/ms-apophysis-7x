@@ -906,6 +906,7 @@ main-report-finaltransform=Transformation finale : %s
 main-report-usedplugins=Plugins utilisés :
 main-report-noplugins=(aucun)
 main-confirmopen=Voulez-vous vraiment ouvrir un autre flame ? Les changements du flame actuel seront perdus.
+main-confirmnew=Commencer une nouvelle fractale ? Elle remplace l’actuelle, que « Annuler » permet de retrouver.
 
 about-version=Version %s de %s
 about-translation=Traduction en %s : %s

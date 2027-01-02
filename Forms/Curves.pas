@@ -49,6 +49,8 @@ procedure TCurvesForm.SetCp(cp: TControlPoint);
 begin
   if CurvesControl = nil then Exit;
   CurvesControl.SetCp(cp);
+  tbWeightLeft.Position := Round(CurvesControl.WeightLeft * 10);
+  tbWeightRight.Position := Round(CurvesControl.WeightRight * 10);
 end;
 
 procedure TCurvesForm.cbChannelChange(Sender: TObject);
@@ -118,8 +120,11 @@ end;
 
 procedure TCurvesForm.tbWeightChange(Sender: TObject);
 begin
-  CurvesControl.WeightLeft := tbWeightLeft.Position / 10.0;
-  CurvesControl.WeightRight := tbWeightRight.Position / 10.0;
+  // only the one that was moved, and not when it only shows a weight that has more digits
+  if Sender = tbWeightLeft then begin
+    if Round(CurvesControl.WeightLeft * 10) <> tbWeightLeft.Position then CurvesControl.WeightLeft := tbWeightLeft.Position / 10.0;
+  end
+  else if Round(CurvesControl.WeightRight * 10) <> tbWeightRight.Position then CurvesControl.WeightRight := tbWeightRight.Position / 10.0;
 end;
 
 end.

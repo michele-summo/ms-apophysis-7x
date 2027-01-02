@@ -906,6 +906,7 @@ main-report-finaltransform=Trasformazione finale: %s
 main-report-usedplugins=Plugin usati:
 main-report-noplugins=(nessuno)
 main-confirmopen=Vuoi davvero aprire un altro flame? Le modifiche a quello attuale andranno perse.
+main-confirmnew=Iniziare un nuovo frattale? Prende il posto di quello attuale, che si recupera con «Annulla».
 
 about-version=Versione %s di %s
 about-translation=Traduzione in %s: %s

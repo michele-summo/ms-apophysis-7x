@@ -5,7 +5,7 @@ If you are interested in Fractals, please visit https://www.michelesummo.it
 
 Fork of: https://github.com/xyrus02/apophysis-7x and https://github.com/xyrus02/apophysis-plugins
 
-Version 2.9. Adds images inside the fractal, pre-linked transforms, xaos between groups, more plugins, noise reduction with automatic settings, compressed RAW renders, filters between fractal and background, color reactions, WebP images, a new look that follows the scale of the screen, seven languages, a limit for the CPU, a command line and builds for Windows and Linux.
+Version 2.10. Adds images inside the fractal, pre-linked transforms, xaos between groups, more plugins, noise reduction with automatic settings, compressed RAW renders, filters between fractal and background, color reactions, WebP images, a new look that follows the scale of the screen, seven languages, a limit for the CPU, a command line and builds for Windows and Linux.
 
 ## Command line
 
@@ -423,4 +423,4 @@ Every render follows the same path (`TBaseRenderer.Render`): one or more slices,
 `linux/test.sh` runs the unit tests, `linux/test-cli.sh` tests the command line, and `plugin_build/tests/plugcheck.c`
 compares the results of two builds of the plugins on Windows (or Wine). `linux/test.sh Memoria Rendering` runs only those groups, and
 `APO_ONLY=HalfDoneInTheRenderWindow linux/test.sh Rendering` a single test. Among the groups, `Raw` is about the files of the counters, `Automatico` and
-`Scelte` and `Obiettivi` about the automatic settings (`Scelte` compares them with the best ones found by hand, `Obiettivi` asks for a given amount and stops them in the middle), `TrameFini` about the points calculated many at a time (every variation against its formula), `Sfondo` about the filters between fractal and background, `Immagini` about `pre_dc_image`.
+`Scelte` and `Obiettivi` about the automatic settings (`Scelte` compares them with the best ones found by hand, `Obiettivi` asks for a given amount and stops them in the middle), `TrameFini` about the points calculated many at a time (every variation against its formula), `Sfondo` about the filters between fractal and background, `Immagini` about `pre_dc_image`, `Annulla` and the groups that begin like that about undo and redo (every box, drag, key and table; the `Comandi` groups do the same for every button and menu).

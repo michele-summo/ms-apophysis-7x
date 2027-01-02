@@ -1342,11 +1342,11 @@ begin
 {
       v := 0;
       for i:= 0 to GetNrVariableNames-1 do begin
-        xform[CurrentXForm].SetVariable(GetVariableNameAt(i), v);
+        xform[CurrentXForm].SetVariableAt(i, v);
       end;
 }
       for i:= 0 to GetNrVariableNames-1 do begin
-        xform[CurrentXForm].ResetVariable(GetVariableNameAt(i));
+        xform[CurrentXForm].ResetVariableAt(i);
       end;
 
       i := 0;
@@ -1358,7 +1358,7 @@ begin
 
         Inc(ParsePos);
         v := StrToFloat(ParseValues[ParsePos]);
-        xform[CurrentXForm].SetVariable(GetVariableNameAt(i), v);
+        xform[CurrentXForm].SetVariableAt(i, v);
         Inc(i);
       end;
 
@@ -1376,6 +1376,28 @@ begin
         Inc(i);
       end;
 
+    end else if AnsiCompareText(CurrentToken, 'name') = 0 then begin
+      Inc(ParsePos);
+      xform[CurrentXForm].TransformName := ParseValues[ParsePos];
+    end else if AnsiCompareText(CurrentToken, 'nick') = 0 then begin
+      Inc(ParsePos);
+      nick := ParseValues[ParsePos];
+    end else if AnsiCompareText(CurrentToken, 'url') = 0 then begin
+      Inc(ParsePos);
+      url := ParseValues[ParsePos];
+    end else if AnsiCompareText(CurrentToken, 'estimator') = 0 then begin
+      Inc(ParsePos);
+      estimator := StrToFloat(ParseValues[ParsePos]);
+      Inc(ParsePos);
+      estimator_min := StrToFloat(ParseValues[ParsePos]);
+      Inc(ParsePos);
+      estimator_curve := StrToFloat(ParseValues[ParsePos]);
+    end else if AnsiCompareText(CurrentToken, 'enable_de') = 0 then begin
+      Inc(ParsePos);
+      enable_de := ParseValues[ParsePos] = '1';
+    end else if AnsiCompareText(CurrentToken, 'transparent') = 0 then begin
+      Inc(ParsePos);
+      Transparency := ParseValues[ParsePos] = '1';
     end else if AnsiCompareText(CurrentToken, 'plotmode') = 0 then begin
       Inc(ParsePos);
       if((StrToInt(ParseValues[ParsePos]) = 1)) then
@@ -1745,10 +1767,10 @@ begin
       Result.xform[i].vars[j] := c0 * cp1.xform[i].vars[j] + c1 * cp2.xform[i].vars[j];
     end;
     for j:= 0 to GetNrVariableNames-1 do begin
-      cp1.xform[i].GetVariable(GetVariableNameAt(j), v1);
-      cp2.xform[i].GetVariable(GetVariableNameAt(j), v2);
+      cp1.xform[i].GetVariableAt(j, v1);
+      cp2.xform[i].GetVariableAt(j, v2);
       v1 := c0 * v1 + c1 * v2;
-      Result.xform[i].SetVariable(GetVariableNameAt(j), v1);
+      Result.xform[i].SetVariableAt(j, v1);
     end;
 
 {
@@ -2016,11 +2038,19 @@ var
   v: double;
   str: string;
   curves: string;
+
+  // one word for ParseString, on one line
+  function Quoted(const s: string): string;
+  begin
+    Result := AnsiQuotedStr(StringReplace(StringReplace(s, #13, ' ', [rfReplaceAll]), #10, ' ', [rfReplaceAll]), '"');
+  end;
+
 begin
   OldDecimalSperator := FormatSettings.DecimalSeparator;
   FormatSettings.DecimalSeparator := '.';
 
-  sl.add(format('time %f', [time]));
+  // all the digits: an undo must give back the same flame
+  sl.add(format('time %g', [time]));
   if cmapindex >= 0 then
     sl.add(format('cmap %d', [cmapindex]));
   sl.add(format('zoom %g', [zoom])); // mt
@@ -2054,22 +2084,29 @@ begin
   curves := trim(curves);
   sl.Add(Format('curves %s', [curves]));
 
-  sl.add(format('image_size %d %d center %g %g pixels_per_unit %f',
+  sl.add(format('image_size %d %d center %g %g pixels_per_unit %g',
     [Width, Height, center[0], center[1], pixels_per_unit]));
-  sl.add(format('spatial_oversample %d spatial_filter_radius %f',
+  sl.add(format('spatial_oversample %d spatial_filter_radius %g',
     [spatial_oversample, spatial_filter_radius]));
   sl.add(format('sample_density %g', [sample_density]));
 //  sl.add(format('nbatches %d white_level %d background %f %f %f', - changed to integers - mt
   sl.add(format('nbatches %d white_level %d background %d %d %d',
     [nbatches, white_level, background[0], background[1], background[2]]));
   // MS
-  sl.add(format('brightness %f gamma %f vibrancy %f gamma_threshold %f hue_rotation %f cmap_inter %d invert_luminance %d',
-    [Fbrightness * BRIGHT_ADJUST, gamma, vibrancy, gamma_threshold, hue_rotation, cmap_inter, IfThen(invert_luminance, 1, 0)]));
+  sl.add(format('brightness %g contrast %g gamma %g vibrancy %g gamma_threshold %g hue_rotation %g cmap_inter %d invert_luminance %d',
+    [Fbrightness * BRIGHT_ADJUST, contrast, gamma, vibrancy, gamma_threshold, hue_rotation, cmap_inter, IfThen(invert_luminance, 1, 0)]));
   sl.add(format('finalxformenabled %d', [ifthen(finalxformenabled, 1, 0)]));
   sl.add(format('soloxform %d', [soloXform]));
   if reactions.AsText <> '' then sl.add('reactions ' + reactions.AsText);
   if backdrop.Active then sl.add('backdrop ' + backdrop.AsText);
   if groupXaos.AsText <> '' then sl.add('group_chaos ' + groupXaos.AsText);
+
+  if WithXForms then begin
+    sl.add(format('estimator %g %g %g', [estimator, estimator_min, estimator_curve]));
+    sl.add(format('enable_de %d transparent %d', [Ord(enable_de), Ord(Transparency)]));
+    sl.add('nick ' + Quoted(nick));
+    sl.add('url ' + Quoted(url));
+  end;
 
   (*str := '';
   for i := 0 to used_plugins.Count-1 do begin
@@ -2093,16 +2130,16 @@ begin
       s := 'variables';
       for j:= 0 to GetNrVariableNames-1 do begin
 {$ifndef VAR_STR}
-        GetVariable(GetVariableNameAt(j), v);
+        GetVariableAt(j, v);
         s := s + format(' %g', [v]);
 {$else}
         s := s + ' ' + GetVariableStr(GetVariableNameAt(j));
 {$endif}
       end;
       sl.add(s);
-      sl.Add(format('coefs %.6f %.6f %.6f %.6f %.6f %.6f',
+      sl.Add(format('coefs %g %g %g %g %g %g',
         [c[0][0], c[0][1], c[1][0], c[1][1], c[2][0], c[2][1]]));
-      sl.Add(format('post %.6f %.6f %.6f %.6f %.6f %.6f',
+      sl.Add(format('post %g %g %g %g %g %g',
         [p[0][0], p[0][1], p[1][0], p[1][1], p[2][0], p[2][1]]));
       if postXswap then
         sl.Add('postxswap 1')
@@ -2121,7 +2158,7 @@ begin
       sl.Add(format('opacity %g', [transOpacity]));
       sl.Add(format('var_color %g', [pluginColor]));
       if group > 0 then sl.Add('group ' + GroupName(group));
-
+      if TransformName <> '' then sl.Add('name ' + Quoted(TransformName));
     end;
   FormatSettings.DecimalSeparator := OldDecimalSperator;
 end;
@@ -2340,7 +2377,7 @@ begin
 
       SetLength(dbl, nvariables);
       for j := 0 to nvariables-1 do
-        GetVariable(GetVariableNameAt(j), dbl[j]);
+        GetVariableAt(j, dbl[j]);
       WriteDoubles(handle, dbl);
 
       SetLength(dbl, nchaos);

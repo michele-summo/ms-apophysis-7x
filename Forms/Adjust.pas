@@ -400,6 +400,7 @@ type
     procedure WritePreset(n: integer);
     function PresetToStr(n: integer): string;
 
+    function TakeTyped(box: TEdit; bar: TScrollBar; scale: double): double;
     function AddReactBox(bar: TScrollBar; param: TReactionParam): TNumberBox;
     procedure ReactBoxChange(Sender: TObject);
     procedure BackdropChange(Sender: TObject);
@@ -502,6 +503,15 @@ begin
       scrollCenterY.Position := 0;
     end;
 
+    // also when the bar stays where it was: the value may differ in the decimals that it does not have
+    txtGamma.Text := Format('%.9g', [cp.Gamma]);
+    txtBrightness.Text := Format('%.9g', [cp.Brightness]);
+    txtVibrancy.Text := Format('%.9g', [cp.Vibrancy]);
+    txtZoom.Text := Format('%.9g', [cp.zoom]);
+    txtAngle.Text := Format('%.9g', [cp.FAngle * 180 / PI]);
+    txtCenterX.Text := Format('%.9g', [cp.Center[0]]);
+    txtCenterY.Text := Format('%.9g', [cp.Center[1]]);
+
     ColorPanel.color := cp.background[2] shl 16 + cp.background[1] shl 8 + cp.background[0];
     Shape1.Brush.Color := ColorPanel.Color;
     //cbColor.text := IntToHex(integer(ColorPanel.Color), 6);
@@ -527,6 +537,8 @@ begin
     txtPersp.Text := Format('%.6g', [cp.cameraPersp]);
     txtZpos.Text :=  Format('%.6g', [cp.cameraZpos]);
     txtDOF.Text :=   Format('%.6g', [cp.cameraDof]);
+    // the box with the cursor shows a new value, which nobody wrote: after an undo, for example
+    if ActiveControl is TEdit then EditBoxValue := TEdit(ActiveControl).Text;
   end; //***
   DrawPreview;
 end;
@@ -874,6 +886,13 @@ begin
   DrawPreview;
 end;
 
+// A number written beside a scroll bar, which has fewer digits: inside its limits, and the bar goes there
+function TAdjustForm.TakeTyped(box: TEdit; bar: TScrollBar; scale: double): double;
+begin
+  Result := Max(bar.Min / scale, Min(bar.Max / scale, StrToFloat(box.Text)));
+  bar.Position := Round(Result * scale);
+end;
+
 procedure TAdjustForm.txtZoomEnter(Sender: TObject);
 begin
   EditBoxValue := txtZoom.Text;
@@ -891,17 +910,15 @@ end;
 
 procedure TAdjustForm.txtZoomExit(Sender: TObject);
 var
-  v: integer;
+  w: double;
 begin
   if (EditBoxValue <> txtZoom.Text) then
   try
-    v := Trunc(StrToFloat(txtZoom.Text) * 1000);
-    if v > scrollZoom.Max then v := scrollZoom.Max;
-    if v < scrollZoom.Min then v := scrollZoom.Min;
-    if v <> ScrollZoom.Position then begin
-      ScrollZoom.Position := v;
-      UpdateFlame;
-    end;
+    w := TakeTyped(txtZoom, scrollZoom, 1000);
+    cp.zoom := w;
+    txtZoom.Text := Format('%.9g', [w]);
+    UpdateFlame;
+    EditBoxValue := txtZoom.Text;
   except on EConvertError do
     txtZoom.Text := FloatToStr(cp.zoom)
   end;
@@ -925,15 +942,15 @@ end;
 
 procedure TAdjustForm.txtCenterXExit(Sender: TObject);
 var
-  v: integer;
+  w: double;
 begin
   if (EditBoxValue <> txtCenterX.Text) then
   try
-    v := Trunc(StrToFloat(txtCenterX.Text) * 1000);
-    if v > scrollCenterX.Max then v := scrollCenterX.Max;
-    if v < scrollCenterX.Min then v := scrollCenterX.Min;
-    ScrollCenterX.Position := v;
+    w := TakeTyped(txtCenterX, scrollCenterX, 1000);
+    cp.center[0] := w;
+    txtCenterX.Text := Format('%.9g', [w]);
     UpdateFlame;
+    EditBoxValue := txtCenterX.Text;
   except on EConvertError do
     txtCenterX.Text := FloatToStr(cp.center[0]);
   end;
@@ -957,15 +974,15 @@ end;
 
 procedure TAdjustForm.txtCenterYExit(Sender: TObject);
 var
-  v: integer;
+  w: double;
 begin
   if (EditBoxValue <> txtCenterY.Text) then
   try
-    v := Trunc(StrToFloat(txtCenterY.Text) * 1000);
-    if v > ScrollCenterY.Max then v := ScrollCenterY.Max;
-    if v < ScrollCenterY.Min then v := ScrollCenterY.Min;
-    ScrollCenterY.Position := v;
+    w := TakeTyped(txtCenterY, scrollCenterY, 1000);
+    cp.center[1] := w;
+    txtCenterY.Text := Format('%.9g', [w]);
     UpdateFlame;
+    EditBoxValue := txtCenterY.Text;
   except on EConvertError do
     txtCenterY.Text := FloatToStr(cp.center[1]);
   end;
@@ -978,15 +995,15 @@ end;
 
 procedure TAdjustForm.txtGammaExit(Sender: TObject);
 var
-  v: integer;
+  w: double;
 begin
   if (txtGamma.Text <> EditBoxValue) then
   try
-    v := Trunc(StrToFloat(txtGamma.Text) * 100);
-    if v > scrollGamma.Max then v := scrollGamma.Max;
-    if v < scrollGamma.Min then v := scrollGamma.Min;
-    ScrollGamma.Position := v;
+    w := TakeTyped(txtGamma, scrollGamma, 100);
+    cp.Gamma := w;
+    txtGamma.Text := Format('%.9g', [w]);
     UpdateFlame;
+    EditBoxValue := txtGamma.Text;
   except on EConvertError do
     txtGamma.Text := FloatToStr(cp.gamma);
   end;
@@ -1010,15 +1027,15 @@ end;
 
 procedure TAdjustForm.txtBrightnessExit(Sender: TObject);
 var
-  v: integer;
+  w: double;
 begin
   if (txtBrightness.Text <> EditBoxValue) then
   try
-    v := Trunc(StrToFloat(txtBrightness.Text) * 100);
-    if v > scrollBrightness.Max then v := scrollBrightness.Max;
-    if v < scrollBrightness.Min then v := scrollBrightness.Min;
-    ScrollBrightness.Position := v;
+    w := TakeTyped(txtBrightness, scrollBrightness, 100);
+    cp.Brightness := w;
+    txtBrightness.Text := Format('%.9g', [w]);
     UpdateFlame;
+    EditBoxValue := txtBrightness.Text;
   except on EConvertError do
     txtBrightness.Text := FloatToStr(cp.brightness);
   end;
@@ -1054,15 +1071,15 @@ end;
 
 procedure TAdjustForm.txtVibrancyExit(Sender: TObject);
 var
-  v: integer;
+  w: double;
 begin
   if (txtVibrancy.Text <> EditBoxValue) then
   try
-    v := Trunc(StrToFloat(txtVibrancy.Text) * 100);
-    if v > scrollVibrancy.Max then v := scrollVibrancy.Max;
-    if v < scrollVibrancy.Min then v := scrollVibrancy.Min;
-    ScrollVibrancy.Position := v;
+    w := TakeTyped(txtVibrancy, scrollVibrancy, 100);
+    cp.Vibrancy := w;
+    txtVibrancy.Text := Format('%.9g', [w]);
     UpdateFlame;
+    EditBoxValue := txtVibrancy.Text;
   except on EConvertError do
     txtVibrancy.Text := FloatToStr(cp.Vibrancy);
   end;
@@ -1110,32 +1127,32 @@ end;
 
 procedure TAdjustForm.scrollVibrancyChange(Sender: TObject);
 begin
-  cp.Vibrancy := ScrollVibrancy.Position / 100;
-  txtVibrancy.text := FloatToStr(cp.Vibrancy);
+  if not Resetting then cp.Vibrancy := scrollVibrancy.Position / 100;
+  txtVibrancy.text := Format('%.9g', [cp.Vibrancy]);
   txtVibrancy.Refresh;
   DrawPreview;
 end;
 
 procedure TAdjustForm.scrollGammaChange(Sender: TObject);
 begin
-  cp.Gamma := scrollGamma.Position / 100;
-  txtGamma.text := FloatToStr(cp.Gamma);
+  if not Resetting then cp.Gamma := scrollGamma.Position / 100;
+  txtGamma.text := Format('%.9g', [cp.Gamma]);
   txtGamma.Refresh;
   DrawPreview;
 end;
 
 procedure TAdjustForm.scrollBrightnessChange(Sender: TObject);
 begin
-  cp.Brightness := ScrollBrightness.Position / 100;
-  txtBrightness.text := FloatToStr(cp.Brightness);
+  if not Resetting then cp.Brightness := ScrollBrightness.Position / 100;
+  txtBrightness.text := Format('%.9g', [cp.Brightness]);
   txtBrightness.Refresh;
   DrawPreview;
 end;
 
 procedure TAdjustForm.scrollZoomChange(Sender: TObject);
 begin
-  cp.zoom := scrollZoom.Position / 1000;
-  txtZoom.text := FloatToStr(cp.zoom);
+  if not Resetting then cp.zoom := scrollZoom.Position / 1000;
+  txtZoom.text := Format('%.9g', [cp.zoom]);
   txtZoom.Refresh;
   DrawPreview;
 (*  if (scrollZoom.Position<>0) then
@@ -1146,16 +1163,16 @@ end;
 
 procedure TAdjustForm.scrollCenterXChange(Sender: TObject);
 begin
-  cp.center[0] := scrollCenterX.Position / 1000;
-  txtCenterX.text := FloatToStr(cp.center[0]);
+  if not Resetting then cp.center[0] := scrollCenterX.Position / 1000;
+  txtCenterX.text := Format('%.9g', [cp.center[0]]);
   txtCenterX.Refresh;
   DrawPreview;
 end;
 
 procedure TAdjustForm.scrollCenterYChange(Sender: TObject);
 begin
-  cp.center[1] := scrollCenterY.Position / 1000;
-  txtCenterY.text := FloatToStr(cp.center[1]);
+  if not Resetting then cp.center[1] := scrollCenterY.Position / 1000;
+  txtCenterY.text := Format('%.9g', [cp.center[1]]);
   txtCenterY.Refresh;
   DrawPreview;
 end;
@@ -1200,8 +1217,8 @@ end;
 
 procedure TAdjustForm.scrollAngleChange(Sender: TObject);
 begin
-  cp.FAngle := scrollAngle.Position * PI / 18000.0;
-  txtAngle.text := FloatToStr(cp.FAngle * 180 / PI);
+  if not Resetting then cp.FAngle := scrollAngle.Position * PI / 18000.0;
+  txtAngle.text := Format('%.9g', [cp.FAngle * 180 / PI]);
   txtAngle.Refresh;
   DrawPreview;
 end;
@@ -1225,7 +1242,7 @@ begin
   begin
     key := #0;
     try
-      v := Trunc(StrToFloat(txtAngle.Text) * 100) mod scrollAngle.Max;
+      v := Round(StrToFloat(txtAngle.Text) * 100) mod scrollAngle.Max;
       //if v > scrollAngle.Max then v := v - scrollAngle.Max*2
       if v < scrollAngle.Min then v := v + scrollAngle.Max;
       ScrollAngle.Position := v;
@@ -1242,11 +1259,12 @@ var
 begin
   if (txtAngle.Text <> EditBoxValue) then
   try
-    v := Trunc(StrToFloat(txtAngle.Text) * 100) mod scrollAngle.Max;
+    v := Round(StrToFloat(txtAngle.Text) * 100) mod scrollAngle.Max;
 //    if v > scrollAngle.Max then v := v - scrollAngle.Max*2
 //    else if v < scrollAngle.Min then v := v + scrollAngle.Max*2;
     ScrollAngle.Position := v;
     UpdateFlame;
+    EditBoxValue := txtAngle.Text;
   except on EConvertError do
       txtAngle.Text := FloatToStr(cp.FAngle * 180 / PI);
   end;
@@ -2010,11 +2028,18 @@ end;
 
 procedure TAdjustForm.WeightChange(Sender: TObject);
 begin
-  CurvesControl.WeightLeft := tbWeightLeft.Position / 10.0;
-  CurvesControl.WeightRight := tbWeightRight.Position / 10.0;
-
-  cp.curveWeights[cbChannel.ItemIndex][1] := tbWeightLeft.Position / 10.0;
-  cp.curveWeights[cbChannel.ItemIndex][2] := tbWeightRight.Position / 10.0;
+  // only the one that was moved, and not when it only shows a weight that has more digits
+  with cp do
+    if Sender = tbWeightLeft then begin
+      if Round(curveWeights[cbChannel.ItemIndex][1] * 10) = tbWeightLeft.Position then exit;
+      curveWeights[cbChannel.ItemIndex][1] := tbWeightLeft.Position / 10.0;
+      CurvesControl.WeightLeft := tbWeightLeft.Position / 10.0;
+    end
+    else begin
+      if Round(curveWeights[cbChannel.ItemIndex][2] * 10) = tbWeightRight.Position then exit;
+      curveWeights[cbChannel.ItemIndex][2] := tbWeightRight.Position / 10.0;
+      CurvesControl.WeightRight := tbWeightRight.Position / 10.0;
+    end;
 
   DrawPreview;
 end;
@@ -2117,7 +2142,6 @@ end;
 procedure TAdjustForm.chkInvertLuminanceClick(Sender: TObject);
 begin
   if chkInvertLuminance.Checked <> cp.invert_luminance then begin
-    MainForm.UpdateUndo;
     cp.invert_luminance := chkInvertLuminance.Checked;
     UpdateFlame;
   end;
@@ -2275,9 +2299,10 @@ begin
   except
     exit;
   end;
+  // as it is shown, with fewer digits
+  if editPPU.Text = Format('%.6g', [100*cp.pixels_per_unit/PreviewImage.Width]) then exit;
   v := v/100*PreviewImage.Width;
   if (v > 0) and (cp.pixels_per_unit <> v) then begin
-    MainForm.UpdateUndo;
     cp.pixels_per_unit := v;
     UpdateFlame;
   end;
@@ -2566,6 +2591,7 @@ begin
     txtPitch.Text := FloatToStr(v);
     cp.cameraPitch := v * PI / 180;
     UpdateFlame;
+    EditBoxValue := txtPitch.Text;
   except on EConvertError do
     txtPitch.Text := FloatToStr(cp.cameraPitch / PI * 180);
   end;
@@ -2591,6 +2617,7 @@ begin
     txtYaw.Text := FloatToStr(v);
     cp.cameraYaw := v * PI / 180;
     UpdateFlame;
+    EditBoxValue := txtYaw.Text;
   except on EConvertError do
     txtYaw.Text := FloatToStr(cp.cameraYaw / PI * 180);
   end;
@@ -2611,6 +2638,7 @@ begin
   try
     cp.cameraPersp := StrToFloat(txtPersp.Text);
     UpdateFlame;
+    EditBoxValue := txtPersp.Text;
   except on EConvertError do
       txtPersp.Text := FloatToStr(cp.cameraPersp);
   end;
@@ -2632,6 +2660,7 @@ begin
     cp.cameraZpos := StrToFloat(txtZpos.Text);
     txtZpos.Text := FloatToStr(cp.cameraZpos);
     UpdateFlame;
+    EditBoxValue := txtZpos.Text;
   except on EConvertError do
     txtZpos.Text := FloatToStr(cp.cameraZpos);
   end;
@@ -2653,6 +2682,7 @@ begin
     cp.cameraDOF := StrToFloat(txtDof.Text);
     txtDof.Text := FloatToStr(cp.cameraDOF);
     UpdateFlame;
+    EditBoxValue := txtDof.Text;
   except on EConvertError do
     txtDof.Text := FloatToStr(cp.cameraDOF);
   end;
@@ -2769,8 +2799,8 @@ begin
     exit;
   end;
   if v < 0 then v := 0;
+  if txtGammaThreshold.Text = Format('%.3g', [cp.gammaThreshRelative]) then exit;
   if v <> cp.gammaThreshRelative then begin
-    MainForm.UpdateUndo;
     cp.gammaThreshRelative := v;
     txtGammaThreshold.Text := FloatToStr(cp.gammaThreshRelative);
     UpdateFlame;
@@ -2820,6 +2850,9 @@ begin
     curvePoints[i][2].x := 1.00; curvePoints[i][2].y := 1.00; curveWeights[i][2] := 1;
     curvePoints[i][3].x := 1.00; curvePoints[i][3].y := 1.00; curveWeights[i][3] := 1;
   end;
+  // the undo step is the flame before this
+  MainForm.StopThread;
+  MainForm.UpdateUndo;
   MainCp.Copy(cp, true);
   SetCurvesCp(MainCp);
 

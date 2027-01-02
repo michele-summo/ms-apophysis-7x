@@ -10,7 +10,8 @@
     folder/photo.png    from the folder of the flame
     /home/me/photo.png  or C:\photo.png
 
-  PNG, JPEG, GIF, BMP and TIFF are read by Free Pascal; WebP by libwebp, see ImageFormats; SVG by the library next to
+  PNG, JPEG, BMP and TIFF are read by Free Pascal; GIF here, since its reader refuses good files and writes outside the
+  memory with bad ones; WebP by libwebp, see ImageFormats; SVG by the library next to
   the program made by linux/svg.sh. An image cannot make the program read other files.
 
   This program is free software; you can redistribute it and/or modify it under the terms of the
@@ -117,7 +118,7 @@ implementation
 
 uses
   {$ifdef UNIX}BaseUnix,{$endif}
-  Math, dynlibs, FPImage, FPReadPNG, FPReadJPEG, FPReadGIF, FPReadBMP, FPReadTIFF, ImageFormats, Translation;
+  Math, dynlibs, FPImage, FPReadPNG, FPReadJPEG, FPReadBMP, FPReadTIFF, ImageFormats, Translation;
 
 const
   TILE = 8;
@@ -577,7 +578,6 @@ begin
   case kind of
     pkPNG: reader := TFPReaderPNG.Create;
     pkJPEG: reader := TFPReaderJPEG.Create;
-    pkGIF: reader := TFPReaderGIF.Create;
     pkTIFF: reader := TFPReaderTIFF.Create;
     else reader := TFPReaderBMP.Create;
   end;
@@ -591,6 +591,199 @@ begin
     image.Free;
     stream.Free;
     reader.Free;
+  end;
+end;
+
+// The first picture of a GIF. What it leaves uncovered is transparent, and the colour number that is transparent may be
+// one that the palette does not have
+function ReadGIF(const d: TBytes): TRaster;
+const
+  NONE = -1;
+  FirstRow: array[0..3] of integer = (0, 4, 2, 1);
+  RowStep: array[0..3] of integer = (8, 8, 4, 2);
+var
+  p, transparent, left, top, w, h, flags: integer;
+  colours: array[0..255] of cardinal;
+  // the pixels come one after the other
+  x, y, pass, still: integer;
+  interlaced: boolean;
+
+  procedure Damaged;
+  begin
+    raise EPicture.Create(TextByKey('picture-damaged'));
+  end;
+
+  function NextByte: integer;
+  begin
+    if p > High(d) then Damaged;
+    Result := d[p];
+    inc(p);
+  end;
+
+  function NextWord: integer;
+  begin
+    Result := NextByte;
+    Result := Result or NextByte shl 8;
+  end;
+
+  procedure ReadColours(n: integer);
+  var
+    i, v: integer;
+  begin
+    for i := 0 to 255 do colours[i] := $FF000000;
+    for i := 0 to n - 1 do begin
+      v := NextByte;
+      v := v or NextByte shl 8;
+      colours[i] := $FF000000 or cardinal(v or NextByte shl 16);
+    end;
+  end;
+
+  procedure SkipBlocks;
+  var
+    n: integer;
+  begin
+    repeat
+      n := NextByte;
+      inc(p, n);
+    until n = 0;
+  end;
+
+  procedure PutPixel(number: integer);
+  begin
+    if still = 0 then exit;
+    if number <> transparent then PCardinal(Result.Row(top + y))[left + x] := colours[number];
+    dec(still);
+    inc(x);
+    if x < w then exit;
+    x := 0;
+    if not interlaced then inc(y)
+    else begin
+      inc(y, RowStep[pass]);
+      while (y >= h) and (pass < 3) do begin
+        inc(pass);
+        y := FirstRow[pass];
+      end;
+    end;
+  end;
+
+  procedure ReadPicture;
+  var
+    prefix: array[0..4095] of integer;
+    suffix, first: array[0..4095] of byte;
+    stack: array[0..4096] of byte;
+    start, size, clear, free, old, code, from, n, bits, block: integer;
+    buffer: cardinal;
+  begin
+    start := NextByte;
+    if (start < 1) or (start > 8) then Damaged;
+    clear := 1 shl start;
+    for n := 0 to clear - 1 do begin
+      prefix[n] := NONE;
+      suffix[n] := n;
+      first[n] := n;
+    end;
+    size := start + 1;
+    free := clear + 2;
+    old := NONE;
+    bits := 0;
+    buffer := 0;
+    block := 0;
+    while still > 0 do begin
+      while bits < size do begin
+        if block = 0 then begin
+          block := NextByte;
+          if block = 0 then exit;
+        end;
+        buffer := buffer or cardinal(NextByte) shl bits;
+        inc(bits, 8);
+        dec(block);
+      end;
+      code := buffer and (1 shl size - 1);
+      buffer := buffer shr size;
+      dec(bits, size);
+      if code = clear then begin
+        size := start + 1;
+        free := clear + 2;
+        old := NONE;
+        continue;
+      end;
+      if code = clear + 1 then exit;
+      if old = NONE then begin
+        if code > clear then Damaged;
+        PutPixel(code);
+        old := code;
+        continue;
+      end;
+      if code > free then Damaged;
+      // one that is being made now: the one before, and its first pixel again
+      n := 0;
+      from := code;
+      if code = free then begin
+        stack[0] := first[old];
+        n := 1;
+        from := old;
+      end;
+      while from <> NONE do begin
+        stack[n] := suffix[from];
+        inc(n);
+        from := prefix[from];
+      end;
+      if free < 4096 then begin
+        prefix[free] := old;
+        first[free] := first[old];
+        suffix[free] := stack[n - 1];
+        inc(free);
+        if (free = 1 shl size) and (size < 12) then inc(size);
+      end;
+      while n > 0 do begin
+        dec(n);
+        PutPixel(stack[n]);
+      end;
+      old := code;
+    end;
+  end;
+
+begin
+  p := 6;
+  transparent := NONE;
+  w := NextWord;
+  h := NextWord;
+  flags := NextByte;
+  inc(p, 2);
+  ReadColours(0);
+  if flags and $80 <> 0 then ReadColours(2 shl (flags and 7));
+  repeat
+    case NextByte of
+      $21: begin
+        if (NextByte = $F9) and (p + 4 <= High(d)) and (d[p] = 4) then
+          if d[p + 1] and 1 <> 0 then transparent := d[p + 4] else transparent := NONE;
+        SkipBlocks;
+      end;
+      $2C: break;
+      else Damaged;
+    end;
+  until false;
+  left := NextWord;
+  top := NextWord;
+  x := NextWord;
+  y := NextWord;
+  Result := TRaster.Create(Max(w, left + x), Max(h, top + y));
+  try
+    w := x;
+    h := y;
+    if (w = 0) or (h = 0) then Damaged;
+    flags := NextByte;
+    interlaced := flags and $40 <> 0;
+    if flags and $80 <> 0 then ReadColours(2 shl (flags and 7));
+    x := 0;
+    y := 0;
+    pass := 0;
+    still := w * h;
+    ReadPicture;
+    if still > 0 then Damaged;
+  except
+    Result.Free;
+    raise;
   end;
 end;
 
@@ -632,6 +825,7 @@ begin
     case kind of
       pkUnknown: raise EPicture.Create(TextByKey('picture-format'));
       pkWebP: Result := ReadWebP(data);
+      pkGIF: Result := ReadGIF(data);
       pkSVG: Result := ReadSVG(data, side);
       else Result := ReadWithPascal(data, kind);
     end;

@@ -1,17 +1,17 @@
-# Apophysis MS 2.9
+# Apophysis MS 2.10
 
-An image can be part of the fractal. The [README](https://github.com/michele-summo/ms-apophysis-7x/blob/v2.9/README.md) says how each
-thing works.
+An image can be part of the fractal, and undo and redo give back exactly the same flame. The
+[README](https://github.com/michele-summo/ms-apophysis-7x/blob/v2.10/README.md) says how each thing works.
 
 ## Downloads
 
-* `ms-apophysis-2.9.zip` is the program, for Windows and Linux at 64 bits.
-* `ms-apophysis-2.9-plugins.zip` is the 175 plugins, for the same systems: the same as in 2.8.1.
+* `ms-apophysis-2.10.zip` is the program, for Windows and Linux at 64 bits.
+* `ms-apophysis-2.10-plugins.zip` is the 175 plugins, for the same systems: the same as in 2.8.1.
 
 Unpack both in the same place: the plugins go by themselves in the `Plugins` folder next to the program. Then start
 `windows\ApophysisMS.exe`, or `linux/ApophysisMS` (Qt 5 is needed). The program also works without the plugins.
 
-## New in 2.9
+## New in 2.10
 
 * **An image inside the fractal**: `pre_dc_image`, in the editor right under `linear`. It puts a PNG, JPEG, WebP, SVG, GIF, BMP or TIFF in a
   transform, with its own colours, or uses it to paint the points that are already there. Where the image is transparent no point is
@@ -20,6 +20,17 @@ Unpack both in the same place: the plugins go by themselves in the `Plugins` fol
 * Random flames and mutations never add it.
 * SVG needs `apophysis-svg.dll` (Windows) or `libapophysis-svg.so` (Linux), which are in the package.
 * Flames with an image do not work in older versions or in other programs: they ignore the image.
+* **Undo and redo give back the same flame**. They lost decimals, and the contrast, the name of a transform and other values did not
+  come back. Some changes took two steps or could not be undone (soloing a transform, resetting the curves). Entering a box and
+  leaving it no longer changes the flame or clears what can be redone. A command that changes nothing leaves no step behind.
+* A new flame asks for confirmation first, in the editor and in the main window.
+* *Adjustment*: the values no longer lose decimals when the window shows them or when you write them, and the box of the camera height
+  works. Changing the channel of a curve no longer changes its weights.
+* A name with quotes or `<` in a transform no longer breaks the file of the flame.
+* GIF images are read by the program itself: some good ones were refused or came out wrong, and damaged ones could write outside the
+  memory.
+
+Version 2.9, with only the images inside the fractal, was never released on its own.
 
 # Apophysis MS 2.8.1
 

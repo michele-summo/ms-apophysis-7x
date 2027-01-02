@@ -11,6 +11,8 @@ type
     procedure TearDown; override;
   published
     procedure EveryFormat;
+    procedure GifsOfEveryKind;
+    procedure DamagedFilesDoNoHarm;
     procedure TurnedPhotographs;
     procedure NotAnImage;
     procedure TooLarge;
@@ -45,7 +47,7 @@ type
     procedure ChosenInTheEditor;
   end;
 implementation
-uses SysUtils, Classes, Math, Types, Forms, Controls, FileUtil, FPImage, FPWritePNG, FPWriteJPEG, FPWriteBMP, FPWriteTIFF, FlameImages, varPreDcImage, VariationGroups, XFormMan, XForm, BaseVariation, FastRandom, ControlPoint, Global,
+uses SysUtils, Classes, Math, Types, Base64, Forms, Controls, FileUtil, FPImage, FPWritePNG, FPWriteJPEG, FPWriteBMP, FPWriteTIFF, FlameImages, varPreDcImage, VariationGroups, XFormMan, XForm, BaseVariation, FastRandom, ControlPoint, Global,
   ImageFormats, RenderingInterface, RenderStore, HalfRender, Main, Editor, Options, FineTextures, ScanBuf, testengine, testmemory, testshims, testgui;
 
 const W = 40; H = 20;
@@ -111,6 +113,54 @@ begin
   CopyFile(Dir + 'a.png', Dir + 'b.jpg'); AssertEquals('gli stessi byte', PictureFromFile(Dir + 'a.png'), PictureFromFile(Dir + 'b.jpg'));
 end;
 
+function Decoded(const s: string): string; var b: TBinArray; n: Integer; begin n := 0; B64Decode(s, b, n); SetLength(Result, n); if n > 0 then Move(b[0], Result[1], n); end;
+
+// fatte da Pillow: il colore n e' (x*x + 3*y + x*y) mod quanti
+const
+  GIF_PIENA = 'R0lGODdhKAAeAIMAAAAH/xM87iZx3TmmzEzbu18QqnJFmYV6iJivd6vkZr4ZVdFOROSDMwAAAAAAAAAAACwAAAAAKAAeAAAI/wABBCCQYAADBQoYDEhAIIBAggYRKmTocGDBgwkXNgQwoEACAQoOGDigQECCAgM6fgw5suTJlB5BiiRpEuUAAwkCICAgQAABBAESGCiA' +
+    'UydPn0CFEs25s+fPoENxAjAQYIGCBQEMAEhw4ECCqVWvZt3a9StVq1i1cvXKgMCCAwUKHFhAgEECBAnavo07t+7dvG7hyqVrFy8DAQgGAGDAEYGABQkSLECsmPEAx5AlU17c+HHkyQUYIDBgAAGDAgAUJFAAIPTo0qdTr24tmrRp1KpZF0jM+bJnzbwtY/68WfjvyQj2' +
+    'DvZrODBfwn/1Cu5bGDBWtGPXmg2blqxXsNjVlv0Fe/Sp0qJNkUJdatRp0qhMCcx0aTMmS5ovVcpsWRPmSpIZUfTQRRJpVBFEGE20kUURDRhRgAsiWKCADCZoIEf2zdeffvfR599++NmEXnnvsZeeefC1p95524XnXYtiiffdWTG+KN1zzFk3HXTNKUdddMV1lhlylQlJ' +
+    'XHBGauaabbHlRttrt8mmW22w4TbbbkX6NmSQWh6Z5XDA+cijjjhWd+NyZrrFXXbj0didduDVCCdVJK43ont2xocni0ZpmF+G/P35X6D1/TdhhARCeGCiCi7aYIWHOmohhRIqiuGgIX7Y4YaAZnqTniumeGKJd4a6VJxvtrmmjDCm6lVAADs=';
+  GIF_RIGHE = 'R0lGODlhKAAeAIMAAAAH/xM87iZx3TmmzEzbu18QqnJFmYV6iJivd6vkZr4ZVdFOROSDMwAAAAAAAAAAACH5BAEAAAMALAAAAAAoAB4AQAj/AAEEIJBgAAMFChgMSEAggECCBhEqZOhwYMGDCRc2BLDgQIECBxYQYJAAQQIGBDp+DDmy5MmUHkGKJGkS5YIEAAwEWKBg' +
+    'QQADABIcOIBTJ0+fQIUSzbmz58+gQ4UaOKBAQIICAwYUSCBAwYGpVa9m3dr1K1WrWLVy9WozJkuaL1XKbFkT5sqZLjFO3GgxYkaKDy9K1FgR4kEEAwAwADAAgYCbCRYIQKyYsWPIkikvbvw4QeTJBhIEQEBAgAACCAIkMFAg9OjSp1Ovbi2atGnUqlkbcG07dm7ar2/L' +
+    '1l0bNu7ZrBkg2I2AQQEAChIoAFBAOXPn0KVTt26g+fPo0wsY/B8OvPdx4sF9Iy+utixYtGPXmg2blqzX92IHTE68+bLnzPxZ1tlnmgmImQBNIQXVUkY5lVRUTB31lFJFFSbYX3wZNhhgfelFGGP2zQdfe/edlV+I+KVVoYQPMpjghBA2qCCF+1XG2YEF3vhfjf0NCKCN' +
+    '/hEYoI5CAunjZC+2uKKDCy45Y4wBiHiifCnG556J9ckXmF97Wcjlhx1uuBFv4/1GpnBmFocmcm3dRVdcbuFVl1xv5VXdct1hB952eHqXXXjc+blnAXTKCaebcLU5V6IplbleeueV5yh6pInppYccaojhpQqQKGWWV9JnZYmiLhQhkxSe+qSLLDYZEAA7';
+  GIF_BASSA = 'R0lGODdhCQADAIIAAAAH/xM87iZx3TmmzEzbuwAAAAAAAAAAACwAAAAACQADAAAIFwABBCBAIIBAggMAEAAwIOHCgQUPFgwIADs=';
+  GIF_FUORI = 'R0lGODlhFAAQAIIAAAAH/xM87iZx3TmmzEzbu18QqnJFmYV6iCH5BAEAAMgALAAAAAAUABAAQAiKAAEEIBBAIEGDBQcmPKgQocOGChlKXEjx4USLCQ0EMFBAI0ePHTeG5CgggIACJU+mRGmS5UmQMEXGJNlypc2aLQcUCHDgQIACA3Ty9AlUKNGgO3v+RDp06YADBQoc' +
+    'GBAgwNOoU6telYqVqlWoUr1unWr0aFmnSdE2LZrULNisX7tqfSs3bti5XQMCADs=';
+  GIF_SPOSTATA = 'R0lGODdhEAAMAIICAAAH/xM87iZx3TmmzEzbuwAAAAAAAAAAACwEAAMACgAIAAAIMwABBCBAIIBAggEGACAAYIBChgMGFjw4kcAAAgIEWMSYUePFjBspGpSYcGHDhw1JigQQEAA7';
+procedure TTestImages.GifsOfEveryKind;
+  procedure Look(const name, data: string; w_, h_, left, top, fw, fh, colours, transparent: Integer);
+  var r: TRaster; k: IInterface; x, y, n, i: Integer; c: Cardinal; s: string;
+  begin
+    WriteText(Dir + name + '.gif', Decoded(data)); r := RasterOf(PictureFromFile(Dir + name + '.gif'), 0, k); AssertEquals(name, w_, r.Width); AssertEquals(name, h_, r.Height);
+    for y := 0 to h_ - 1 do for x := 0 to w_ - 1 do begin
+      c := PCardinal(r.Row(y))[x]; s := Format('%s %d %d', [name, x, y]);
+      if (x < left) or (y < top) or (x >= left + fw) or (y >= top + fh) then begin AssertEquals(s + ' scoperto', 0, c shr 24); continue; end;
+      i := x - left; n := y - top; n := (i * i + n * 3 + i * n) mod colours; if n = transparent then begin AssertEquals(s + ' trasparente', 0, c shr 24); continue; end;
+      AssertEquals(s, IntToHex($FF000000 or Cardinal((n * 19) mod 256 or ((n * 53 + 7) mod 256) shl 8 or ((255 - n * 17) and 255) shl 16), 8), IntToHex(c, 8));
+    end;
+  end;
+begin
+  Look('piena', GIF_PIENA, 40, 30, 0, 0, 40, 30, 13, -1); Look('righe', GIF_RIGHE, 40, 30, 0, 0, 40, 30, 13, 3); Look('bassa', GIF_BASSA, 9, 3, 0, 0, 9, 3, 5, -1);
+  Look('fuori', GIF_FUORI, 20, 16, 0, 0, 20, 16, 8, -1); Look('spostata', GIF_SPOSTATA, 16, 12, 4, 3, 10, 8, 5, -1);
+end;
+
+// byte cambiati a caso: l'immagine si legge o no, ma il programma resta in piedi
+procedure TTestImages.DamagedFilesDoNoHarm;
+var e, s, t: string; i, j, seed, bad: Integer;
+begin
+  WriteText(Dir + 'a.gif', Decoded(GIF_RIGHE)); WriteWebP(Dir + 'a.webp'); WriteText(Dir + 'a.svg', Format(SVG, [''])); seed := RandSeed; RandSeed := 7; bad := 0;
+  for e in TStringArray.Create('.gif', '.png', '.jpg', '.bmp', '.tif', '.webp', '.svg') do begin
+    if not FileExists(Dir + 'a' + e) then WriteSample(Dir + 'a' + e); s := ReadText(Dir + 'a' + e);
+    for i := 1 to 150 do begin
+      t := s; for j := 0 to System.Random(4) do t[8 + System.Random(Length(t) - 8)] := Chr(System.Random(256)); if i mod 5 = 0 then SetLength(t, 8 + System.Random(Length(t) - 8)); WriteText(Dir + 'b' + e, t);
+      try PictureFromFile(Dir + 'b' + e); except on EPicture do Inc(bad); end;
+    end;
+  end;
+  RandSeed := seed; AssertTrue(IntToStr(bad), bad > 100);
+end;
+
 procedure TTestImages.TurnedPhotographs;
 var s, t: string; o, n: Integer; r: TRaster; k: IInterface; c: TPictureColor;
 begin
@@ -162,7 +212,7 @@ begin
   WriteSample(Dir + 'a.png'); r := RasterOf(PictureFromFile(Dir + 'a.png'), 0, k); c.Seed; FillChar(seen, SizeOf(seen), 0);
   for i := 1 to 2000000 do begin r.Pick(c, x, y); px := Trunc(x); py := Trunc(y); AssertTrue((px >= 0) and (px < W) and (py >= 0) and (py < H)); Inc(seen[py * W + px]); end;
   full := 0; half := 0; n := 0;
-  for i := 0 to W * H - 1 do case r.Opacity(i mod W, i div W) of 0: AssertEquals('trasparente', 0, seen[i]); 255: begin Inc(n); Inc(full, seen[i]); AssertTrue('uno solo', Abs(seen[i] - 3370) < 400); end; else Inc(half, seen[i]); end;
+  for i := 0 to W * H - 1 do case r.Opacity(i mod W, i div W) of 0: AssertEquals('trasparente', 0, seen[i]); 255: begin Inc(n); Inc(full, seen[i]); AssertTrue('uno solo', Abs(seen[i] - 2000000 / 630) < 350); end; else Inc(half, seen[i]); end;
   AssertEquals('meta'' opachi, meta'' dei punti', 128 / 255, (half / 60) / (full / n), 0.01);
 end;
 

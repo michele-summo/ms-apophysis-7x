@@ -906,6 +906,7 @@ main-report-finaltransform=Финальное преобразование: %s
 main-report-usedplugins=Используемые плагины:
 main-report-noplugins=(нет)
 main-confirmopen=Действительно открыть другой фрактал? Изменения текущего будут потеряны.
+main-confirmnew=Начать новый фрактал? Он заменит текущий, который можно вернуть командой «Отменить».
 
 about-version=Версия %s, %s
 about-translation=Перевод (%s): %s

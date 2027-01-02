@@ -515,8 +515,13 @@ type
     procedure ChooseOfMenu(Sender: TObject);
     procedure ChangeVariable(const name: string; value: double);
 
+    procedure RememberShown;
+    function ShownBox(index: integer): TEdit;
+    function AsShown(Sender: TObject): boolean;
+
   private
     TriangleView: TCustomDrawControl;
+    FShown: array[0..17] of string;
     cmap: TColorMap;
     PreviewDensity: double;
 
@@ -893,6 +898,49 @@ begin
   PreviewImage.refresh;
 end;
 
+// The boxes of the triangle and of the coefficients, as they were filled: who only passes through one of them changes
+// nothing. Their text has fewer digits than the value
+procedure TEditForm.RememberShown;
+var
+  i: integer;
+begin
+  for i := 0 to High(FShown) do FShown[i] := ShownBox(i).Text;
+end;
+
+function TEditForm.ShownBox(index: integer): TEdit;
+begin
+  case index of
+    0: Result := txtAx;
+    1: Result := txtAy;
+    2: Result := txtBx;
+    3: Result := txtBy;
+    4: Result := txtCx;
+    5: Result := txtCy;
+    6: Result := txtA;
+    7: Result := txtB;
+    8: Result := txtC;
+    9: Result := txtD;
+    10: Result := txtE;
+    11: Result := txtF;
+    12: Result := txtPost00;
+    13: Result := txtPost01;
+    14: Result := txtPost10;
+    15: Result := txtPost11;
+    16: Result := txtPost20;
+  else
+    Result := txtPost21;
+  end;
+end;
+
+function TEditForm.AsShown(Sender: TObject): boolean;
+var
+  i: integer;
+begin
+  Result := false;
+  for i := 0 to High(FShown) do
+    if Sender = ShownBox(i) then exit(ShownBox(i).Text = FShown[i]);
+end;
+
 procedure TEditForm.ShowSelectedInfo;
 var
   i: integer;
@@ -959,6 +1007,8 @@ begin
       txtPost20.text := Format('%.6g', [Hypot(p[2][0], p[2][1])]);
       txtPost21.text := Format('%.6g', [arctan2(-p[2][1], p[2][0])*180/PI]);
     end;
+
+    RememberShown;
 
     tbPostXswap.Down := postXswap;
     tb2PostXswap.Down := postXswap;
@@ -1048,7 +1098,7 @@ begin
 
     for i:= 0 to GetNrVariableNames - 1 do begin
 {$ifndef VAR_STR}
-      GetVariable(GetVariableNameAt(i), v);
+      GetVariableAt(i, v);
       strval := VariableShown(GetVariableNameAt(i), v);
 {$else}
       strval := GetVariableStr(GetVariableNameAt(i));
@@ -2945,6 +2995,7 @@ var
   OldText: string;
   Val: string;
 begin
+  if AsShown(Sender) then exit;
   Allow := True;
   if Sender = txtAx then
     Val := Format('%.6f', [MainTriangles[SelectedTriangle].x[0]])
@@ -3000,65 +3051,10 @@ begin
 end;
 
 procedure TEditForm.CornerEditKeyPress(Sender: TObject; var Key: Char);
-var
-  Allow: boolean;
-  OldText: string;
-  Val: string;
 begin
-  if key = #13 then
-  begin
-    Allow := True;
-    if Sender = txtAx then
-      Val := Format('%.6f', [MainTriangles[SelectedTriangle].x[0]])
-    else if Sender = txtAy then
-      Val := Format('%.6f', [MainTriangles[SelectedTriangle].y[0]])
-    else if Sender = txtBx then
-      Val := Format('%.6f', [MainTriangles[SelectedTriangle].x[1]])
-    else if Sender = txtBy then
-      Val := Format('%.6f', [MainTriangles[SelectedTriangle].y[1]])
-    else if Sender = txtCx then
-      Val := Format('%.6f', [MainTriangles[SelectedTriangle].x[2]])
-    else if Sender = txtCy then
-      Val := Format('%.6f', [MainTriangles[SelectedTriangle].y[2]])
-    else if Sender = txtP then
-      val := Format('%.6f', [cp.xform[SelectedTriangle].density]);
-    OldText := Val;
-    { Stop the beep }
-    Key := #0;
-    { Test that it's a valid floating point number }
-    try
-      StrToFloat(TEdit(Sender).Text);
-    except on Exception do
-      begin
-        { It's not, so we restore the old value }
-        TEdit(Sender).Text := OldText;
-        Allow := False;
-      end;
-    end;
-    { If it's not the same as the old value and it was valid }
-    if (val <> TEdit(Sender).Text) and Allow then
-    begin
-      if Sender = txtAx then
-        MainTriangles[SelectedTriangle].x[0] := StrToFloat(TEdit(Sender).Text)
-      else if Sender = txtAy then
-        MainTriangles[SelectedTriangle].y[0] := StrToFloat(TEdit(Sender).Text)
-      else if Sender = txtBx then
-        MainTriangles[SelectedTriangle].x[1] := StrToFloat(TEdit(Sender).Text)
-      else if Sender = txtBy then
-        MainTriangles[SelectedTriangle].y[1] := StrToFloat(TEdit(Sender).Text)
-      else if Sender = txtCx then
-        MainTriangles[SelectedTriangle].x[2] := StrToFloat(TEdit(Sender).Text)
-      else if Sender = txtCy then
-        MainTriangles[SelectedTriangle].y[2] := StrToFloat(TEdit(Sender).Text)
-      else if Sender = txtP then
-      begin
-        cp.xform[SelectedTriangle].density := StrToFloat(TEdit(Sender).Text);
-        TEdit(Sender).Text := Format('%.6g', [cp.xform[SelectedTriangle].density]);
-      end;
-      MainForm.UpdateUndo;
-      UpdateFlame(True);
-    end;
-  end;
+  if key <> #13 then exit;
+  key := #0;      // no beep
+  CornerEditExit(Sender);
 end;
 
 { ************************* Probability input ******************************** }
@@ -3353,6 +3349,7 @@ var
   NewVal: double;
   x, y, r, a: double; // dumb... must optimize
 begin
+  if AsShown(Sender) then exit;
   try
     NewVal := Round6(StrToFloat(TEdit(Sender).Text));
   except on Exception do
@@ -5203,6 +5200,7 @@ procedure TEditForm.mnuResetAllClick(Sender: TObject);
 var
   i: integer;
 begin
+  if not ConfirmNewFlame then exit;
   MainForm.UpdateUndo;
   for i := 0 to Transforms do cp.xform[i].Clear;
   cp.xform[0].SetVariation(0, 1);
@@ -5362,6 +5360,7 @@ var
   NewVal: double;
   x, y, r, a: double; // dumb... must optimize
 begin
+  if AsShown(Sender) then exit;
   try
     NewVal := Round6(StrToFloat(TEdit(Sender).Text));
   except on Exception do
@@ -6015,6 +6014,8 @@ end;
 
 procedure TEditForm.chkAutoZscaleClick(Sender: TObject);
 begin
+  // shown, not chosen: this runs also during an undo
+  if cp.xform[SelectedTriangle].autoZscale = chkAutoZscale.Checked then exit;
   MainForm.UpdateUndo;
   cp.xform[SelectedTriangle].autoZscale := chkAutoZscale.Checked;
   UpdateFlame(True);
@@ -6413,11 +6414,13 @@ begin
   if chkXformSolo.Checked <> (cp.soloXform >=0) then begin
     if chkXformSolo.Checked then begin
       if (SelectedTriangle < Transforms) then begin
+        MainForm.UpdateUndo;
         cp.soloXform := SelectedTriangle;
         UpdateFlame(true);
       end;
     end
     else begin
+      MainForm.UpdateUndo;
       cp.soloXform := -1;
       UpdateFlame(true);
     end;

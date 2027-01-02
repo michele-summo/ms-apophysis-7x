@@ -906,6 +906,7 @@ main-report-finaltransform=Finale Transformation: %s
 main-report-usedplugins=Verwendete Plugins:
 main-report-noplugins=(keine)
 main-confirmopen=Wirklich ein anderes Flame öffnen? Alle Änderungen am aktuellen gehen verloren.
+main-confirmnew=Ein neues Flame beginnen? Es ersetzt das aktuelle, das mit „Rückgängig“ zurückkommt.
 
 about-version=Version %s von %s
 about-translation=Übersetzung (%s): %s
